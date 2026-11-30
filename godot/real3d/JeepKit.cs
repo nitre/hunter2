@@ -21,7 +21,8 @@ public static class JeepKit
     public static readonly ((double X, double Y, double Z) Tip, (double X, double Y, double Z) Axis)[] Stacks =
         [.. from s in new[] { -1, 1 } from z in new[] { 70, 84, 98, 112 } select ((s * 62.0, 96.0, (double)z), (s * 6.0, 16.0, 0.0))];
     /// <summary>The tyres: the tread from +-TyreIn to +-WheelOut, the disc at +-DiscX, the outer sidewall's ring from SidewallIn.</summary>
-    const int TyreIn = 90, WheelOut = 122, SidewallIn = 30, DiscX = 118;
+    public const int TyreIn = 90;
+    const int WheelOut = 122, SidewallIn = 30, DiscX = 118;
     /// <summary>MONSTER WHEELS, more so than the car racer's (RacingKit.WheelGrow 1.6): the jeep's (radius 32) this much bigger -
     /// about 56, the tyres 32 wide out from the body's side; the card stands it on its tyres, so it rides that much higher.</summary>
     const double WheelGrow = 1.75;
@@ -36,6 +37,11 @@ public static class JeepKit
     /// the tyres, discs and the dampers' lower ends; the body (80), the cage, the brackets and the springs (to 88.9) stay inside it.</summary>
     public const double WheelSide = 89.25;
     const int Cage = 2, Metal = 8, Black = 0, SeatRed = 5, Spring = 7;
+    /// <summary>How far the driver's seat, the driver and the wheel move across to the middle (units: the jeep's driver sat at x -42).</summary>
+    const int Centre = 42;
+    /// <summary>The in-car eye (units, lifted; GameView.JeepHead): in the driver's head (x 0 in the centre seat, the head's box
+    /// y 100-106 and z -38 to -24 before the lift), its height 1.2 over the old wheel's rim top.</summary>
+    public const double EyeX = -42 + Centre, EyeY = 84 + 14 + Lift + 1.2, EyeZ = -31;
     const int Fine = RacingKit.Fine;
 
     /// <summary>Appends the jeep racer to the store (after the jeep's interior is built) and returns its number.</summary>
@@ -52,6 +58,26 @@ public static class JeepKit
         // THE SEATS racing red: CarInside's first six faces (origin -1), two seats of three
         var inside = Enumerable.Range(0, faces.Count).Where(i => origin[i] == -1).ToArray();
         for (var k = 0; k < 6 && k < inside.Length; k++) faces[inside[k]] = faces[inside[k]] with { Colour = SeatRed };
+        // THE CENTRE SEAT (a single-seater, as the car racer): the passenger's seat off; the driver's seat, the driver and the
+        // steering wheel moved Centre across to the middle
+        {
+            double MeanX(int f) => faces[f].Edges.SelectMany(e => new[] { edges[e].A, edges[e].B }).Average(c => corners[c].X);
+            var seats = inside.Take(6).ToList();
+            var drop = seats.Where(f => MeanX(f) > 0).ToHashSet();
+            var move = new HashSet<int>();
+            void Take(int f) { foreach (var e in faces[f].Edges) { move.Add(edges[e].A); move.Add(edges[e].B); } }
+            foreach (var f in seats.Where(f => !drop.Contains(f))) Take(f);
+            for (var f = 0; f < faces.Count; f++) if (origin[f] <= -2) Take(f);
+            var hub = corners.FindIndex(c => c.Flag == CarInside.WheelFlag);
+            if (hub >= 0) for (var k = hub; k <= hub + 8 && k < corners.Count; k++) move.Add(k);
+            foreach (var k in move) corners[k] = corners[k] with { X = corners[k].X + Centre };
+            foreach (var f in drop.OrderByDescending(f => f)) { faces.RemoveAt(f); origin.RemoveAt(f); }
+        }
+        // THE DRIVER'S BOX ARMS off (CarInside's figure: its last two boxes, five faces each): the racing wheel's round arms instead
+        {
+            var driver = Enumerable.Range(0, faces.Count).Where(i => origin[i] <= -2).ToArray();
+            foreach (var f in driver.Skip(driver.Length - 10).OrderByDescending(f => f)) { faces.RemoveAt(f); origin.RemoveAt(f); }
+        }
         // THE LIFT: every corner but the wheels' (the spin-about-x parts: their pivots and discs) up by Lift - the body, its
         // inside, the driver and his steering wheel
         {
@@ -88,6 +114,13 @@ public static class JeepKit
             kb.Tube(Cage, (s * X, 89, 38), (s * X, 85, -56), R);                  // side bar, hoop foot to hoop foot
         }
         kb.Tube(Cage, (-X, 78 + R, -136), (X, 78 + R, -136), R);                  // the back bar
+        // THE SEATS' BRACING inside the cage, thinner tube: a harness bar across the main hoop behind the shoulders, the hoop's
+        // two diagonals, a door bar each side from the front hoop's post to the main hoop's
+        const double Bar = 2;
+        kb.Tube(Cage, (-71, 112, -56), (71, 112, -56), Bar);
+        kb.Tube(Cage, (-66, Top, -56), (X, 85, -56), Bar);
+        kb.Tube(Cage, (66, Top, -56), (-X, 85, -56), Bar);
+        foreach (var s in new[] { -1, 1 }) kb.Tube(Cage, (s * 74.4, 100, 33.8), (s * 73.8, 100, -56), Bar);
         // THE ENGINE through the bonnet (its top 86 at the cowl down to 78 at the front): a block, two cylinder heads along it,
         // the blower between them with its intake on top; FOUR STACKS A SIDE leaning out and back, round, open-topped
         kb.Box(Metal, Metal, -26, 76, 60, 26, 92, 124);
@@ -116,9 +149,16 @@ public static class JeepKit
                 kb.Tube(Spring, top, mid, 2.4, capA: Spring, capB: Spring, round: true);
                 kb.Tube(Metal, mid, low, 1, round: true);
             }
+        // THE STEERING WHEEL AND THE DRIVER'S ARMS (KitBuilder.RacingWheel) as the car racer's, seen from the jeep's in-car eye
+        // (GameView.JeepHead: 37 behind the hub) as the racer's from its own (34): all of it EyeAhead / 34 the racer's size, the
+        // hub that much under the eye; the shoulders on the driver's torso (its top 100, x -14 to 14 in the centre seat, z -40 to
+        // -22, lifted)
+        const double HubZ = 6, K = (HubZ - EyeZ) / 34;
+        var runOn = kb.RacingWheel(new(EyeY - 11 * K, HubZ, K, (EyeX - 17 * K, EyeY - 20 * K, HubZ - 17 * K), (EyeX + 17 * K, EyeY - 20 * K, HubZ - 17 * K),
+            (EyeX - 14, 99, -31), (EyeX + 14, 99, -31), 62 + Lift, 24));
         kb.FaceOrigin = RacingKit.Origin;
-        // THE FRONT WHEELS STEER (KitBuilder.SteerFront); CarInside's steering wheel stays the jeep's own part
-        kb.SteerFront(md.Corners.Length, TyreIn, WheelOut, tyreCorners, []);
+        // THE FRONT WHEELS STEER (KitBuilder.SteerFront); the steering wheel's part runs on after the jeep's own corners
+        kb.SteerFront(md.Corners.Length, TyreIn, WheelOut, tyreCorners, runOn);
         md.Replace([.. kb.Corners], [.. kb.Edges], [.. faces]);
         origins[racer] = [.. origin];
         store.Layout();

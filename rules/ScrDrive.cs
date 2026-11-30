@@ -85,13 +85,21 @@ public sealed class ScrDrive
     /// <summary>THE OTHER CAR, after the frame (the original's calculatePlayerDistance and handleOpponentPositioning's
     /// slipstream and touch, ScrCarCollide): the nearest other racing car as the original's opponent; none: no slipstream,
     /// no touch.</summary>
+    ScrDrive? Other(WorldState s) => ScrRace.Drives(s).Where(o => o != this && !o.Wrecked && !o.Hanging).FirstOrDefault();
+    /// <summary>The car's place round the lap at its last two passes (ScrCar.LapPlace).</summary>
+    int _lapWas, _lapNow;
+
     void Opponent(WorldState s)
     {
         var c = Car;
-        var other = ScrRace.Drives(s).Where(o => o != this && !o.Wrecked && !o.Hanging).FirstOrDefault();
+        var other = Other(s);
         if (other is null) { c.B(ScrCar.draftingTimer, 0); c.B(ScrCar.opponentCollisionActive, 0); return; }
         c.SetOpponent(other.Car);
-        c.PlayerDistance();
+        // the other car where it is now: its last pass's place and its way since (its share of a pass gone by - one more
+        // blank's when it has yet to take its turn this blank)
+        var gone = Math.Min(other._acc + (other._lastBlank == s.BlankCount ? 0 : Rate), 1);
+        var step = other._lapNow - other._lapWas;
+        c.PlayerDistance(Math.Abs(step) < 0x100 ? (int)Math.Round(step * gone) : 0);
         c.OpponentTouch();
         if (c.B(ScrCar.draftingTimer) != 0) DraftPasses++;
     }
@@ -114,14 +122,17 @@ public sealed class ScrDrive
     /// (playerSegmentIndex; none while off the grid): past the finish piece the line is armed again; on the lap line, armed,
     /// a lap is counted - the first starts the race, each after it ends a lap (its time kept, the best), the last ends the
     /// race. Then updateLapTimer: the lap's clock runs from the line and stops at the race's end.</summary>
-    void CountLap(WorldState s, ScrRoad road)
+    void CountLap(WorldState s, ScrRoad road) =>
+        CountLap(s, (Car.B(ScrCar.offTrackStateFlags) & 0x40) == 0 ? Car.B(ScrCar.playerSegmentIndex) : -1, Car.B(0x1CA1D), Car.B(0x1CA32));
+
+    /// <summary>The laps from the piece the car is on (-1 off the track), the finish piece and the lap line's.</summary>
+    void CountLap(WorldState s, int piece, int finish, int line)
     {
         if (ShowLast > 0) ShowLast--;
-        if ((Car.B(ScrCar.offTrackStateFlags) & 0x40) == 0)
+        if (piece >= 0)
         {
-            var piece = Car.B(ScrCar.playerSegmentIndex);
-            if (_lapCrossed) { if (piece == Car.B(0x1CA1D)) _lapCrossed = false; }       // finishLineSegmentIndex
-            else if (piece == Car.B(0x1CA32) && Lap <= ScrRoad.Laps)               // lapLineSegment
+            if (_lapCrossed) { if (piece == finish) _lapCrossed = false; }       // finishLineSegmentIndex
+            else if (piece == line && Lap <= ScrRoad.Laps)                       // lapLineSegment
             {
                 _lapCrossed = true;
                 Lap++;
@@ -183,7 +194,11 @@ public sealed class ScrDrive
     /// front right, rear) - what the physics was given.</summary>
     public (int FL, int FR, int Rear) LastHeights { get; private set; }    public Entity? Entity { get; private set; }
     double _acc;
-    byte _steer;                                                                 // the drawn steering: SteerPasses' mean, sixteenths of full lock
+    double _steerWas, _steerNow, _steerDrawn;                                    // the drawn steering: SteerPasses' mean at the last two passes, and as drawn (SteerFine ths of full lock)
+    /// <summary>The drawn steering byte's scale: this many steps to full lock (place.gdshaderinc steer_per on the racers).</summary>
+    public const int SteerFine = 64;
+    /// <summary>The drawn wheel's share of the way to the passes' mean it moves each Hunter pass: eases it in and out.</summary>
+    const double SteerEase = 0.35;
     /// <summary>The drawn steering wheel's span: the stick's on / off of the last passes averaged (a feathered stick holds a
     /// share of SteerPasses), so the wheel stands where the share is instead of flicking lock to lock each pass.</summary>
     const int SteerPasses = 8;
@@ -196,8 +211,10 @@ public sealed class ScrDrive
     /// is stuck (the original's opponent rode rails and never was).</summary>
     const int StuckAfter = 250;
     int _still, _furthest = -1;
-    /// <summary>The run-up a car needs before a jump (strips; the AI's boost).</summary>
-    public const int RunUp = 40;
+    /// <summary>The run-up a car needs before a jump (strips; no slip in it): a slip runs about 16 strips $19 under the car's
+    /// speed and, boosting, it takes about 35 more to get that back (Big Ramp's climb: a slip 46 strips before the jump left the
+    /// car $7 short at the lip).</summary>
+    public const int RunUp = 56;
     /// <summary>Restarts so far (a probe's count).</summary>
     public int Restarts { get; private set; }
     /// <summary>The rail over big gaps (computer-driven cars only: the AI cars and the autopilot's; ScrRail).</summary>
@@ -250,42 +267,53 @@ public sealed class ScrDrive
         Damage = Car.B(ScrCar.accumulatedCarDamage);                        // the restart keeps the car's damage
         Restarts++;
         _rail.Reset();
-        _chainRise = -1;
+        _chainWas = _chainNow = -1;
         _hungAt = (_now.X, _now.Y, _now.Z, _now.Yaw);
         _acc = 0;
     }
 
-    // THE CRANE's chains (drawn): they hold the car while the original's countdown runs (raceStartTimer, in the physics),
-    // then are pulled up, faster each pass (the original's lift: 8 more each frame), until ChainLength has gone up out of sight.
-    /// <summary>The chains' length above the car (height units) and their lift's gain a pass (height units a pass, a pass).</summary>
-    public const double ChainLength = 1500, ChainGain = 1.5;
-    /// <summary>How far the chains have been pulled up since the drop (height units); -1 = none.</summary>
-    double _chainRise = -1, _chainSpeed;
+    // THE CRANE's chains (drawn): the original's (ScrCar.ChainStep, a pass): they hold the car while its countdown runs
+    // (raceStartTimer, in the physics), then are pulled up 8, 16, 24... screen rows a pass and gone at row $60.
+    /// <summary>The chains' row at the last two passes (the original's chainVerticalPosition; -1 = none drawn).</summary>
+    int _chainWas = -1, _chainNow = -1;
+    /// <summary>The row the chains hang at while the crane holds the car (the original's chainVerticalPosition at the start).</summary>
+    public const int ChainHeld = 0xB0;
     (double X, double Y, double Z, int Yaw) _hungAt;
-    bool _wasHanging;
     /// <summary>The car is on the crane (the original's raceStartTimer running).</summary>
     public bool Hanging => Car.B(ScrCar.raceStartTimer) != 0;
     /// <summary>The crane's chains: the place the car hangs or hung (its record's place and heading) and how far they have
-    /// been pulled up from it (0 while holding it); null = no chains.</summary>
-    public (double X, double Y, double Z, int Yaw, double Rise)? Chains =>
-        Hanging ? (_hungAt.X, _hungAt.Y, _hungAt.Z, _hungAt.Yaw, 0)
-        : _chainRise >= 0 ? (_hungAt.X, _hungAt.Y, _hungAt.Z, _hungAt.Yaw, _chainRise) : null;
-
-    /// <summary>The chains after a physics pass: following the car while it hangs, the lift begun when it is let go.</summary>
-    void CranePass()
+    /// been pulled up (the original's screen rows up from ChainHeld, slid across the pass; 0 while holding it); null = none.</summary>
+    public (double X, double Y, double Z, int Yaw, double Rise)? Chains
     {
-        if (Hanging) _hungAt = (_now.X, _now.Y, _now.Z, _now.Yaw);
-        else if (_wasHanging) { _chainRise = 0; _chainSpeed = 0; }
-        _wasHanging = Hanging;
+        get
+        {
+            if (_chainNow < 0) return null;
+            var was = _chainWas < 0 ? _chainNow : _chainWas;
+            var row = was + (_chainNow - was) * Math.Clamp(_acc, 0, 1);
+            return (_hungAt.X, _hungAt.Y, _hungAt.Z, _hungAt.Yaw, ChainHeld - row);
+        }
     }
 
-    /// <summary>The chains' lift after the drop, once a Hunter pass.</summary>
-    void ChainPass()
+    /// <summary>THE RACE'S START on the crane. original (the opponent the original's, on its rail: only this car hangs): the
+    /// original's own start whole - initializePlayerAtSegment on the spawn piece and its first frames (ScrCar.RestartAt with
+    /// the race not yet begun). Else, two real cars side by side: each raised from where it stands (ScrCar.CraneAt).</summary>
+    void CraneStart(bool original)
     {
-        if (_chainRise < 0) return;
-        _chainSpeed += ChainGain;
-        _chainRise += _chainSpeed;
-        if (_chainRise >= ChainLength) _chainRise = -1;
+        if (original) { Car.B(ScrCar.raceStartComplete, 0); Car.RestartAt(Car.B(ScrCar.playerSpawnSegment)); }
+        else Car.CraneAt();
+        _now = _was = Place();
+        (_prevX, _prevY, _prevZ) = (_now.X, _now.Y, _now.Z);
+        _nowEye = _wasEye = (Car.L(ScrCar.cameraWorldY) >> 8) * ScrRoad.Rise / 32;
+        _hungAt = (_now.X, _now.Y, _now.Z, _now.Yaw);
+        _chainWas = _chainNow = -1;
+        _acc = 0;
+    }
+
+    /// <summary>The chains after a physics pass: the original's step, following the car while it hangs.</summary>
+    void CranePass()
+    {
+        (_chainWas, _chainNow) = (_chainNow, Car.ChainStep());
+        if (Hanging) _hungAt = (_now.X, _now.Y, _now.Z, _now.Yaw);
     }
     long _lastBlank = long.MinValue / 2;
     (double X, double Y, double Z, int Yaw, int Pitch, int Roll) _was, _now;
@@ -313,14 +341,19 @@ public sealed class ScrDrive
         return d;
     }
 
-    /// <summary>Whether this record is driven here: the player's own car on a ground with a road.</summary>
+    /// <summary>Whether this record is driven here: the player's own car or jeep on a ground with a road.</summary>
     public static bool Takes(WorldState s, Entity e, int slot) =>
-        s.Ground.Road is not null && (slot == 0 && s.Players == 1 && s.ScrDrive is not null && e.W(4) == 1 || s.ScrAi.ContainsKey(e));
+        s.Ground.Road is not null && (slot == 0 && s.Players == 1 && s.ScrDrive is not null && e.W(4) is ScrRace.Car or ScrRace.Jeep || s.ScrAi.ContainsKey(e));
 
     /// <summary>One of Hunter's passes for a car this drives: the player's (his stick, or the autopilot's) or an AI car's
     /// (its driver's).</summary>
     public static void Drive(WorldState s, Entity e, int slot)
     {
+        if (ScrRace.RailOpponent && s.ScrDrive is { } lead && s.ScrAi.TryGetValue(e, out var railed))
+        {
+            railed.Drive.RailPass(s, e, lead);
+            return;
+        }
         ScrRace.Collide(s);                                                  // once a pass, before the first car moves
         if (s.ScrAi.TryGetValue(e, out var ai))
         {
@@ -417,11 +450,73 @@ public sealed class ScrDrive
         return (byte)((stickD6 & ~0xC) | (steer ? (lean > 0 ? 4 : 8) : 0));
     }
 
+    /// <summary>THE RAIL OPPONENT's place (the player's car's memory holds it: ScrCar.OpponentPlace) as a record's: the
+    /// middle of its footprint, standing on its wheels' mean height, heading from its rear to its front, pitched and
+    /// rolled by its wheels' heights (a height unit is a quarter of a ground unit: the player's car pitches so on the same road).</summary>
+    (double X, double Y, double Z, int Yaw, int Pitch, int Roll) OpponentPlace()
+    {
+        var (k, front, rearLeft, rearRight) = Car.OpponentPlace(_oppCopy);
+        double rx = (k[0].X + k[1].X) / 2, rz = (k[0].Z + k[1].Z) / 2, fx = (k[2].X + k[3].X) / 2, fz = (k[2].Z + k[3].Z) / 2;
+        double length = Math.Max(1, Math.Sqrt((fx - rx) * (fx - rx) + (fz - rz) * (fz - rz)));
+        double width = Math.Max(1, Math.Sqrt((k[1].X - k[0].X) * (k[1].X - k[0].X) + (k[1].Z - k[0].Z) * (k[1].Z - k[0].Z)));
+        double rear = (rearLeft + rearRight) / 2.0, h = (rear + front) / 2 * 8;
+        static int Turn(double rad) => (int)Math.Round(rad / Math.Tau * 65536);
+        return (ToWorld((rx + fx) / 2), h * ScrRoad.Rise / 32, ToWorld((rz + fz) / 2), (ushort)Turn(Math.Atan2(fx - rx, fz - rz)),
+                Turn(Math.Atan2((front - rear) / 4, length)), Turn(Math.Atan2((rearLeft - rearRight) / 4.0, width)));
+    }
+    readonly ScrCar _oppCopy = new();
+    (double X, double Y, double Z, int Yaw, int Pitch, int Roll) _oppWas, _oppNow;
+
+    /// <summary>A RAIL OPPONENT's record each of Hunter's passes: where the player's car's memory has it (lead), slid between
+    /// its last two passes as the player's own is.</summary>
+    public void RailPass(WorldState s, Entity e, ScrDrive lead)
+    {
+        Entity = e;
+        _lastBlank = s.BlankCount;
+        var f = Math.Clamp(lead._acc, 0, 1);
+        var (was, now) = (lead._oppWas, lead._oppNow);
+        double L(double p, double q) => p + (q - p) * f;
+        int A(int p, int q) => p + (int)Math.Round((short)(q - p) * f);
+        _was = was; _now = now;
+        e.SetW(0x50, e.W(0x4A)); e.SetW(0x52, e.W(0x4C)); e.SetW(0x54, e.W(0x4E));
+        e.SetW(0x4A, (int)Math.Round(L(was.X, now.X))); e.SetW(0x4C, (int)Math.Round(L(was.Y, now.Y))); e.SetW(0x4E, (int)Math.Round(L(was.Z, now.Z)));
+        e.SetW(0x7E, A(was.Yaw, now.Yaw)); e.HeadingFine = e.UW(0x7E);
+        e.B[0x18] = 0;
+        var pitchWord = (ushort)-A(was.Pitch, now.Pitch);
+        var rollWord = (ushort)A(was.Roll, now.Roll);
+        e.B[0x7C] = (byte)(pitchWord >> 8); e.PitchFine = pitchWord;
+        e.B[0x80] = (byte)(rollWord >> 8); e.RollFine = rollWord;
+        e.SetW(0x74, e.W(0x4C));
+        e.SetW(0x3E, lead.Car.B(ScrCar.aiCurrentSpeed));
+        // its place round the lap (the panel's gap and position) and its engine: this car's own memory given the rail car's
+        // speed and whether its wheels are down, the engine's pitch from that once a pass of the player's
+        _lastStrip = s.Ground.Road!.StripAt((int)Math.Round(now.X), (int)Math.Round(now.Z), (int)Math.Round(now.Y), Reach) is var strip and >= 0 ? strip : _lastStrip;
+        Hear(s, e);
+        EngineBlank();
+        if (_railPasses != lead.Passes)
+        {
+            _railPasses = lead.Passes;
+            Car.W(ScrCar.carLocalVelocityZ, lead.Car.W(ScrCar.aiCurrentSpeed));
+            Car.B(ScrCar.wheelMovementActive, lead.Car.B(ScrCar.aiEnabled));
+            EnginePitch(1);
+        }
+    }
+    long _railPasses = -1;
+
     public void Pass(WorldState s, Entity e, byte stickD6, bool fire, int lean = 0)
     {
         if (Entity != e || s.BlankCount - _lastBlank > 2) Bind(s, e);         // a new boarding (or the record's first drive)
         _lastBlank = s.BlankCount;
-        if (_raced != s.Ground.Road!.Road) Race(s.Ground.Road.Road);
+        if (_raced != s.Ground.Road!.Road)
+        {
+            var railed = ScrRace.RailOpponent && this == s.ScrDrive && s.ScrAi.Count > 0;
+            Race(s.Ground.Road.Road); CraneStart(railed);
+            if (railed && s.ScrAi.Values.FirstOrDefault().Brain is { } them)
+            {
+                Car.OpponentStart(them.Driver, Math.Clamp(League, 0, 1), Car.B(ScrCar.currentTrackID));
+                _oppNow = _oppWas = OpponentPlace();
+            }
+        }
         var c = Car;
         Hear(s, e);
         EngineBlank();
@@ -431,7 +526,6 @@ public sealed class ScrDrive
             if (++_wreck > RestartAfter) Out = true;                           // the collapse played out: out of the race
             return;
         }
-        ChainPass();
         LapJustDone = 0;
         _acc += Rate;
         while (_acc >= 1)
@@ -451,7 +545,7 @@ public sealed class ScrDrive
             _steerRing[_steerAt] = (sbyte)((flags & 0xC) == 8 ? 1 : (flags & 0xC) == 4 ? -1 : 0);
             _steerAt = (_steerAt + 1) % SteerPasses;
             var sum = 0; foreach (var v in _steerRing) sum += v;
-            _steer = (byte)(sbyte)(sum * 16 / SteerPasses);                    // -16..16 (place.gdshaderinc: sixteenths on the racers)
+            (_steerWas, _steerNow) = (_steerNow, sum * (double)SteerFine / SteerPasses);   // -SteerFine..SteerFine
             var gx = c.L(ScrCar.cameraWorldX) / 4096.0; var gz = c.L(ScrCar.cameraWorldZ) / 4096.0;
             var y = (int)Math.Round(_now.Y);
             var road = s.Ground.Road!;
@@ -461,13 +555,26 @@ public sealed class ScrDrive
             if (this != s.ScrDrive || s.ScrAutopilot is not null) _rail.Pass(road.Road, c, road.StripAt((int)ToWorld(gx), (int)ToWorld(gz), y, int.MaxValue / 2), ToWorld(gx), ToWorld(gz), _now.Y);   // a computer-driven car over a big gap (ScrRail)
             // the original's pass: the road's height under the wheels from the piece it is on (updateWheelHeightsFromTrack), the
             // physics, then the piece, place across and steering target where it is now (processGameFrame)
-            c.Physics(car => LastHeights = car.WheelHeights());
-            c.RoadFrame();
-            Opponent(s);
+            c.Physics(car => LastHeights = car.WheelsOnCrane());
+            if (c.OpponentPush != 0 && !ScrRace.RailOpponent && Other(s) is { } pushed)   // the touch's kick off the other car's speed
+                pushed.Car.W(ScrCar.carLocalVelocityZ, Math.Max(0, pushed.Car.W(ScrCar.carLocalVelocityZ) - c.OpponentPush));
+            c.OpponentPush = 0;
+            var onGrid = c.RoadFrame();
+            (_lapWas, _lapNow) = (_lapNow, c.LapPlace);
+            var rail = ScrRace.RailOpponent && this == s.ScrDrive && s.ScrAi.Count > 0;
+            if (rail)
+            {                                                                   // the original's opponent, in its order (processGameFrame)
+                c.OpponentLogic();
+                if (onGrid) { c.PlayerDistance(); c.OpponentPositioning(); }
+                c.OpponentGeometry();
+                (_oppWas, _oppNow) = (_oppNow, OpponentPlace());
+                foreach (var a in s.ScrAi.Values) a.Drive.CountLap(s, c.B(ScrCar.opponentSegmentIndex), c.B(0x1CA1D), c.B(0x1CA32));
+            }
+            else Opponent(s);
             if (this == s.ScrDrive && road.Bridge is { } bridge)
             {                                                                   // DRAW BRIDGE (animateDrawBridge), on the player's car,
                 var opp = s.ScrAi.Values.Select(a => a.Drive).FirstOrDefault();  // copied to the others; the drawn leaves follow it
-                c.B(ScrCar.opponentSegmentIndex, opp?.Car.B(ScrCar.playerSegmentIndex) ?? 0);
+                if (!rail) c.B(ScrCar.opponentSegmentIndex, opp?.Car.B(ScrCar.playerSegmentIndex) ?? 0);
                 var heldWas = c.B(ScrCar.drawBridgeActive) != 0;
                 c.AnimateDrawBridge();
                 if (heldWas != (c.B(ScrCar.drawBridgeActive) != 0))
@@ -544,7 +651,10 @@ public sealed class ScrDrive
         e.SetW(0x50, e.W(0x4A)); e.SetW(0x52, e.W(0x4C)); e.SetW(0x54, e.W(0x4E));   // where it was (the game's own old place words)
         e.SetW(0x4A, (int)Math.Round(px)); e.SetW(0x4C, (int)Math.Round(py)); e.SetW(0x4E, (int)Math.Round(pz));
         e.SetW(0x7E, A(_was.Yaw, _now.Yaw)); e.HeadingFine = e.UW(0x7E);
-        e.B[0x18] = _steer;                                                      // every frame (Hunter's controls clear the player's)
+        // the drawn steering every frame (Hunter's controls clear the player's): the passes' mean slid across the pass, then
+        // eased, so the wheel and the hands on it turn on every frame instead of a step each pass
+        _steerDrawn += (L(_steerWas, _steerNow) - _steerDrawn) * SteerEase;
+        e.B[0x18] = (byte)(sbyte)Math.Clamp((int)Math.Round(_steerDrawn), -SteerFine, SteerFine);
         // pitch and roll as fine words (Entity.PitchFine / RollFine, drawn when FINE ANGLES is on) with the bytes their whole
         // steps, so the card turns the car - and the in-car eye with it - smoothly instead of a byte (1.4 degrees) at a time
         var pitchWord = (ushort)-A(_was.Pitch, _now.Pitch);                    // Hunter's pitch: nose down positive

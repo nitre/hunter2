@@ -9,7 +9,7 @@ namespace Hunter.Rules;
 public static class ScrLeagueScreen
 {
     public const int RaceHandler = 0x5C20, NextHandler = 0x5C21, PracticeHandler = 0x5C22, NewHandler = 0x5C23,
-        BackHandler = 0x5C24, YesHandler = 0x5C25, NoHandler = 0x5C26;
+        BackHandler = 0x5C24, YesHandler = 0x5C25, NoHandler = 0x5C26, CarHandler = 0x5C27, JeepHandler = 0x5C28;
     /// <summary>The faces' size (the original's portraits on its players screen).</summary>
     public const int FaceW = 72, FaceH = 44;
     const int Band = 4, BannerTop = 4, BannerBottom = 21, Line = 9, BoxTop = 25, BoxH = 39, BoxGap = 2, ColLeft = 8, ColRight = 163,
@@ -189,6 +189,30 @@ public static class ScrLeagueScreen
         a.Centre("Start a new league?", 160, 82, ScrScreenArt.Mine);
         a.Centre("This league's table and points are lost.", 160, 100, ScrScreenArt.Text);
         return (CommandBar(a, [("Yes", YesHandler), ("No", NoHandler)]), a);
+    }
+
+    /// <summary>A new league's car: two sunk wells side by side the shell draws the car and the jeep into each frame (their boxes
+    /// returned; a click on either picks it, as its word on the bar does), their names under them, a line that the choice holds
+    /// for the whole league; Car, Jeep, Back.</summary>
+    public static (List<Menus.Button> Buttons, ScrScreenArt Art, (int X0, int Y0, int X1, int Y1) CarBox, (int X0, int Y0, int X1, int Y1) JeepBox) PickCar(
+        IndexedScreen s, Ui ui, (byte[] Pixels, ushort[] Palette) pan)
+    {
+        s.Clear();
+        var a = Page(ui, pan, "Choose Your Car");
+        const int Y0 = BoxTop, Y1 = BarTop - 30, Gap = 6;
+        const int LX0 = ColLeft, LX1 = 160 - Gap / 2 - 1, RX0 = 160 + Gap / 2, RX1 = ScrScreenArt.W - 1 - ColLeft;
+        foreach (var (x0, x1) in new[] { (LX0, LX1), (RX0, RX1) })
+        {
+            a.Bevel(x0, Y0, x1, Y1, sunk: true);
+            a.Bevel(x0 + 1, Y0 + 1, x1 - 1, Y1 - 1, sunk: true);
+        }
+        a.Centre("Car", (LX0 + LX1) / 2, Y1 + 3, ScrScreenArt.Mine);
+        a.Centre("Jeep", (RX0 + RX1) / 2, Y1 + 3, ScrScreenArt.Mine);
+        a.Centre("It is yours for the whole league", 160, BarTop - 12, ScrScreenArt.Dim);
+        var buttons = CommandBar(a, [("Car", CarHandler), ("Jeep", JeepHandler), ("Back", BackHandler)]);
+        buttons.Add(new Menus.Button(LX0, LX1 + 1, Y0, Y1 + 1, CarHandler, "Car"));
+        buttons.Add(new Menus.Button(RX0, RX1 + 1, Y0, Y1 + 1, JeepHandler, "Jeep"));
+        return (buttons, a, (LX0 + 2, Y0 + 2, LX1 - 2, Y1 - 2), (RX0 + 2, Y0 + 2, RX1 - 2, Y1 - 2));
     }
 
     /// <summary>A screen's ground: the stone frame and the banner with its title.</summary>

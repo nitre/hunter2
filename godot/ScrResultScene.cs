@@ -13,10 +13,11 @@ namespace Hunter;
 /// WON - just over a chequered line, a chequered flag waving on a pole, confetti falling.
 /// LOST - short of the line, the opponent's jeep (JeepKit) driving across it ahead.
 /// PROMOTED - on a podium, a gold trophy in front of it, the camera going round, confetti falling.
-/// The picture only.</summary>
+/// SHOWN - on the sand alone, the camera going round (a new league's car).
+/// The player's body is the racer or the jeep racer (JeepKit, drawn at its size), the opponent the other. The picture only.</summary>
 public sealed class ScrResultScene
 {
-    public enum Kind { Wrecked, Won, Lost, Promoted }
+    public enum Kind { Wrecked, Won, Lost, Promoted, Shown }
 
     readonly record struct Face((double X, double Y, double Z)[] Pts, uint Colour, bool Lit = true);
 
@@ -37,28 +38,39 @@ public sealed class ScrResultScene
     static readonly uint[] ConfettiColours = [0xF03020, 0x30C0F0, 0xF0D020, 0x40E060, 0xF070D0, 0xFFFFFF];
     static CardModels? _store;
 
-    public ScrResultScene(Kind kind, byte[] objfile, IReadOnlyList<ushort> palette)
+    public ScrResultScene(Kind kind, byte[] objfile, IReadOnlyList<ushort> palette, int body = ScrRace.Car)
     {
         _kind = kind;
         var store = _store ??= GpuWorld.CardShapes(objfile, new Dictionary<int, int[]>(), interiors: true, worm: true);   // as the card builds them
         uint Rgb(int i) { var w = i >= 0 && i < palette.Count ? palette[i] : (ushort)0x888; return (uint)(((w >> 8) & 15) * 17 << 16 | ((w >> 4) & 15) * 17 << 8 | (w & 15) * 17); }
-        var md = store.Models[store.Models.Length - 8];                     // the racer (GpuWorld.RacerModel)
-        var c = Units(md);
+        var jeep = body == ScrRace.Jeep;
+        var md = Model(store, body);
+        var size = jeep ? JeepKit.Size : 1;
+        var c = Units(md, size);
         var real = Enumerable.Range(0, c.Length).Where(k => md.Corners[k].Flag == 0).ToArray();
         var placed = new (double X, double Y, double Z)[c.Length];
         var lift = kind == Kind.Promoted ? Podium : 0;
         Func<int[], bool> keep = _ => true;
         if (kind == Kind.Wrecked)
         {
-            // each wheel's corners (out past the body, x beyond 33: tyres, discs, the coil-overs' lower ends) by its corner
-            const double Out = 33;
+            // each wheel's corners (out past the body - the racer's x beyond 33, the jeep's beyond its spring line: tyres, discs,
+            // the coil-overs' lower ends) by its corner
+            var Out = jeep ? JeepKit.WheelSide * size : 33;
+            var tyreIn = (jeep ? JeepKit.TyreIn : RacingKit.TyreIn) * size;
+            // the body down on its belly: its jack-up and its monster wheels' rise gone
+            var drop = jeep ? (JeepKit.Lift + JeepKit.WheelR - 32) * size : RacingKit.Lift + RacingKit.WheelR - 20;
+            // the jeep's wreck mirrored (its front right wheel torn, tipped to the right): the camera's side - its tall body hid
+            // the far side's lost wheel and low corner
+            var mirror = jeep ? -1 : 1;
+            for (var k = 0; k < c.Length; k++) c[k] = (c[k].X * mirror, c[k].Y, c[k].Z);
             bool Wheel(int k, int sx, int sz) => Math.Abs(c[k].X) > Out && Math.Sign(c[k].X) == sx && Math.Sign(c[k].Z) == sz;
             (double X, double Y, double Z) Hub(int sx, int sz)            // the wheel's middle: its corners' middle
             {
-                var ks = Enumerable.Range(0, c.Length).Where(k => Wheel(k, sx, sz) && Math.Abs(c[k].X) > RacingKit.TyreIn).ToArray();
+                var ks = Enumerable.Range(0, c.Length).Where(k => Wheel(k, sx, sz) && Math.Abs(c[k].X) > tyreIn).ToArray();
                 return (ks.Average(k => c[k].X), (ks.Min(k => c[k].Y) + ks.Max(k => c[k].Y)) / 2, (ks.Min(k => c[k].Z) + ks.Max(k => c[k].Z)) / 2);
             }
             var hubFL = Hub(-1, 1); var hubFR = Hub(1, 1);
+            var torn = jeep ? (X: hubFL.X - 46, Z: hubFL.Z + 32) : (X: -96.0, Z: 128.0);   // where the torn wheel lies: out beside the front
             for (var k = 0; k < c.Length; k++)
             {
                 var p = c[k];
@@ -66,7 +78,7 @@ public sealed class ScrResultScene
                 {                                                            // torn off: laid flat on its side, out beside the front
                     var (dx, dy, dz) = (p.X - hubFL.X, p.Y - hubFL.Y, p.Z - hubFL.Z);
                     (dx, dy) = (dy, -dx);
-                    placed[k] = (-96 + dx, dy, 128 + dz);
+                    placed[k] = (torn.X + dx, dy, torn.Z + dz);
                 }
                 else if (Wheel(k, 1, 1))
                 {                                                            // splayed: leaning out about its hub
@@ -74,7 +86,7 @@ public sealed class ScrResultScene
                     double a = 0.42, cs = Math.Cos(a), sn = Math.Sin(a);
                     placed[k] = (hubFR.X + dx * cs + dy * sn, hubFR.Y - dx * sn + dy * cs, hubFR.Z + dz);
                 }
-                else placed[k] = Wrecked(p);
+                else placed[k] = Wrecked(p, drop);
             }
             // on the sand: the body on its belly (its lowest corner the ground), each wheel still on it moved on its broken
             // suspension until its lowest point touches the ground, the torn one lying flat on it
@@ -88,7 +100,8 @@ public sealed class ScrResultScene
             }
             for (var k = 0; k < c.Length; k++) placed[k] = (placed[k].X, placed[k].Y - ground, placed[k].Z);
             keep = loop => !(loop.Any(k => Wheel(k, -1, 1)) && !loop.All(k => Wheel(k, -1, 1)));   // what joined the torn wheel: broken
-            _smokeFrom = [.. RacingKit.Stacks.Select(s => Wrecked(s.Tip)).Select(p => (p.X, p.Y - ground, p.Z))];
+            _smokeFrom = [.. (jeep ? JeepKit.Stacks : RacingKit.Stacks).Select(s => Wrecked((s.Tip.X * size * mirror, s.Tip.Y * size, s.Tip.Z * size), drop)).Select(p => (p.X * mirror, p.Y - ground, p.Z))];
+            for (var k = 0; k < c.Length; k++) placed[k] = (placed[k].X * mirror, placed[k].Y, placed[k].Z);
         }
         else
         {
@@ -108,10 +121,11 @@ public sealed class ScrResultScene
             case Kind.Lost:
                 _lineZ = front + 70;                                         // short of it
                 Line(_lineZ);
-                var jm = store.Models[store.Models.Length - 7];              // the opponent's jeep (GpuWorld.JeepRacerModel)
-                var jc = Units(jm);
+                var other = ScrRace.Other(body);                             // the opponent's (the other body)
+                var jm = Model(store, other);
+                var jc = Units(jm, other == ScrRace.Jeep ? JeepKit.Size : 1);
                 var jg = Enumerable.Range(0, jc.Length).Where(k => jm.Corners[k].Flag == 0).Min(k => jc[k].Y);
-                AddModel(jm, [.. jc.Select(p => (p.X * JeepKit.Size + 40, (p.Y - jg) * JeepKit.Size, p.Z * JeepKit.Size + _lineZ + 90))], Rgb, _ => true, _jeep);   // ahead, just over the line, drawn at its size (JeepKit.Size)
+                AddModel(jm, [.. jc.Select(p => (p.X + 40, p.Y - jg, p.Z + _lineZ + 90))], Rgb, _ => true, _jeep);   // ahead, just over the line
                 break;
             case Kind.Promoted:
                 Box(-110, 0, back - 20, 110, Podium, front + 20, PodiumSide, PodiumTop);
@@ -123,8 +137,12 @@ public sealed class ScrResultScene
         _reach = all.Max(p => Math.Sqrt((p.X - _cx) * (p.X - _cx) + (p.Z - _cz) * (p.Z - _cz)));
     }
 
-    static (double X, double Y, double Z)[] Units(CardModels.Model md) =>
-        [.. md.Corners.Select(q => (q.X / (double)RacingKit.Fine, q.Y / (double)RacingKit.Fine, q.Z / (double)RacingKit.Fine))];
+    /// <summary>The racer's model (GpuWorld.RacerModel) or the jeep racer's (GpuWorld.JeepRacerModel).</summary>
+    static CardModels.Model Model(CardModels store, int body) => store.Models[store.Models.Length - (body == ScrRace.Jeep ? 7 : 8)];
+
+    /// <summary>A model's corners in units, times its size (the jeep drawn at JeepKit.Size).</summary>
+    static (double X, double Y, double Z)[] Units(CardModels.Model md, double size = 1) =>
+        [.. md.Corners.Select(q => (q.X * size / RacingKit.Fine, q.Y * size / RacingKit.Fine, q.Z * size / RacingKit.Fine))];
 
     static void AddModel(CardModels.Model md, (double X, double Y, double Z)[] placed, Func<int, uint> rgb, Func<int[], bool> keep, List<Face> into)
     {
@@ -175,9 +193,9 @@ public sealed class ScrResultScene
 
     /// <summary>The wrecked body: down on its belly (the jack-up and the wheels' height gone), tipped toward the lost front left
     /// wheel and nose down.</summary>
-    static (double X, double Y, double Z) Wrecked((double X, double Y, double Z) p)
+    static (double X, double Y, double Z) Wrecked((double X, double Y, double Z) p, double drop)
     {
-        double x = p.X, y = p.Y - RacingKit.Lift - 12, z = p.Z;
+        double x = p.X, y = p.Y - drop, z = p.Z;
         double roll = 0.2, pitch = 0.1;
         (x, y) = (x * Math.Cos(roll) + y * Math.Sin(roll), -x * Math.Sin(roll) + y * Math.Cos(roll));   // left side down
         (z, y) = (z * Math.Cos(pitch) + y * Math.Sin(pitch), -z * Math.Sin(pitch) + y * Math.Cos(pitch)); // nose down
@@ -207,7 +225,7 @@ public sealed class ScrResultScene
         Kind.Wrecked => 2.45 + Math.Sin(n / 240.0) * Sway,
         Kind.Won => 0.75 + Math.Sin(n / 240.0) * Sway,
         Kind.Lost => Math.PI - 0.35 + Math.Sin(n / 240.0) * Sway,
-        _ => 0.6 + n * 0.006,
+        _ => 0.6 + n * 0.006,                                                // the podium and the car alone: right round
     };
 
     /// <summary>Frame n of the scene into the box.</summary>
@@ -222,7 +240,7 @@ public sealed class ScrResultScene
         if (_scale < 0)
         {                                                                    // one scale for every angle the camera takes
             double mx = 0, my = 0;
-            var angles = _kind == Kind.Promoted ? Enumerable.Range(0, 24).Select(k => k * Math.Tau / 24) : Enumerable.Range(-2, 5).Select(k => AngleAt(0) + Sway * k / 2);
+            var angles = _kind is Kind.Promoted or Kind.Shown ? Enumerable.Range(0, 24).Select(k => k * Math.Tau / 24) : Enumerable.Range(-2, 5).Select(k => AngleAt(0) + Sway * k / 2);
             foreach (var a in angles)
             {
                 var v = Camera(a);

@@ -8,8 +8,11 @@ render_mode unshaded, cull_disabled;
 #include "res://real3d/view.gdshaderinc"
 #include "res://real3d/clouds.gdshaderinc"
 #include "res://real3d/stars.gdshaderinc"
+#include "res://real3d/dust.gdshaderinc"
 
 uniform int force_idx = 15;  // 15 the sky backdrop, 16 the sea plane
+uniform bool land_plane = false;  // STUNTIN': no sea - the plane is the land carried on past the map's edge, in the land's dust
+uniform float plain_gain = 1.0;   // as bright as the ground's bands (GpuWorld.BandGain)
 uniform vec3 sea_off = vec3(0.0);  // the sea plane's own place in the world node (Real3DView)
 
 varying vec2 sea_at;   // the sea pixel's world x and z: its shore distance and the ripples' anchor
@@ -24,7 +27,8 @@ void vertex() {
         sea_at = w.xz;
         // the card moves the world to the eye itself (view.gdshaderinc), so the plane's node move is taken here
         // and bypassed; the world node itself only halves the heights, as MODELVIEW would
-        eye = view_rel(w) * vec3(1.0, 0.5, 1.0);
+        // (turned as the lens is - STUNTIN's in-car roll: the camera node holds only that turn)
+        eye = mat3(VIEW_MATRIX) * (view_rel(w) * vec3(1.0, 0.5, 1.0));
     } else
         eye = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;           // the sky rides the camera
     POSITION = PROJECTION_MATRIX * vec4(eye, 1.0);
@@ -39,8 +43,18 @@ void fragment() {
     bool backdrop = idx == 15 && force_idx == 15;
     int gx = int(floor(FRAGCOORD.x / gpu_px_x)), gy = int(floor(FRAGCOORD.y / gpu_px));
     int cloud = backdrop ? cloud_at(gx, gy) : 0;                     // CLOUDS: on the sky backdrop only
-    ALBEDO = cloud > 0 ? to_linear(cloud_rgb8(world_rgb8(15, FRAGCOORD), cloud) / 255.0)
-           : backdrop && cloud_on ? to_linear(night_rgb8(world_rgb8(15, FRAGCOORD), gx, gy) / 255.0)   // CLOUDS' night: the stars and the moon, behind the clouds (stars.gdshaderinc)
+    if (force_idx == 16 && land_plane) {                             // the land's colour at this point, up to the plane's real horizon
+        int pc = view_faded(dust_word(ivec2(int(floor(sea_at.x)), int(floor(-sea_at.y))), 1024, 128), fade_level);
+        vec3 prgb = nibbles(death_step > 0 ? death_faded(pc, death_step) : pc) * 17.0;
+        ALBEDO = to_linear(floor(min(prgb * plain_gain, vec3(255.0)) + 0.5) / 255.0);
+    } else
+    {
+    // (no sea: the sky's lowest band is the haze over the sea's edge, in the sea's blue - the band above it runs down instead)
+    vec4 sky_at = FRAGCOORD;
+    if (land_plane && backdrop) sky_at.y = min(sky_at.y, sky_line(4));
+    ALBEDO = cloud > 0 ? to_linear(cloud_rgb8(world_rgb8(15, sky_at), cloud) / 255.0)
+           : backdrop && cloud_on ? to_linear(night_rgb8(world_rgb8(15, sky_at), gx, gy) / 255.0)   // CLOUDS' night: the stars and the moon, behind the clouds (stars.gdshaderinc)
            : idx == 16 && sea_living ? sea_albedo(FRAGCOORD, sea_at, cam_interior ? 0.0 : depth_)
-                                     : world_albedo(idx, FRAGCOORD);
+                                     : world_albedo(idx, backdrop ? sky_at : FRAGCOORD);
+    }
 }

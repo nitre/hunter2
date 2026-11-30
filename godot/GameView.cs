@@ -158,6 +158,9 @@ public partial class GameView : Node2D
         // (WORLD), a fresh one (RANDOM: drawn here, remembered for LAST, printed so it can be typed back) or the last one
         // (LAST; none yet: the world's). Never the demo (its own ground is the original's). The relief (2X / HILLS / CLIFFS)
         // rides with it; a loaded game's save carries both.
+        // STUNTIN': the league's car or jeep parked at the start (HUNTER_SCR_CAR=jeep for checks)
+        ScrIsland.Body = scrTrack >= 0 && (System.Environment.GetEnvironmentVariable("HUNTER_SCR_CAR") == "jeep"
+            || (ScrLeagueRun.Race is not null || ScrLeagueRun.Practice) && ScrLeagueRun.League.Car == ScrRace.Jeep) ? ScrRace.Jeep : ScrRace.Car;
         ushort? groundSeed = null;
         if (loaded is null && !demo && Settings.FinerGround > 0)
         {
@@ -263,6 +266,7 @@ public partial class GameView : Node2D
         Channels.SpareVoices = Settings.SoundVoices;                             // ENHANCEMENT (SOUND VOICES: MORE): the speakers only
         play.SkySteps = Settings.SkySteps;                                       // ENHANCEMENT: the stepped sky gradient, every play (game and demo)
         play.WeightyHandling = !demo && Settings.WeightyHandling;               // ENHANCEMENT: momentum and a reverse gear for the player's land vehicle; never the attract demo
+        ScrRace.RailOpponent = Settings.ScrRailOpponent || System.Environment.GetEnvironmentVariable("HUNTER_SCR_RAIL") is not null;   // (the switch: checks)
         play.AnalogSteering = !demo && Settings.AnalogSteering;                 // ENHANCEMENT: a stick's lean turns a vehicle by as much; never the attract demo
         play.AimReticle = !demo && Settings.AimReticle;                       // ENHANCEMENT: on foot the soldier turns to the reticle, the shot goes under it; never the attract demo
         // The attract demo is the recording exactly: the four extras that change
@@ -382,6 +386,8 @@ public partial class GameView : Node2D
     int shownFace;
     /// <summary>A sand zone's kinds all sand (SandZone.Sand): STUNTIN's face drawn as desert.</summary>
     static readonly byte[] AllSand = [.. Enumerable.Repeat(SandZone.Sand, Terrain.Size * Terrain.Size)];
+    /// <summary>STUNTIN's land's height (game units: ScrIsland.LandHeight as the map's byte, halved, x 16).</summary>
+    const int ScrLand = ScrIsland.LandHeight / 2 * 16;
     MeshInstance3D? scrMountains;                                                       // STUNTIN': the mountain horizon (MountainMesh)
     MeshInstance3D? scrRoad;                                                             // STUNTIN': the road on its face (RoadMesh)
     MeshInstance3D? scrBridge;                                                           // Draw Bridge's moving strips (rebuilt as they move)
@@ -422,7 +428,11 @@ public partial class GameView : Node2D
         // in HUNTER'S OWN CAR: the eye where the seated driver's head is (CarInside's figure: the driver's seat, x DriverSide)
         // turned as the card turns the car's corners (corner.gdshaderinc corner_fine: roll +$80, pitch +$7C, then the heading),
         // a model's x and z in doubled world units, y whole (place.gdshaderinc entity_vertex2), lifted as its lowest corner sits
-        double px = HeadX * RacingKit.Size, py = HeadY * RacingKit.Size, pz = HeadZ * RacingKit.Size, c, sn, t;
+        // (the jeep racer: its own driver's head, the jeep drawn at its size - SizeOf)
+        var jeepModel = me.W(4) == ScrRace.Jeep ? real3d.Gpu.JeepRacerModel : -1;
+        var sz = jeepModel >= 0 ? SizeOf(jeepModel) : RacingKit.Size;
+        var (hx, hy, hz) = jeepModel >= 0 ? (JeepHeadX, JeepHeadY, JeepHeadZ) : (HeadX, HeadY, HeadZ);
+        double px = hx * sz, py = hy * sz, pz = hz * sz, c, sn, t;
         c = Math.Cos(rollA * Math.Tau / 256); sn = Math.Sin(rollA * Math.Tau / 256); t = c * px + sn * py; py = c * py - sn * px; px = t;
         c = Math.Cos(pitchA * Math.Tau / 256); sn = Math.Sin(pitchA * Math.Tau / 256); t = c * pz + sn * py; py = c * py - sn * pz; pz = t;
         var h = me.UW(0x7E) / 65536.0 * Math.Tau;
@@ -435,7 +445,9 @@ public partial class GameView : Node2D
         double lowest = double.MaxValue;
         double cr = Math.Cos(rollA * Math.Tau / 256), sr = Math.Sin(rollA * Math.Tau / 256);
         double cp = Math.Cos(pitchA * Math.Tau / 256), sp = Math.Sin(pitchA * Math.Tau / 256);
-        if (real3d.Gpu.RacerModel >= 0)                              // the racer: its lowest corner at rest, as the card lifts it
+        if (jeepModel >= 0)                                          // the jeep racer: the same, its own corners
+            foreach (var q in real3d.Gpu.Store.Models[jeepModel].Corners) lowest = Math.Min(lowest, Math.Round(q.Y / (double)RacingKit.Fine * sz));
+        else if (real3d.Gpu.RacerModel >= 0)                         // the racer: its lowest corner at rest, as the card lifts it
             foreach (var (_, qy0, _) in carCorners) lowest = Math.Min(lowest, Math.Round(qy0));   // (model.gdshaderinc model_min_y)
         else
             foreach (var (qx, qy0, qz) in carCorners)
@@ -445,7 +457,7 @@ public partial class GameView : Node2D
             }
         // the eye rides with the body as the shader draws it down by the squashes' mean (_racer_spring) - as the original's camera
         // rides its car's body
-        var drop = real3d.Gpu.RacerModel >= 0 ? racerBodyDrawn[0] * RacingKit.Size : 0;   // the body as the shader draws it this frame (WheelCheck)
+        var drop = real3d.Gpu.RacerModel >= 0 ? racerBodyDrawn[0] * sz : 0;   // the body as the shader draws it this frame (WheelCheck)
         real3d.Free = new FreeCamera((ex, y - lowest + py - drop, ez), turn, tilt, InCarZoom);
         if (wheelCheck) GD.Print($"EYECHECK {play.State.BlankCount} {y - lowest + py - drop:0.00} old {y - lowest + py - BodyDrop(0):0.00}");
         real3d.Roll = -(float)(rollA / 256 * Math.Tau);
@@ -547,7 +559,10 @@ public partial class GameView : Node2D
         double k = Math.Max(cr * cp, 0.3);                                   // a wheel's move on its spring, upright in the world
         var d = new int[4];
         var sus = SuspensionOf(racer);
-        for (var w = 0; w < 4; w++) d[w] = (int)Math.Round(Math.Clamp(-(gap[w] + geo) / (k * size), -sus.Droop, sus.Bump));   // (a spring unit moves the drawn wheel Size height units)
+        // (a spring unit moves the drawn wheel Size height units; the wheel's whole travel - the physics' squash and this
+        // move together - kept to the spring's own Droop and Bump: a car hung in the air had each clamped alone, twice the droop)
+        int[] has = [fl, fr, rr - tilt, rr + tilt];
+        for (var w = 0; w < 4; w++) d[w] = (int)Math.Round(Math.Clamp(has[w] - (gap[w] + geo) / (k * size), -sus.Droop, sus.Bump)) - has[w];
         int fl2 = fl + d[0], fr2 = fr + d[1], rl = rr - tilt + d[2], rrw = rr + tilt + d[3];
         if (wheelCheck && r == 0) GD.Print($"WHEELPARTS {play.State.BlankCount} fr_spring {fr} fr_fix {d[1]} gapFR {gap[1]:0.0} y74 {e.W(0x74)} x {e.UW(0x4A)} z {e.UW(0x4E)} roadFR {lastFR.Road:0} at {lastFR.X:0},{lastFR.Z:0} geo {geo:0.0} body {body} lift0 {baseLift:0.0}");
         var rear2 = (int)Math.Round((rl + rrw) / 2.0);
@@ -627,7 +642,7 @@ public partial class GameView : Node2D
     const int SpringRestFront = 296, SpringRestRear = 343;
     /// <summary>Each racer's suspension as drawn (model units): how far its body can sink onto its wheels before it bottoms out
     /// (a deeper squash scrapes: racerScrape), and how far a wheel rides up into it or hangs below it. The car racer: its floor
-    /// (RacingKit FloorY -18, jacked up RacingKit.Lift) over its tyres' bottoms (-20 - the 12 they grew); the jeep: its body's
+    /// (RacingKit FloorY -18, jacked up RacingKit.Lift) over its tyres' bottoms (-20 - what they grew, RacingKit.WheelR - 20); the jeep: its body's
     /// bottom (-2, jacked up JeepKit.Lift) over its monster tyres' (JeepKit.WheelR under the axles), its travel grown with its
     /// wheels (x 1.75).</summary>
     readonly record struct Suspension(float BodyClear, float Bump, float Droop);
@@ -647,15 +662,18 @@ public partial class GameView : Node2D
     /// calculateDivision, projectVertexToScreen) where the view's own is 2 x atan(160 / 256), 64.</summary>
     static readonly float InCarZoom = (float)(160 / 256.0 / Math.Tan(22.5 * Math.PI / 180));
     const double HeadX = -30 + RacingKit.Centre, HeadY = 52 + RacingKit.SeatRaise + RacingKit.Lift, HeadZ = -16;
+    /// <summary>The eye in the jeep racer, its units (JeepKit.EyeX..: the racing wheel is placed from it as the racer's from HeadX..).</summary>
+    const double JeepHeadX = JeepKit.EyeX, JeepHeadY = JeepKit.EyeY, JeepHeadZ = JeepKit.EyeZ;
     (double X, double Y, double Z)[]? carCorners;
 
-    /// <summary>STUNTIN's crane (ScrDrive.Chains): four chains from the corners of the cage's top straight up ScrDrive.ChainLength,
-    /// pulled up by their Rise after the drop; links of ChainLink height units, every other one turned a quarter. Colour words
+    /// <summary>STUNTIN's crane (ScrDrive.Chains): four chains from the corners of the cage's top straight up ChainUp, pulled up
+    /// after the drop by the original's screen rows as the driver sees them; links of ChainLink height units, every other one turned a quarter. Colour words
     /// as the road's (road.gdshader), world units (x, height, -z) as RoadMesh's.</summary>
     MeshInstance3D? scrChains;
     (double X, double Y, double Z)[]? racerCorners, jeepCorners;
+    readonly System.Collections.Generic.Dictionary<ScrDrive, ((double X, double Y, double Z, double Far)[] Ends, int Yaw)> chainEnds = [];
     const int ChainDark = 0x444, ChainLight = 0x777;
-    const double ChainLink = 12, ChainWide = 3, ChainThick = 1;
+    const double ChainLink = 12, ChainWide = 3, ChainThick = 1, ChainUp = 1500;
 
     /// <summary>STUNTIN's SPARKS: while a racer scrapes (racerScrape), sparks thrown from under its floor - anywhere along its
     /// underside (SparkAlong of its half length, SparkAcross of its half width), more the deeper the scrape - at a share of the
@@ -834,7 +852,7 @@ public partial class GameView : Node2D
                 for (var i = 0; i < FlameRings.Length; i++)
                 {
                     var (at, rr) = FlameRings[i];
-                    double r0 = FlameRadius * k * rr, bend = at * at;                // the lean grows toward the tip
+                    double r0 = FlameRadius * (jeep ? k : RacingKit.StackR / 4) * rr, bend = at * at;   // as wide as its pipe (the flame was sized to a pipe of 4); the lean grows toward the tip
                     double cx0 = tip.X + dx * len * at + (ux * lx + vx * ly) * bend, cy0 = tip.Y + dy * len * at + (uy * lx + vy * ly) * bend, cz0 = tip.Z + dz * len * at + vz * ly * bend;
                     rings[i] = new Vector3[FlameSides];
                     for (var j = 0; j < FlameSides; j++)
@@ -942,15 +960,48 @@ public partial class GameView : Node2D
     void CraneStep()
     {
         var st = play.State;
-        var hung = new System.Collections.Generic.List<((double X, double Y, double Z, int Yaw, double Rise) At, bool Jeep)>();
+        var hung = new System.Collections.Generic.List<((double X, double Y, double Z, double Far)[] Ends, int Yaw, double Rise)>();
+        var gpu = real3d!.Gpu;
+        // the racers' drawn corners - those of their faces (a kit leaves the corners of the faces it takes off, unused: the jeep's
+        // canvas top's stood over its cage), model units
+        static (double X, double Y, double Z)[] Drawn(CardModels.Model m) =>
+            [.. m.Faces.SelectMany(f => f.Edges).SelectMany(g => new[] { m.Edges[g].A, m.Edges[g].B }).Distinct()
+                .Select(k => (m.Corners[k].X / (double)RacingKit.Fine, m.Corners[k].Y / (double)RacingKit.Fine, m.Corners[k].Z / (double)RacingKit.Fine))];
+        // the chains' four ends on the car as the card draws it this frame (turned by its roll, pitch and heading, at its size,
+        // lifted as WheelCheck lifts it), each with its way off from the driver's eye: on the four corners of the cage's top
+        (double X, double Y, double Z, double Far)[] Ends(Entity e, int row, int model, bool jeep)
+        {
+            var k = jeep ? jeepCorners ??= Drawn(gpu.Store.Models[model]) : racerCorners ??= Drawn(gpu.Store.Models[model]);
+            double maxY = k.Max(q => q.Y), minY = gpu.Store.Models[model].Corners.Min(q => q.Y) / (double)RacingKit.Fine;
+            var roof = k.Where(q => q.Y >= maxY - 4).ToArray();
+            double side = roof.Max(q => Math.Abs(q.X)), back = roof.Min(q => q.Z), front = roof.Max(q => q.Z);
+            var sz = SizeOf(model);
+            double Ang(int word) => (ushort)word / 65536.0 * Math.Tau;
+            double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
+            double baseY = e.W(0x74) - minY * sz + racerLift[row] - racerBodyDrawn[row] * sz;
+            double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ;
+            return [.. new[] { (-side, maxY, front), (side, maxY, front), (-side, maxY, back), (side, maxY, back) }.Select(p =>
+            {
+                double x = p.Item1 * sz, y = p.Item2 * sz, z = p.Item3 * sz, c, s, t;
+                c = Math.Cos(ra); s = Math.Sin(ra); t = c * x + s * y; y = c * y - s * x; x = t;
+                c = Math.Cos(pa); s = Math.Sin(pa); t = c * z + s * y; y = c * y - s * z; z = t;
+                c = Math.Cos(ya); s = Math.Sin(ya); t = c * x + s * z; z = c * z - s * x; x = t;
+                var far = Math.Sqrt((p.Item1 - ex) * (p.Item1 - ex) + (p.Item3 - ez) * (p.Item3 - ez)) * sz / 2;
+                return (e.UW(0x4A) + x / 2, baseY + y, e.UW(0x4E) + z / 2, far);   // model x, z are doubled world units
+            })];
+        }
         // a car's chains drawn only while the card draws the car (its in-view mark, +$1C): far off, out of the game's view, the
-        // car is not drawn and the chains alone hung in the sky
+        // car is not drawn and the chains alone hung in the sky. On the car while it hangs; after the drop where it hung
         void Take(ScrDrive d)
         {
-            if (d.Chains is not { } c || d.Entity is not { } e) return;
+            if (d.Chains is not { } c || d.Entity is not { } e) { chainEnds.Remove(d); return; }
             var row = st.Entities.All.ToList().IndexOf(e);
-            if (row < 0 || real3d!.Gpu.RecordByte(row, 0x1C) == 0) return;
-            hung.Add((c, e.W(4) == ScrRace.Jeep));
+            if (row < 0 || row >= racerLift.Length || gpu.RecordByte(row, 0x1C) == 0) return;
+            var jeep = e.W(4) == ScrRace.Jeep;
+            var model = jeep ? gpu.JeepRacerModel : gpu.RacerModel;
+            if (model < 0) return;
+            if (d.Hanging || !chainEnds.ContainsKey(d)) chainEnds[d] = (Ends(e, row, model, jeep), e.HeadingFine);
+            hung.Add((chainEnds[d].Ends, chainEnds[d].Yaw, c.Rise));
         }
         if (st.ScrDrive is { } me) Take(me);
         foreach (var ai in st.ScrAi.Values) Take(ai.Drive);
@@ -960,41 +1011,23 @@ public partial class GameView : Node2D
             scrChains = new MeshInstance3D { MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://real3d/road.gdshader") }, CustomAabb = GpuWorld.Huge };
             real3d!.AddWorldMesh(scrChains);
         }
-        // the racers' drawn corners - those of their faces (a kit leaves the corners of the faces it takes off, unused: the jeep's
-        // canvas top's stood over its cage), full units
-        static (double X, double Y, double Z)[] Drawn(CardModels.Model m) =>
-            [.. m.Faces.SelectMany(f => f.Edges).SelectMany(e => new[] { m.Edges[e].A, m.Edges[e].B }).Distinct()
-                .Select(k => (m.Corners[k].X / (double)RacingKit.Fine, m.Corners[k].Y / (double)RacingKit.Fine, m.Corners[k].Z / (double)RacingKit.Fine))];
-        var gpu = real3d!.Gpu;
-        racerCorners ??= gpu.RacerModel >= 0 ? Drawn(gpu.Store.Models[gpu.RacerModel]) : CarCorners();
-        jeepCorners ??= gpu.JeepRacerModel >= 0 ? Drawn(gpu.Store.Models[gpu.JeepRacerModel]) : racerCorners;
-        // the cage's top rails (front hoop to rear hoop): the chains on its corners
-        static (double MinY, double MaxY, double Side, double Front, double Back) Cage((double X, double Y, double Z)[] k)
-        {
-            double maxY = k.Max(q => q.Y);
-            var roof = k.Where(q => q.Y >= maxY - 4).ToArray();
-            return (k.Min(q => q.Y), maxY, roof.Max(q => Math.Abs(q.X)), roof.Max(q => q.Z), roof.Min(q => q.Z));
-        }
-        var carCage = Cage(racerCorners);
-        var jeepCage = Cage(jeepCorners);
-        var v = new System.Collections.Generic.List<Vector3>();
+        var v =new System.Collections.Generic.List<Vector3>();
         var uv = new System.Collections.Generic.List<Vector2>();
         void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, int word, float light)
         {
             v.Add(a); v.Add(b); v.Add(c); v.Add(a); v.Add(c); v.Add(d);
             for (var i = 0; i < 6; i++) uv.Add(new Vector2(word, light));
         }
-        foreach (var ((x, y, z, yaw, rise), jeep) in hung)
+        foreach (var (ends, yaw, rise) in hung)
         {
-            var (minY, maxY, side, front, back) = jeep ? jeepCage : carCage;
             var h = (ushort)yaw / 65536.0 * Math.Tau;
             double cs = Math.Cos(h), sn = Math.Sin(h);
-            var top = y - minY + maxY;                                   // the cage's top, as the card lifts the model (lowest corner on y)
-            foreach (var (mx, mz) in new[] { (-side, front), (side, front), (-side, back), (side, back) })
+            foreach (var (ax, top, az, far) in ends)
             {
-                double ax = x + (cs * mx + sn * mz) / 2, az = z + (cs * mz - sn * mx) / 2;   // model x, z are doubled world units
+                // the lift: the original's rows (32 of its angle units a row) seen from the driver's eye at this chain's way off
+                var lift = far * Math.Tan(rise * 32 / 65536.0 * Math.Tau);
                 var n = 0;
-                for (var b = top + rise; b < top + ScrDrive.ChainLength; b += ChainLink, n++)
+                for (var b = top + lift; b < top + ChainUp; b += ChainLink, n++)
                 {
                     // a link: a thin box, flat across the car or along it in turn
                     double ux = n % 2 == 0 ? cs : -sn, uz = n % 2 == 0 ? -sn : -cs;   // the link's wide way (across / along)
@@ -1494,13 +1527,20 @@ public partial class GameView : Node2D
             real3d!.Gpu.SetGround(f.Terrain.Map, f.Ground.Fine, sandLook, dust: shownFace == ScrIsland.Face);
             real3d.SetShore(f.Terrain.Map);
             real3d.SandFace = sandLook is not null;
+            // STUNTIN': no sea - the plane under the world is the land carried on past the map's edge, at the land's height
+            var landOn = shownFace == ScrIsland.Face;
+            real3d.Sea.SetShaderParameter("land_plane", landOn);
+            real3d.Sky.SetShaderParameter("land_plane", landOn);
+            real3d.Sea.SetShaderParameter("sea_off", new Vector3(32768, landOn ? ScrLand - 1 : -1, -32768));
             if (shownFace == ScrIsland.Face && scrRoad is null && (f.Ground.Road?.Road ?? ScrRoad.Load(data.Directory, Math.Max(ScrTrack, 0))) is { } road)
             {                                                                            // STUNTIN': the track's road, made the first time the face shows
                 scrRoadMaterial = new ShaderMaterial { Shader = GD.Load<Shader>("res://real3d/road.gdshader") };
                 var bridge = f.Ground.Road?.Bridge;                                      // Draw Bridge's leaves: a mesh of their own (below)
                 scrRoad = RoadMesh.Make(road, (x, z) => f.Ground.LandOnFace((ushort)Math.Clamp((int)x, 0, 65535), (ushort)Math.Clamp((int)z, 0, 65535)), scrRoadMaterial, bridge is null ? null : i => !bridge.Moves(i));
                 real3d.AddWorldMesh(scrRoad);
-                scrMountains = MountainMesh.Make(data.Directory, new ShaderMaterial { Shader = GD.Load<Shader>("res://real3d/mountains.gdshader") });
+                var mountains = new ShaderMaterial { Shader = GD.Load<Shader>("res://real3d/mountains.gdshader") };
+                mountains.SetShaderParameter("mount_ground", (float)ScrLand);
+                scrMountains = MountainMesh.Make(data.Directory, mountains);
                 if (scrMountains is not null) real3d.AddWorldMesh(scrMountains);   // and the original's mountain horizon round it
             }
             if (scrRoad is not null) scrRoad.Visible = shownFace == ScrIsland.Face;
@@ -1581,6 +1621,7 @@ public partial class GameView : Node2D
                     else { GD.Print($"SCRTRACE {blank} {who} boost ends after {blank - boostSince[r]} blanks, fuel {drive.Car.B(ScrCar.boostFuelLevel)}"); boostSince[r] = -1; }
                 }
             }
+            CraneStep();
             SparkStep();
             FlameStep();
             FinishFlags();
@@ -2877,6 +2918,7 @@ public partial class GameView : Node2D
             case "living_world": Settings.LivingWorld = label == "ON"; break;            // read at the next game
             case "leave_behind": Settings.LeaveBehind = label == "BEHIND"; if (play is not null && !play.State.DemoMode) play.LeaveBehind = Settings.LeaveBehind; break;   // read at each exit; never into the attract demo
             case "handling": Settings.WeightyHandling = label == "WEIGHTY"; if (play is not null && !play.State.DemoMode) play.WeightyHandling = Settings.WeightyHandling; break;   // how land vehicles drive; never the attract demo
+            case "scr_opponent": Settings.ScrRailOpponent = label == "ORIGINAL"; break;   // read at the next race
             case "analog_steering": Settings.AnalogSteering = label == "ANALOG"; if (play is not null && !play.State.DemoMode) play.AnalogSteering = Settings.AnalogSteering; break;   // input, not a look; never the attract demo
             case "aiming": Settings.AimReticle = label == "RETICLE"; if (play is not null && !play.State.DemoMode) play.AimReticle = Settings.AimReticle; break;   // input, not a look; never the attract demo
             case "bullet_box": Settings.BulletBox = label == "SMALL"; if (play is not null && !play.State.DemoMode) play.BulletBox = Settings.BulletBox; break;   // new bullets; never the attract demo
@@ -2950,6 +2992,7 @@ public partial class GameView : Node2D
         "living_world" => Settings.LivingWorld ? "ON" : "ORIGINAL",
         "leave_behind" => Settings.LeaveBehind ? "BEHIND" : "ORIGINAL",
         "handling" => Settings.WeightyHandling ? "WEIGHTY" : "ORIGINAL",
+        "scr_opponent" => Settings.ScrRailOpponent ? "ORIGINAL" : "REAL CAR",
         "analog_steering" => Settings.AnalogSteering ? "ANALOG" : "ORIGINAL",
         "aiming" => Settings.AimReticle ? "RETICLE" : "ORIGINAL",
         "bullet_box" => Settings.BulletBox ? "SMALL" : "ORIGINAL",

@@ -25,16 +25,19 @@ public static class ScrRace
     public sealed record Opponent(int Id, string Name, int Traits, int Cornering, int Seed);
 
     /// <summary>A league race: the named opponent beside the start, as the demo's computer car; the player drives his own
-    /// car (autopilot: a driver drives it for him - checks only). False when there is no road or no physics data.</summary>
+    /// car or jeep (ScrIsland.Body), the opponent the other (autopilot: a driver drives it for him - checks only). False when there is no road or no physics data.</summary>
     public static bool League(WorldState s, Opponent o, bool autopilot = false)
     {
         if (s.Ground.Road is null || s.ScrDrive is null || s.Data is null) return false;
         if (autopilot) s.ScrAutopilot = Racer(o.Cornering, o.Seed * 7919 + 104729);   // the track's skill, its own dice
-        return Add(s, new ScrBrain(o.Name, o.Id, o.Traits, o.Cornering, o.Seed), lane: 0xB0, back: 2, type: Jeep) is not null;
+        return Add(s, new ScrBrain(o.Name, o.Id, o.Traits, o.Cornering, o.Seed), lane: 0xB0, back: 2, type: Other(ScrIsland.Body)) is not null;
     }
 
     /// <summary>Hunter's car and jeep types (docs/data/maps): the body an AI car is drawn as - the physics is the same.</summary>
     public const int Car = 0x01, Jeep = 0x0D;
+
+    /// <summary>The opponent's body: the one the player is not in.</summary>
+    public static int Other(int body) => body == Jeep ? Car : Jeep;
 
     /// <summary>One AI car at the start: `back` strips behind the spawn, at the lane (0 left .. 255 right), facing round the
     /// lap. Null when no slot is free or the physics data is missing.</summary>
@@ -77,6 +80,10 @@ public static class ScrRace
     /// from the other) and yaw spring (half the speed difference, +-3), and damage to all three corners of each, (0x200 + the
     /// kicks) >> 8. The overlap is measured between the records (both placed for this pass; each car's physics steps on its
     /// own beat, so two physics places are from different moments). A car on the crane touches nothing.</summary>
+    /// <summary>THE OPPONENT AS THE ORIGINAL'S (the setting STUNTIN OPPONENT; HUNTER_SCR_RAIL for checks): a car on the track's
+    /// rail kept in the player's car's memory (ScrCarOpponent), where ours is a second real car with a driver.</summary>
+    public static bool RailOpponent { get; set; } = Environment.GetEnvironmentVariable("HUNTER_SCR_RAIL") is not null;
+
     public static void Collide(WorldState s)
     {
         if (s.BlankCount == _lastBlank) return;
@@ -137,7 +144,7 @@ public static class ScrRace
     public static IEnumerable<Entity> Others(WorldState s, Entity me)
     {
         var p = s.Entities.All[0];
-        if (p != me && p.W(4) == Car && s.ScrDrive is not { Wrecked: true }) yield return p;
+        if (p != me && p.W(4) is Car or Jeep && s.ScrDrive is not { Wrecked: true }) yield return p;
         foreach (var (e, ai) in s.ScrAi) if (e != me && e.B[0] != 0 && !ai.Drive.Wrecked) yield return e;
     }
 }

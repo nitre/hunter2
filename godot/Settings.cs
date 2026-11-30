@@ -410,6 +410,15 @@ public static class Settings
         set => Set("handling", value);
     }
 
+    /// <summary>STUNTIN OPPONENT - the Stuntin' races' other car as the original's: on the track's rail, at the original's
+    /// speeds and lanes (rules ScrRace.RailOpponent), where ours is a second real car with a driver. Default off.
+    /// Real car / Original.</summary>
+    public static bool ScrRailOpponent
+    {
+        get => (bool)Get("scr_opponent", false);
+        set => Set("scr_opponent", value);
+    }
+
     /// <summary>STICK STEERING - a gamepad stick's lean turns a vehicle by as much as it leans
     /// (rules WorldState.AnalogSteering); the player's games only, never the attract demo. Default off. Original / Analog.</summary>
     public static bool AnalogSteering

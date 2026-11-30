@@ -9,11 +9,13 @@ render_mode unshaded, cull_disabled;
 #include "res://real3d/world_colour.gdshaderinc"
 #include "res://real3d/view.gdshaderinc"
 
+uniform float mount_ground = 0.0;   // the land's height (game units): the ring's foot stands on it, so the ground runs up to the mountains
+
 varying flat float word_;
 
 void vertex() {
     word_ = UV.x;
-    vec3 rel = cam_free ? view_from(VERTEX, 0.0, 0.0, 0.0, cam_free_yaw, cam_free_pitch) : view_from(VERTEX, 0.0, 0.0, 0.0, cam_yaw, 0.0);
+    vec3 rel = cam_free ? view_from(VERTEX, 0.0, cam_free_eye.y - mount_ground, 0.0, cam_free_yaw, cam_free_pitch) : view_from(VERTEX, 0.0, 0.0, 0.0, cam_yaw, 0.0);
     POSITION = PROJECTION_MATRIX * vec4((MODELVIEW_MATRIX * vec4(rel, 1.0)).xyz, 1.0);
 }
 

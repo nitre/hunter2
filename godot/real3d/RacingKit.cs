@@ -26,15 +26,15 @@ public static class RacingKit
     const int Cage = 2, Metal = 8, Black = 0;                                     // the cage painted the body's green
     const int SeatRed = 5;
     /// <summary>How much higher the racer's seat, driver and steering wheel sit than the car's (the in-car eye with them,
-    /// GameView.HeadY = 52 + SeatRaise): the eye at 12 - 32 over the road, about Stunt Car Racer's 30 (the seat and the driver
-    /// below the hub then pressed onto the floor: Make).</summary>
-    public const int SeatRaise = -40;
+    /// GameView.HeadY = 52 + SeatRaise): the eye at 18, 16 over the nose deck - from it the engine on the deck sits as low in
+    /// the view as the original's (the seat and the driver below the hub then pressed onto the floor: Make).</summary>
+    public const int SeatRaise = -34;
     /// <summary>How far the driver moves across to the car's middle (from the car's left seat, x -30; GameView.HeadX with it).</summary>
     public const int Centre = 30;
     /// <summary>How much higher the body rides than the car's (model units, Make): the physics' springs squash 10-30 in a lap,
-    /// up to 60 on a banking - at the car's 2 of clearance the body bottomed out half the time; jacked up (with the monster wheels'
-    /// 12 more under the axles), 30.</summary>
-    public const int Lift = 16;
+    /// up to 60 on a banking - at the car's 2 of clearance the body bottomed out half the time; jacked up (with the big wheels'
+    /// 6 more under the axles), 30.</summary>
+    public const int Lift = 22;
     /// <summary>The racer drawn this many times its model units: the kit was built to the original's car x 1.5 in model units,
     /// and a model unit is half a world unit - drawn as built it was half the car the physics drives (its wheels 46 out to the
     /// contact points' 96), its wheels on other road than the physics felt.</summary>
@@ -42,8 +42,8 @@ public static class RacingKit
     /// <summary>The eye's height in the model (GameView.HeadY).</summary>
     const int EyeY = 52 + SeatRaise;
     /// <summary>The steering wheel's hub, under the eye: from it (z -16) through the in-car lens's 45 degrees the rim's top
-    /// (HubY + 5.5, 16.75 world units ahead) lands on row ~110 - the top third of the rim and the hands along the view's bottom.</summary>
-    const int HubY = EyeY - 11;
+    /// (HubY + 5.5, 34 units ahead) lands near the view's bottom row, under the engine's line - the rim's top edge and the hands there.</summary>
+    const int HubY = EyeY - 15;
     /// <summary>The seat's cushion once lowered by SeatRaise (CarInside's car cushion at 12).</summary>
     const int SeatCushion = 12 + SeatRaise;
     /// <summary>THE BODY: the tub's half width, the nose's (between the front wheels: their tyres' inner edges swing in to about
@@ -52,49 +52,41 @@ public static class RacingKit
     const int Tub = 30, Nose = 22, FloorY = -18, TubTop = 2, NoseTip = -8, NoseZ = 86, NoseFrom = 66, Tail = -96, CockpitFront = 20, CockpitBack = -40;
     /// <summary>THE WHEELS at the original's contact points: axles at +-WheelZ (the car's at +-80 moved along), tyres from
     /// +-TyreIn out to +-WheelOut (28 wide, radius WheelR), discs at +-DiscX.</summary>
-    public const int WheelZ = 96, TyreIn = 36, WheelOut = 64, DiscX = 60, SidewallIn = 21;
+    public const int WheelZ = 96, TyreIn = 36, WheelOut = 64, DiscX = 60, SidewallIn = 17;
     /// <summary>The discs' halves: the car's lighter brown (10) recoloured the view's grey (8, $999) against the dark brown (9, $521).</summary>
     const int DiscPale = 10, DiscLight = 8;
-    /// <summary>MONSTER WHEELS: the car's wheels (radius 20) this much bigger - radius 32, the tyres 28 wide; the body's Lift
-    /// less by the 12 the axles rise, so the floor keeps its clearance and the in-car eye its height, the tyres' tops over it.</summary>
-    public const double WheelGrow = 1.6;
+    /// <summary>BIG WHEELS: the car's wheels (radius 20) this much bigger - radius 26, the tyres 28 wide; the body's Lift
+    /// less by the 6 the axles rise, so the floor keeps its clearance; the tyres' tops under the driver's eye.</summary>
+    public const double WheelGrow = 1.28;
     /// <summary>The wheels' radius (model units).</summary>
-    public const int WheelR = 32;
-    /// <summary>THE ENGINE sunk into the nose (block +-18, its top EngineTop, the blower 3 over it) and THE STACKS close beside it,
-    /// leaning out StackLean - all under the eye (12): from it the block's back edge (z 30) lands on row ~113, the blower's top
-    /// on ~70-80, the stacks' tops on ~72. In the in-car view a thing shows while it is no further out than 0.41 x its way ahead
-    /// of the eye (z -16): the rearmost stack (z 44) to about 25.</summary>
-    const int EngineTop = 4;
-    const int StackIn = 22, StackLean = 2, StackBase = -4;
-    static readonly int[] StackZ = [44, 52, 60, 68];
-    /// <summary>A stack's shape: round (StackSides, radius StackR), straight from its foot (x StackIn, StackBase) leaning out
-    /// StackLean in 12 up to StackStraightTo, then curving out by StackBend degrees round a StackBendR radius, StackArcSteps
-    /// steps.</summary>
-    const int StackSides = 8, StackArcSteps = 3;
-    const double StackR = 4, StackStraightTo = 4, StackBendR = 6, StackBend = 25;
+    public const int WheelR = 26;
+    /// <summary>THE ENGINE on the nose deck ahead of the driver, a V8 as the original's: a block a little over the deck, a dark
+    /// ridge down its middle, FOUR INTAKE TRUMPETS A SIDE (IntakeX out, at StackZ, their mouths IntakeTop up) and FOUR EXHAUST
+    /// PIPES A SIDE, one to a cylinder - each out of its bank's side, out to StackOut (the four in a line along the
+    /// car) and up to StackTip, its open end up. From the eye (EyeY, z -16) the far intakes' mouths and the pipes'
+    /// ends stand about 11 degrees under the eye line, the near ones 14: the original's engine line.</summary>
+    const double IntakeX = 5, IntakeR = 3, IntakeTop = 4.5, IntakeStep = 0.4, BankIn = 8.5, BankOut = 14, BankHigh = 4.5, BankLow = 2.2, StackFootX = 11.5, StackFootY = 2.2, StackDip = 0.5, StackTip = 5.5;
+    /// <summary>A pipe's radius (the boost flame's foot with it: GameView.FlameStep).</summary>
+    public const double StackR = 2;
+    static readonly double[] StackZ = [50, 56, 62, 68];
+    static readonly double[] StackOut = [20, 20, 20, 20];
+    const int StackSides = 6, StackSteps = 4;
 
-    /// <summary>A stack's centre line, foot to open end (units, before the jack-up): each point, the pipe's way there and its
-    /// across-way in the bend's plane (out from the bend's middle; the other across-way is z).</summary>
-    static ((double X, double Y, double Z) At, (double X, double Y, double Z) Way, (double X, double Y, double Z) Out)[] StackPath(int x, int z)
+    /// <summary>Pipe k's centre line on side x, foot to open end (units, before the jack-up): an S as the original's - out of
+    /// the bank (its foot inside it) and down to StackDip, along, then swept up to stand at StackOut, its end straight up - each point, the pipe's way there and its across-way in the bend's plane (the other across-way is z).</summary>
+    static ((double X, double Y, double Z) At, (double X, double Y, double Z) Way, (double X, double Y, double Z) Out)[] StackPath(int x, int k)
     {
-        double dl = System.Math.Sqrt(StackLean * StackLean + 144.0);
-        (double X, double Y) d0 = (x * StackLean / dl, 12 / dl);
-        var dot = x * d0.X;                                                  // out (x, 0) less its share along d0: out in the plane
-        (double X, double Y) n0 = (x - dot * d0.X, -dot * d0.Y);
-        var nl = System.Math.Sqrt(n0.X * n0.X + n0.Y * n0.Y); n0 = (n0.X / nl, n0.Y / nl);
-        (double X, double Y) foot = (x * StackIn, StackBase);
-        var run = (StackStraightTo - StackBase) / d0.Y;
-        (double X, double Y) s = (foot.X + d0.X * run, foot.Y + d0.Y * run), c = (s.X + n0.X * StackBendR, s.Y + n0.Y * StackBendR);
-        var list = new List<((double X, double Y, double Z), (double X, double Y, double Z), (double X, double Y, double Z))>
+        double z = StackZ[k];
+        (double X, double Y) p0 = (StackFootX, StackFootY), p1 = (StackFootX + 3.5, StackDip), p2 = (StackOut[k], StackDip - 1), p3 = (StackOut[k], StackTip);
+        var list = new List<((double X, double Y, double Z), (double X, double Y, double Z), (double X, double Y, double Z))>();
+        for (var i = 0; i <= StackSteps; i++)
         {
-            ((foot.X, foot.Y, z), (d0.X, d0.Y, 0), (n0.X, n0.Y, 0)),
-        };
-        for (var k = 0; k <= StackArcSteps; k++)
-        {
-            var f = StackBend * System.Math.PI / 180 * k / StackArcSteps;
-            double cf = System.Math.Cos(f), sf = System.Math.Sin(f);
-            (double X, double Y) m = (n0.X * cf - d0.X * sf, n0.Y * cf - d0.Y * sf);   // from the bend's middle to the pipe's line, inward
-            list.Add(((c.X - m.X * StackBendR, c.Y - m.Y * StackBendR, z), (d0.X * cf + n0.X * sf, d0.Y * cf + n0.Y * sf, 0), (m.X, m.Y, 0)));
+            double t = (double)i / StackSteps, u = 1 - t;
+            double a = u * u * u, b = 3 * u * u * t, c = 3 * u * t * t, d = t * t * t;
+            double px = a * p0.X + b * p1.X + c * p2.X + d * p3.X, py = a * p0.Y + b * p1.Y + c * p2.Y + d * p3.Y;
+            double dx = 3 * u * u * (p1.X - p0.X) + 6 * u * t * (p2.X - p1.X) + 3 * t * t * (p3.X - p2.X), dy = 3 * u * u * (p1.Y - p0.Y) + 6 * u * t * (p2.Y - p1.Y) + 3 * t * t * (p3.Y - p2.Y);
+            var l = System.Math.Sqrt(dx * dx + dy * dy); dx /= l; dy /= l;
+            list.Add(((x * px, py, z), (x * dx, dy, 0), (x * dy, -dx, 0)));
         }
         return [.. list];
     }
@@ -102,7 +94,7 @@ public static class RacingKit
     /// <summary>The stacks' open ends (units, as drawn: jacked up by Lift) and their way out - where the boost flames come from
     /// (GameView.FlameStep).</summary>
     public static readonly ((double X, double Y, double Z) Tip, (double X, double Y, double Z) Axis)[] Stacks =
-        [.. from x in new[] { -1, 1 } from z in StackZ let end = StackPath(x, z)[^1] select ((end.At.X, end.At.Y + Lift, end.At.Z), end.Way)];
+        [.. from x in new[] { -1, 1 } from k in Enumerable.Range(0, StackZ.Length) let end = StackPath(x, k)[^1] select ((end.At.X, end.At.Y + Lift, end.At.Z), end.Way)];
     /// <summary>The racer's grid: its corners kept at 1 / Fine of a unit (the model stored Fine times its size; the card draws it
     /// back down, GpuWorld fine_model) - on whole units its thin tube came out lumpy and warped.</summary>
     public const int Fine = 4;
@@ -228,7 +220,7 @@ public static class RacingKit
         // cockpit's front round the tail; struts from the main hoop's top corners down onto the frame's back corners. OUT OF THE
         // SEAT'S VIEW: the front hoop's posts (+-22 to +-27) stand 14 ahead of the eye, where the 45 degree view reaches only 6
         // out; its top and the roof 16 over the eye, above the view
-        const double R = 3, Low = TubTop + R, Wall = Tub - R, HoopZ = -36, HoopTop = 28, FrontHoopZ = -2;
+        const double R = 3, Low = TubTop + R, Wall = Tub - R, HoopZ = -36, HoopTop = 32, FrontHoopZ = -2;
         (double X, double Y, double Z)[] main = [(-Wall, Low, HoopZ), (-22, HoopTop, HoopZ), (22, HoopTop, HoopZ), (Wall, Low, HoopZ)];
         (double X, double Y, double Z)[] front = [(-Wall, Low, FrontHoopZ), (-22, HoopTop, FrontHoopZ), (22, HoopTop, FrontHoopZ), (Wall, Low, FrontHoopZ)];
         (double X, double Y, double Z)[] bottom = [(-Wall, Low, CockpitFront), (-Wall, Low, Tail + R), (Wall, Low, Tail + R), (Wall, Low, CockpitFront)];
@@ -244,6 +236,13 @@ public static class RacingKit
             Tube(Cage, mainTop, frontTop, R);                                         // roof rail, hoop corner to hoop corner
             Tube(Cage, mainTop, backCorner, R);                                       // rear strut, down onto the frame's back corner
         }
+        // THE SEAT'S BRACING inside the cage, thinner pipe: a harness bar across the main hoop behind the shoulders, the hoop's
+        // two diagonals, a door bar each side from the front hoop's post to the main hoop's
+        const double Bar = 1.5, BarIn = 25;
+        Tube(Cage, (-BarIn, EyeY - 4, HoopZ), (BarIn, EyeY - 4, HoopZ), Bar);
+        Tube(Cage, (-22, HoopTop, HoopZ), (Wall, Low, HoopZ), Bar);
+        Tube(Cage, (22, HoopTop, HoopZ), (-Wall, Low, HoopZ), Bar);
+        foreach (var x in new[] { -1, 1 }) Tube(Cage, (x * BarIn, Low + 9, FrontHoopZ), (x * BarIn, Low + 9, HoopZ), Bar);
         // THE NUMBER PLATE on the back face (z Tail), low and centred: a light plate a unit proud of it, STUNTIN on it in square
         // letters 4 x 5 units, strokes a unit thick, a unit apart (each glyph drawn in half units, 8 x 5: a stroke is "##", so the
         // T's and I's stems sit centred), each row's run one face, a unit proud of the plate - both facing back
@@ -278,27 +277,41 @@ public static class RacingKit
                 at += g[0].Length / 2.0 + Gap(i);
             }
         }
-        // THE ENGINE sunk into the nose, in small parts: a crankcase low in the nose; FOUR CYLINDERS A SIDE (x 9 to 17, 6 long, 2
-        // apart, their tops EngineTop + 1), one beside each stack, a short header pipe from each out to its stack; the intake valley
-        // between the banks; the blower on it, ribbed across fore and aft, its intake on top with a dark mouth; a pulley at the
-        // front. FOUR STACKS A SIDE close beside the cylinders leaning out (StackIn, StackLean), round, open-topped (dark inside)
-        Box(Metal, Metal, -12, EngineTop - 8, 32, 12, EngineTop - 3, 76);                 // the crankcase
+        // THE ENGINE on the nose deck (the measures above): the crankcase under the deck, the valley with its dark ridge, a bank a side, a trumpet per cylinder (a stem and a bell, its mouth dark)
+        Box(Metal, Metal, -14, TubTop - 6, 46, 14, TubTop, 72);                          // the crankcase
+        Box(Metal, Metal, -8, TubTop, 47, 8, TubTop + 1, 71);                            // the valley between the banks
+        Box(Black, Black, -1, TubTop + 1, 47, 1, TubTop + 2, 71);                        // the dark ridge down its middle
         foreach (var s in new[] { -1, 1 })
-            foreach (var z in StackZ)
+        {
+            // a bank: a wedge falling outward from the valley's edge (the V), the body's green, a grey rib across it between
+            // each pair of cylinders
+            const double z0 = 47, z1 = 71;
+            int a0 = Corner(s * BankIn, TubTop, z0), a1 = Corner(s * BankIn, BankHigh, z0), a2 = Corner(s * BankOut, BankLow, z0),
+                b0 = Corner(s * BankIn, TubTop, z1), b1 = Corner(s * BankIn, BankHigh, z1), b2 = Corner(s * BankOut, BankLow, z1),
+                a3 = Corner(s * BankOut, TubTop, z0), b3 = Corner(s * BankOut, TubTop, z1);
+            (double X, double Y, double Z) within = (s * 11, TubTop + 0.5, 59);
+            Face(Cage, within, a1, a2, b2, b1);
+            Face(Metal, within, a0, a1, b1, b0);
+            Face(Metal, within, a2, a3, b3, b2);
+            Face(Metal, within, a0, a1, a2, a3);
+            Face(Metal, within, b0, b1, b2, b3);
+            for (var k = 0; k + 1 < StackZ.Length; k++)
             {
-                Box(Metal, Metal, s < 0 ? -17 : 9, EngineTop - 3, z - 3, s < 0 ? -9 : 17, EngineTop + 1, z + 3);   // a cylinder
-                Tube(Metal, (s * 17.0, EngineTop - 1.0, z), (s * (StackIn - 2.5), EngineTop - 1.0, z), 1.2, round: true);   // its header
+                double zr = (StackZ[k] + StackZ[k + 1]) / 2, up = 0.3;
+                Face(Metal, within, Corner(s * BankIn, BankHigh + up, zr - 0.8), Corner(s * BankOut, BankLow + up, zr - 0.8), Corner(s * BankOut, BankLow + up, zr + 0.8), Corner(s * BankIn, BankHigh + up, zr + 0.8));
             }
-        Box(Metal, Metal, -7, EngineTop - 3, 36, 7, EngineTop, 72);                       // the intake valley
-        Box(Metal, Metal, -5, EngineTop, 42, 5, EngineTop + 2, 66);                       // the blower
-        foreach (var z in new[] { 44, 63 }) Box(Metal, Metal, -5, EngineTop + 2, z, 5, EngineTop + 3, z + 1);   // its ribs
-        Box(Metal, Black, -3, EngineTop + 2, 48, 3, EngineTop + 4, 58);                   // its intake, the mouth dark
-        Box(Metal, Metal, -4, EngineTop - 4, 76, 4, EngineTop, 79);                       // the front pulley
-        // each stack round (StackSides), straight up from its foot leaning out, then curving out (StackPath), its open end dark
-        foreach (var x in new[] { -1, 1 })
-            foreach (var z in StackZ)
+            for (var k = 0; k < StackZ.Length; k++)
             {
-                var path = StackPath(x, z);
+                double z = StackZ[k], top = IntakeTop + IntakeStep * k;                                                         // each a little taller than the one before it
+                Tube(Metal, (s * IntakeX, TubTop, z), (s * IntakeX, top - 1, z), 1);                                                  // a trumpet's stem
+                Tube(Metal, (s * IntakeX, top - 1, z), (s * IntakeX, top, z), IntakeR, capA: Metal, capB: Black, round: true);   // its bell, the mouth dark
+            }
+        }
+        // each pipe round (StackSides) along its path (StackPath), its open end dark
+        foreach (var x in new[] { -1, 1 })
+            for (var pipe = 0; pipe < StackZ.Length; pipe++)
+            {
+                var path = StackPath(x, pipe);
                 var rings = path.Select(p => Enumerable.Range(0, StackSides).Select(i =>
                 {
                     double t = i * System.Math.Tau / StackSides, cs = System.Math.Cos(t) * StackR, sn = System.Math.Sin(t) * StackR;
@@ -311,6 +324,7 @@ public static class RacingKit
                 }
                 var end = path[^1];
                 Face(Black, (end.At.X - end.Way.X, end.At.Y - end.Way.Y, end.At.Z - end.Way.Z), [.. rings[^1]]);
+                Face(Metal, (path[0].At.X + path[0].Way.X, path[0].At.Y + path[0].Way.Y, path[0].At.Z), [.. rings[0]]);   // its foot closed, inside the bank
             }
         // THE SUSPENSION, out in the open between the body and each wheel: DOUBLE WISHBONES - an upper and a lower A-arm, each two
         // grey arms from the body to the hub's upright (its top and foot at x +-38, 8 over and under the axle) - and a COIL-OVER
@@ -321,9 +335,9 @@ public static class RacingKit
         // Coils above the damper (each CoilFill of its share): over the wheel's travel, 12 up and 8 down, the shaft's foot stays
         // inside the damper (over its eye by 12, under its top by 8) and the damper's top under the bracket (SpringBumpTravel)
         const double Upright = 38, JointUp = 8, JointLow = -8, Arm = 1.2;
-        const double CoilLowX = 34, CoilInset = 3, CoilTower = 12, ShaftFootUp = 12.5, DamperUp = 21, SpringBumpTravel = 12, CoilFill = 0.6,
-            SpringR = 2.2, DamperR = 1.4, ShaftR = 0.6, EyeR = 1.2, EyeHalf = 1.8;
-        const int Coils = 5;
+        const double CoilLowX = 34, CoilInset = 3, CoilTower = 12, ShaftFootUp = 12.5, DamperUp = 17, SpringBumpTravel = 12, CoilFill = 0.3,
+            SpringR = 2.2, DamperR = 1.4, ShaftR = 0.6, EyeR = 1.2, EyeHalf = 1.8, LaidUnder = 10.5;
+        const int Coils = 6;
         var rides = new List<((double X, double Y, double Z) A, (double X, double Y, double Z) B, double R, int Colour)>();
         foreach (var s in new[] { -1, 1 })
         {
@@ -349,12 +363,18 @@ public static class RacingKit
                 // heights (the body's minus Lift on the way in)
                 var t = (CoilLowX - e.In) / (Upright - e.In);                                    // the eye's share along the arm
                 (double X, double Y, double Z) low = (s * CoilLowX, e.LowY + Lift + (JointLow - e.LowY - Lift) * t, e.Za + (e.Wheel - e.Za) * t);
-                (double X, double Y, double Z) high = (s * (e.In - CoilInset), TubTop + Lift + CoilTower, low.Z);
+                // the FRONT pair laid low: from the arm back to a bracket on the nose's side just ahead of the tub's step, LaidUnder
+                // under the deck - behind the deck's front edge from the seat (the original shows no shocks from its cockpit)
+                var laid = e.Wheel > 0;
+                (double X, double Y, double Z) high = laid ? (s * (e.In + CoilInset), TubTop + Lift - LaidUnder, NoseFrom + 1)
+                                                           : (s * (e.In - CoilInset), TubTop + Lift + CoilTower, low.Z);
+                var unit = System.Math.Sqrt((high.X - low.X) * (high.X - low.X) + (high.Y - low.Y) * (high.Y - low.Y) + (high.Z - low.Z) * (high.Z - low.Z));
                 (double X, double Y, double Z) At(double f) => (low.X + (high.X - low.X) * f, low.Y + (high.Y - low.Y) * f, low.Z + (high.Z - low.Z) * f);
-                double Up(double y) => y / (high.Y - low.Y);                                     // a height over the eye as a share of the unit
+                double Up(double y) => y / unit;                                                 // a way up the unit from the eye as a share of it
                 (double X, double Y, double Z) B((double X, double Y, double Z) p) => (p.X, p.Y - Lift, p.Z);   // a body point, before the lift
                 Tube(Metal, B((high.X, high.Y, high.Z - EyeHalf)), B((high.X, high.Y, high.Z + EyeHalf)), EyeR, capA: Metal, capB: Metal, round: true);   // the bracket
-                Tube(Metal, B((high.X, TubTop + Lift, high.Z)), B(high), EyeR, capA: Metal, capB: Metal, round: true);                               // the tower post
+                if (laid) Tube(Metal, B((s * e.In, high.Y, high.Z)), B(high), EyeR, capA: Metal, capB: Metal, round: true);                           // the stub off the nose's side
+                else Tube(Metal, B((high.X, TubTop + Lift, high.Z)), B(high), EyeR, capA: Metal, capB: Metal, round: true);                           // the tower post
                 Tube(Metal, B(high), B(At(Up(ShaftFootUp))), ShaftR, capA: Metal, capB: Metal, round: true);                                                // the shaft
                 for (var c = 0; c < Coils; c++)                                                                                                           // the spring's coils
                 {
@@ -364,85 +384,17 @@ public static class RacingKit
                 }
                 rides.Add(((low.X, low.Y, low.Z - EyeHalf), (low.X, low.Y, low.Z + EyeHalf), EyeR, Metal));                                              // the eye
                 rides.Add((low, At(Up(DamperUp)), DamperR, Black));                                                                                        // the damper
-                if (high.Y - low.Y < DamperUp + SpringBumpTravel) throw new System.InvalidOperationException("racing kit: a coil-over too short for its travel");
+                if (unit < DamperUp + SpringBumpTravel) throw new System.InvalidOperationException("racing kit: a coil-over too short for its travel");
                 if (System.Math.Abs(At(Up(DamperUp + 1)).X) + SpringR > 33 || System.Math.Abs(high.X) + EyeR > 33) throw new System.InvalidOperationException("racing kit: a spring past the spring line");
                 if (System.Math.Abs(low.X) + DamperR >= TyreIn) throw new System.InvalidOperationException("racing kit: a damper into the tyre");            }
         }
         kb.FaceOrigin = Origin;
-        // THE STEERING WHEEL: a small racing wheel low in front of the driver in place of CarInside's disc (its sectors and column
-        // off) - a black rim (radius 5.5, round tube) on three spokes and a boss, about the car's wheel pivot moved to HubY, z 18:
-        // low in the in-car view, the top of its rim and the hands along the bottom. THE DRIVER'S ARMS are the soldier's (model
-        // $01: an upper arm and a forearm, each a flat strip painted on both sides - the sleeve 12 / 1, the forearm and hand 9 / 10),
-        // from the shoulders to hands on the rim at half past 10 and half past 1: the left forearm's hand end turns with the wheel
-        // (its corners in the wheel's part, put there below); the right one's is a HAND part (kind 7, model.gdshaderinc: turns
-        // with the wheel, and slides in to the red boost button on the boss as channel 3 - its way there, GpuWorld.RacerParts -
-        // rises to 255, the elbow following, not steered); the left elbow and the shoulders stay. A column from the floor to the boss
-        var hubK = corners.FindIndex(c => c.Flag == CarInside.WheelFlag);
-        corners[hubK] = corners[hubK] with { Y = HubY * Fine, Z = 18 * Fine };
-        double hx = corners[hubK].X / (double)Fine, hy = corners[hubK].Y / (double)Fine, hz = corners[hubK].Z / (double)Fine;
-        {
-            var oldWheel = Enumerable.Range(hubK, 9).ToHashSet();
-            for (var f = faces.Count - 1; f >= 0; f--)
-                if (faces[f].Edges.Any(e => oldWheel.Contains(edges[e].A) || oldWheel.Contains(edges[e].B))) { faces.RemoveAt(f); origin.RemoveAt(f); }
-        }
-        const double Rim = 5.5, RimTube = 0.5;
-        const int Sleeve = 12, SleeveBack = 1, Hand = 9, HandBack = 10, Button = 5;   // the soldier's paints
-        (double X, double Y, double Z) OnRim(double deg) => (hx + Rim * System.Math.Cos(deg * System.Math.PI / 180), hy + Rim * System.Math.Sin(deg * System.Math.PI / 180), hz - 0.5);
-        // a strip's end at p, w wide, level and square to the strip's way (dir)
-        int[] StripEnd((double X, double Y, double Z) p, (double X, double Y, double Z) dir, double w)
-        {
-            double ux = dir.Z, uz = -dir.X, l = System.Math.Sqrt(ux * ux + uz * uz);
-            ux *= w / 2 / l; uz *= w / 2 / l;
-            return [Corner(p.X - ux, p.Y, p.Z - uz), Corner(p.X + ux, p.Y, p.Z + uz)];
-        }
-        // a strip between two ends, painted on both sides (two faces back to back: the card draws such a pair as one thin slab)
-        void Strip(int front, int back, int[] a, int[] b)
-        {
-            kb.FaceOrigin = Origin;
-            (double X, double Y, double Z) U(int k) => (corners[k].X / (double)Fine, corners[k].Y / (double)Fine, corners[k].Z / (double)Fine);
-            var (p0, p1, p2) = (U(a[0]), U(a[1]), U(b[1]));
-            double ex = p1.X - p0.X, ey = p1.Y - p0.Y, ez = p1.Z - p0.Z, fx = p2.X - p0.X, fy = p2.Y - p0.Y, fz = p2.Z - p0.Z;
-            double nx = ey * fz - ez * fy, ny = ez * fx - ex * fz, nz = ex * fy - ey * fx;
-            if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }                        // the front: the upper side
-            double cx = (p0.X + p2.X) / 2, cy = (p0.Y + p2.Y) / 2, cz = (p0.Z + p2.Z) / 2;
-            Face(front, (cx - nx, cy - ny, cz - nz), a[0], a[1], b[1], b[0]);
-            Face(back, (cx + nx, cy + ny, cz + nz), a[0], a[1], b[1], b[0]);
-        }
-        static (double X, double Y, double Z) Way((double X, double Y, double Z) from, (double X, double Y, double Z) to) => (to.X - from.X, to.Y - from.Y, to.Z - from.Z);
-        (double X, double Y, double Z) leftGrip = OnRim(135), rightGrip = OnRim(45);
-        // the elbows 9 under the hub, the shoulders 3 under the eye (as at first: hub 49, elbows 40, shoulders 57, the eye 60)
-        (double X, double Y, double Z) leftElbow = (-47 + Centre, HubY - 9, 1), rightElbow = (-13 + Centre, HubY - 9, 1),
-            leftShoulder = (-44 + Centre, EyeY - 3, -15), rightShoulder = (-16 + Centre, EyeY - 3, -15);
-        var wheelFrom = corners.Count;
-        for (var i = 0; i < 20; i++) Tube(Black, OnRim(i * 18), OnRim((i + 1) * 18), RimTube, round: true);
-        foreach (var deg in new[] { 0.0, 180, 270 }) Tube(Metal, (hx, hy, hz), OnRim(deg), 0.6);
-        Tube(Metal, (hx, hy, hz + 1), (hx, hy, hz - 1.5), 1.8, capA: Metal, capB: Metal);
-        Tube(Button, (hx, hy, hz - 1.5), (hx, hy, hz - 2.1), 1.4, capA: Button, capB: Button, round: true);   // the boost button, on the boss
-        var leftHand = StripEnd(leftGrip, Way(leftElbow, leftGrip), 5);
-        var wheelTo = corners.Count;
-        (double X, double Y, double Z) buttonAt = (hx + 0.5, hy + 0.3, hz - 2.6);   // the hand's end on the boost button
-        var handPivot = corners.Count;
-        corners.Add(new(7 << 4 | 3, (int)System.Math.Round(hx * Fine), (int)System.Math.Round(hy * Fine), (int)System.Math.Round(hz * Fine)));
-        corners.Add(new(0, (int)System.Math.Round((hx + buttonAt.X - rightGrip.X) * Fine), (int)System.Math.Round((hy + buttonAt.Y - rightGrip.Y) * Fine),
-            (int)System.Math.Round((hz + buttonAt.Z - rightGrip.Z) * Fine)));                               // the slide: the button less the hand at rest
-        var handFrom = corners.Count;
-        var rightHand = StripEnd(rightGrip, Way(rightElbow, rightGrip), 5);
-        corners.Add(corners[handPivot] with { Flag = 7 << 4 | 1 << 2 | 3 });     // the right elbow: the same slide, not steered (axis 1)
-        corners.Add(corners[handPivot + 1]);
-        var rightElbowEnd = StripEnd(rightElbow, Way(rightElbow, rightGrip), 5.5);
-        var handTo = corners.Count;
-        var leftElbowEnd = StripEnd(leftElbow, Way(leftElbow, leftGrip), 5.5);
-        foreach (var (hand, elbowEnd, elbow, shoulder) in new[] { (leftHand, leftElbowEnd, leftElbow, leftShoulder), (rightHand, rightElbowEnd, rightElbow, rightShoulder) })
-        {
-            Strip(Hand, HandBack, hand, elbowEnd);                                // the forearm and hand
-            Strip(Sleeve, SleeveBack, elbowEnd, StripEnd(shoulder, Way(shoulder, elbow), 6));   // the upper arm
-        }
-        Tube(Metal, (hx, FloorY, 31), (hx, hy - 1, hz + 1), 1.2);                // the column
-        kb.FaceOrigin = Origin;
-        // THE FRONT WHEELS STEER (KitBuilder.SteerFront); the steering wheel's part runs on after the car's own corners - its rim,
-        // spokes and left hand - then the right hand's part
-        kb.SteerFront(md.Corners.Length, TyreIn, WheelOut, tyreCorners,
-            [.. Enumerable.Range(wheelFrom, wheelTo - wheelFrom), handPivot, handPivot + 1, .. Enumerable.Range(handFrom, handTo - handFrom)]);
+        // THE STEERING WHEEL AND THE DRIVER'S ARMS (KitBuilder.RacingWheel): the hub low in front of the driver (HubY, z 18) - in
+        // the in-car view the top of its rim and the hands along the bottom; the elbows 9 under the hub, the shoulders 3 under the eye
+        var runOn = kb.RacingWheel(new(HubY, 18, 1, (-47 + Centre, HubY - 9, 1), (-13 + Centre, HubY - 9, 1),
+            (-44 + Centre, EyeY - 3, -15), (-16 + Centre, EyeY - 3, -15), FloorY, 31));
+        // THE FRONT WHEELS STEER (KitBuilder.SteerFront); the steering wheel's part runs on after the car's own corners
+        kb.SteerFront(md.Corners.Length, TyreIn, WheelOut, tyreCorners, runOn);
         // THE COIL-OVERS' DAMPERS, a block of their own riding with their wheels (RideFrom..RideTo, GpuWorld racer_ride_from / _to)
         RideFrom = kb.Corners.Count;
         foreach (var (ra, rb, rr, rc) in rides) Tube(rc, ra, rb, rr, capA: rc, capB: rc, round: true);   // the coil-overs' eyes and dampers

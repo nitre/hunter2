@@ -52,7 +52,8 @@ uniform float racer_parts[64];  // the Stuntin racers, per live row under 16 (Gp
 // (at most 127 x 131072 + 131071 = 2^24 - 1: whole in a float)
 float racer_lift(int row) { return row < 16 ? float(((int(racer_parts[row * 4] + 0.5) >> 17) & 127) - 64) : 0.0; }
 uniform int steer_turns[16];
-uniform int steer_fine_from = 16;   // steer_models from this index on (the Stuntin racers) carry the steering byte in sixteenths of full lock
+uniform int steer_fine_from = 16;   // steer_models from this index on (the Stuntin racers) carry the steering byte in steer_fine_per ths of full lock
+uniform int steer_fine_per = 64;    // ScrDrive.SteerFine
 uniform int steer_lean = 0;   // STICK STEERING: the player's stick lean, -16..16 sixteenths of full lock (0 = none or off), on steer_lean_row only
 uniform int steer_lean_row = 0;   // the player's record (slot 0); a check may point it elsewhere
 
@@ -84,7 +85,9 @@ ivec4 entity_artic(sampler2D ent, sampler2D pent, sampler2D anim, int arow, int 
             int(fract(track_clock / FLING_BLANKS + float(row) * 0.618) * 256.0) & 255, 0);
     int set = _head(_at(base)).x;
     bool f19 = ((_eb(ent, row, 6) >> 1) & 1) != 0, f1b = ((_eb(ent, row, 6) >> 3) & 1) != 0;
-    if (!f19 && f1b && _ew(ent, row, 0x3E) <= 0) return ivec4(0);        // $56D0: a dead thing's parts rest
+    // $56D0: a dead thing's parts rest - but not a Stuntin' racer's: its springs (channel 3, below) hold the body over the
+    // wheels standing still too (on the crane, on the line); at rest they dropped out and the body jumped against its wheels
+    if (!f19 && f1b && _ew(ent, row, 0x3E) <= 0 && !(is_racer(base) && row < 16)) return ivec4(0);
     int at = (set - 1) * 20;
     float times = base == rotor_models.x || base == rotor_models.y ? float(rotor_times) : 1.0;
     ivec4 a = ivec4(0);
@@ -105,9 +108,9 @@ ivec4 entity_artic(sampler2D ent, sampler2D pent, sampler2D anim, int arow, int 
         a[k] = v;
     }
     int steer_turn = 0, per = 1;
-    for (int i = 0; i < 16; i++) if (base + 1 == steer_models[i]) { steer_turn = steer_turns[i]; per = i >= steer_fine_from ? 16 : 1; }
+    for (int i = 0; i < 16; i++) if (base + 1 == steer_models[i]) { steer_turn = steer_turns[i]; per = i >= steer_fine_from ? steer_fine_per : 1; }
     if (steer_turn != 0) {                                                        // the steering wheel: slid from the byte one step back like the part bytes
-                                                                                  // (the Stuntin racers' byte is sixteenths of full lock: ScrDrive)
+                                                                                  // (the Stuntin racers' byte is steer_fine_per ths of full lock: ScrDrive)
         int now = clamp(_sb(_eb(ent, row, 0x18)) * steer_turn / per, -steer_turn, steer_turn);
         int was = clamp(_sb(_eb(pent, row, 0x18)) * steer_turn / per, -steer_turn, steer_turn);
         if (row == steer_lean_row && steer_lean != 0) { now = steer_lean * steer_turn / 16; was = now; }   // the stick's own lean: as far as it leans
