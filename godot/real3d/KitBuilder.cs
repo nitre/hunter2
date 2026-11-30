@@ -343,6 +343,115 @@ public sealed class KitBuilder
         Edges = Edges.Select(e => new CardModels.Edge(map[e.A], map[e.B])).ToList();
     }
 
+    /// <summary>Where a racer's driver holds the wheel (units): the hub's height and place along (its x CarInside's), the size
+    /// against the car racer's (rim, tubes and hands times K), the elbows and shoulders, and the column's foot (y, z).</summary>
+    public sealed record Cockpit(double HubY, double HubZ, double K, (double X, double Y, double Z) LeftElbow, (double X, double Y, double Z) RightElbow,
+        (double X, double Y, double Z) LeftShoulder, (double X, double Y, double Z) RightShoulder, double ColumnY, double ColumnZ);
+
+    /// <summary>THE RACING WHEEL in place of CarInside's disc (its sectors and column off): a black rim (radius 5.5 K, round
+    /// tube) on three spokes and a boss with the red boost button, about CarInside's wheel pivot moved to the hub. THE DRIVER'S
+    /// ARMS, round (8 sides): an upper arm in the soldier's sleeve (12) and a forearm in his hand's paint (9), from the shoulders
+    /// to hands round the rim at half past 10 and half past 1, the fist closed. The left hand turns with the wheel (its corners in
+    /// the wheel's part); the right one is a HAND part (kind 7, model.gdshaderinc: turns with the wheel, and slides in to the
+    /// button as channel 3 - its way there, GpuWorld.RacerParts - rises to 255, the elbow following, not steered); the left
+    /// elbow and the shoulders stay. A column from the floor to the boss. Call after FineScale; returns the corners that run on
+    /// from the model's (SteerFront's runOn): the rim, spokes, boss and left hand, then the right hand's part.</summary>
+    public int[] RacingWheel(Cockpit p)
+    {
+        const int Black = 0, Metal = 8, Sleeve = 12, Hand = 9, Button = 5;
+        var k = p.K;
+        var hubK = Corners.FindIndex(c => c.Flag == CarInside.WheelFlag);
+        if (hubK < 0) throw new System.InvalidOperationException("racing kit: no steering wheel");
+        Corners[hubK] = Corners[hubK] with { Y = (int)System.Math.Round(p.HubY * Fine), Z = (int)System.Math.Round(p.HubZ * Fine) };
+        double hx = Corners[hubK].X / (double)Fine, hy = Corners[hubK].Y / (double)Fine, hz = Corners[hubK].Z / (double)Fine;
+        {
+            var oldWheel = Enumerable.Range(hubK, 9).ToHashSet();
+            for (var f = Faces.Count - 1; f >= 0; f--)
+                if (Faces[f].Edges.Any(e => oldWheel.Contains(Edges[e].A) || oldWheel.Contains(Edges[e].B))) { Faces.RemoveAt(f); Origin.RemoveAt(f); }
+        }
+        double rim = 5.5 * k;
+        (double X, double Y, double Z) OnRim(double deg) => (hx + rim * System.Math.Cos(deg * System.Math.PI / 180), hy + rim * System.Math.Sin(deg * System.Math.PI / 180), hz - 0.5 * k);
+        static (double X, double Y, double Z) Unit((double X, double Y, double Z) a) { var l = System.Math.Sqrt(a.X * a.X + a.Y * a.Y + a.Z * a.Z); return (a.X / l, a.Y / l, a.Z / l); }
+        static (double X, double Y, double Z) Way((double X, double Y, double Z) from, (double X, double Y, double Z) to) => Unit((to.X - from.X, to.Y - from.Y, to.Z - from.Z));
+        // a round arm's ring at c, square to dir: its across-ways from the level line square to dir (the same for every ring of an
+        // arm, so the rings line up side for side and the arm does not twist)
+        int[] Ring((double X, double Y, double Z) c, (double X, double Y, double Z) dir, double r)
+        {
+            var u = Unit((dir.Z, 0, -dir.X));
+            (double X, double Y, double Z) v = (dir.Y * u.Z - dir.Z * u.Y, dir.Z * u.X - dir.X * u.Z, dir.X * u.Y - dir.Y * u.X);
+            return [.. Enumerable.Range(0, 8).Select(i =>
+            {
+                double t = i * System.Math.Tau / 8, cs = System.Math.Cos(t) * r, sn = System.Math.Sin(t) * r;
+                return Corner(c.X + u.X * cs + v.X * sn, c.Y + u.Y * cs + v.Y * sn, c.Z + u.Z * cs + v.Z * sn);
+            })];
+        }
+        static (double X, double Y, double Z) Mid((double X, double Y, double Z) a, (double X, double Y, double Z) b) => ((a.X + b.X) / 2, (a.Y + b.Y) / 2, (a.Z + b.Z) / 2);
+        void Sides(int colour, int[] a, int[] b, (double X, double Y, double Z) inside)
+        {
+            for (var i = 0; i < 8; i++) Face(colour, inside, a[i], a[(i + 1) % 8], b[(i + 1) % 8], b[i]);
+        }
+        double handR = 1.4 * k, elbowR = 1.8 * k, shoulderR = 2.2 * k;          // a forearm about a quarter of the wheel across, the fist round the rim's tube
+        (double X, double Y, double Z) leftGrip = OnRim(135), rightGrip = OnRim(45);
+        // the elbow's ring square to the arm's mean way there (a bend's middle: the arm keeps its thickness round it)
+        (double X, double Y, double Z) ElbowWay((double X, double Y, double Z) shoulder, (double X, double Y, double Z) elbow, (double X, double Y, double Z) grip)
+        {
+            var (a, b) = (Way(shoulder, elbow), Way(elbow, grip));
+            return Unit((a.X + b.X, a.Y + b.Y, a.Z + b.Z));
+        }
+        var wheelFrom = Corners.Count;
+        const double RimTube = 0.7;                                              // the rim's tube
+        var RimGrey = GpuWorld.KitColour(1, Metal);                              // dark grey, the kit's own colour 1, so the sun shows it round
+        {                                                                        // the rim: a torus, one round tube closed on itself
+            const int Round = 32, Across = 6;                                     // smooth round the wheel; the thin tube needs few sides
+            var rings = Enumerable.Range(0, Round).Select(i =>
+            {
+                double deg = i * 360.0 / Round, a = deg * System.Math.PI / 180, ca = System.Math.Cos(a), sa = System.Math.Sin(a), r = RimTube * k;
+                var c = OnRim(deg);
+                return Enumerable.Range(0, Across).Select(j =>
+                {
+                    double t = j * System.Math.Tau / Across, cs = System.Math.Cos(t) * r, sn = System.Math.Sin(t) * r;
+                    return Corner(c.X + ca * cs, c.Y + sa * cs, c.Z + sn);          // across: out from the hub, and along z
+                }).ToArray();
+            }).ToArray();
+            FaceOrigin = RacingKit.SolidOrigin;
+            for (var i = 0; i < Round; i++)
+            {
+                int[] a = rings[i], b = rings[(i + 1) % Round];
+                var inside = Mid(OnRim(i * 360.0 / Round), OnRim((i + 1) * 360.0 / Round));
+                for (var j = 0; j < Across; j++) Face(RimGrey, inside, a[j], a[(j + 1) % Across], b[(j + 1) % Across], b[j]);
+            }
+        }
+        foreach (var deg in new[] { 0.0, 180, 270 }) Tube(Metal, (hx, hy, hz), OnRim(deg), 0.6 * k);
+        Tube(Metal, (hx, hy, hz + 1 * k), (hx, hy, hz - 1.5 * k), 1.8 * k, capA: Metal, capB: Metal);
+        Tube(Button, (hx, hy, hz - 1.5 * k), (hx, hy, hz - 2.1 * k), 1.4 * k, capA: Button, capB: Button, round: true);   // the boost button, on the boss
+        var leftHand = Ring(leftGrip, Way(p.LeftElbow, leftGrip), handR);
+        var wheelTo = Corners.Count;
+        (double X, double Y, double Z) buttonAt = (hx + 0.5 * k, hy + 0.3 * k, hz - 2.6 * k);   // the hand's end on the boost button
+        var handPivot = Corners.Count;
+        Corners.Add(new(7 << 4 | 3, (int)System.Math.Round(hx * Fine), (int)System.Math.Round(hy * Fine), (int)System.Math.Round(hz * Fine)));
+        Corners.Add(new(0, (int)System.Math.Round((hx + buttonAt.X - rightGrip.X) * Fine), (int)System.Math.Round((hy + buttonAt.Y - rightGrip.Y) * Fine),
+            (int)System.Math.Round((hz + buttonAt.Z - rightGrip.Z) * Fine)));                       // the slide: the button less the hand at rest
+        var handFrom = Corners.Count;
+        var rightHand = Ring(rightGrip, Way(p.RightElbow, rightGrip), handR);
+        Corners.Add(Corners[handPivot] with { Flag = 7 << 4 | 1 << 2 | 3 });     // the right elbow: the same slide, not steered (axis 1)
+        Corners.Add(Corners[handPivot + 1]);
+        var rightElbow = Ring(p.RightElbow, ElbowWay(p.RightShoulder, p.RightElbow, rightGrip), elbowR);
+        var handTo = Corners.Count;
+        var leftElbow = Ring(p.LeftElbow, ElbowWay(p.LeftShoulder, p.LeftElbow, leftGrip), elbowR);
+        FaceOrigin = RacingKit.SolidOrigin;
+        foreach (var (hand, elbowRing, elbow, shoulder, grip) in new[] { (leftHand, leftElbow, p.LeftElbow, p.LeftShoulder, leftGrip), (rightHand, rightElbow, p.RightElbow, p.RightShoulder, rightGrip) })
+        {
+            var shoulderRing = Ring(shoulder, Way(shoulder, elbow), shoulderR);
+            FaceOrigin = RacingKit.SolidOrigin;
+            Sides(Hand, hand, elbowRing, Mid(grip, elbow));                     // the forearm
+            Face(Hand, elbow, hand);                                             // the fist, closed round the rim
+            Sides(Sleeve, elbowRing, shoulderRing, Mid(elbow, shoulder));       // the upper arm (its shoulder end in the body)
+        }
+        Tube(Metal, (hx, p.ColumnY, p.ColumnZ), (hx, hy - 1 * k, hz + 1 * k), 1.2 * k);   // the column
+        FaceOrigin = RacingKit.Origin;
+        return [.. Enumerable.Range(wheelFrom, wheelTo - wheelFrom), handPivot, handPivot + 1, .. Enumerable.Range(handFrom, handTo - handFrom)];
+    }
+
     /// <summary>A box (its four sides and top; its bottom only when it does not stand in the body).</summary>
     public void Box(int colour, int top, int x0, int y0, int z0, int x1, int y1, int z1, bool bottom = false)
     {

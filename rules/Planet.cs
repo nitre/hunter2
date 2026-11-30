@@ -68,7 +68,7 @@ public sealed partial class Planet
             var scr = i == ScrIsland.Face;                                  // STUNTIN': its own flat land, a car, nothing else
             var terrain = scr ? ScrIsland.Land() : Terrain.Generate(seed, i == SandZone.Face ? SandZone.SeaLevel : (short)0x80);   // all three worlds use sea level $80 (terrain.md); THE SAND ZONE a lower one: one big island
             if (fixSpikes && !scr) FineGround.Unwrapped(terrain, seed).CopyTo(terrain.Map, 0);
-            SeaBorder(terrain, Band);
+            if (!scr) SeaBorder(terrain, Band);                              // (STUNTIN': land to the face's edge, no sea)
             if (i == SandZone.Face) SandZone.OneIsland(terrain);              // THE SAND ZONE: the islets round the main land go under
             var ground = new Ground(new MapMemory(terrain, d.Objfile, d.Sinfile)) { Maths32 = s.Maths32 };
             if (scr)                                                        // STUNTIN' (TALL GROUND): its full heights, past the byte's

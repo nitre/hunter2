@@ -19,6 +19,7 @@ public sealed partial class ScrCar
     /// crane (raceStartTimer $F0, or $E6 once the race has started).</summary>
     public void InitializeAt(int seg)
     {
+        _ownLane = false;
         SB(ref d1, seg);
         while (true)
         {
@@ -43,6 +44,52 @@ public sealed partial class ScrCar
         var type2 = B(trackGeometryTypeIndex);
         SB(ref d1, type2 == 4 || type2 == 0x0A ? 0x20 : 0);
         B(cameraAngleY, (B(segmentSlopeFlags) ^ B(reverseDirectionFlag)) + (byte)d1);
+        Raise((sbyte)B(trackSideIndicator) < 0 ? -0xA0 : 0xA0);
+    }
+
+    /// <summary>On the crane at a race's start: the hanging roll counts the place across from the car's own lane (its place
+    /// before the crane took it aside), not the road's middle.</summary>
+    bool _ownLane;
+    int _lane;
+
+    /// <summary>The move aside that hangs the car level before the roll's levelling swings it in to its own lane: the
+    /// original's $A0 takes its car from the road's middle to where the start roll is level ($2C00 >> 5 across); the lane
+    /// stands where the end roll is level ($1000 >> 5), so the rest of that way.</summary>
+    const int LaneAside = 0xA0 * (0x2C00 - 0x1000) / 0x2C00;
+
+    /// <summary>The crane's roll side: the side the car went off (trackSideIndicator); a race's start hangs from the right.</summary>
+    bool CraneLeft() => !_ownLane && (sbyte)B(trackSideIndicator) < 0;
+
+    /// <summary>THE CRANE AT A RACE'S START, from where the car stands (its place across the road and heading kept: two cars
+    /// start side by side, where the original's opponent was no car): initializePlayerAtSegment's raise, its countdown
+    /// from $F0 - hoisted from under the road's height beside it, swung in over its lane, lowered onto its wheels, dropped.</summary>
+    public void CraneAt()
+    {
+        _ownLane = true; _lane = W(offsetFromRoadCenter);
+        B(raceStartTimer, 0xF0);
+        B(selectedTrackInDivision, 0x80);                                // a race: the hold's random length
+        Raise(LaneAside);
+        // the original's start height is a fixed $10, StartUnder under its first track's start piece (trackSurfaceHeight's
+        // units); ours stand at any height, so the same way under their own
+        L(cameraWorldY, Math.Max(W(trackSurfaceHeight) - StartUnder, 0) << 11);
+        CameraTransform();
+    }
+    const int StartUnder = 0x38F;
+
+    /// <summary>The road under the wheels for a pass (WheelHeights). While a race's start hoists the car up beside the road
+    /// ($F0-$E5) nothing is under them (the floor, as past the road's bank where the original hoists its car): two lanes
+    /// put a car's hoist over the bank.</summary>
+    public (int FL, int FR, int Rear) WheelsOnCrane()
+    {
+        var h = WheelHeights();
+        return _ownLane && B(raceStartTimer) >= 0xE5 ? (0x1000, 0x1000, 0x1000) : h;
+    }
+
+    /// <summary>initializePlayerAtSegment from its physics pass on: the car raised for the crane (high over the road at a race's
+    /// start, just over its rear wheel's road on a restart, countdown at $E6), moved aside, the wheels' heights
+    /// reset, the chains down. The rear wheel's road height it was raised from.</summary>
+    int Raise(int aside)
+    {
         CameraTransform();
         ApplySegmentGeometry();
         RoadBoundaries();
@@ -55,25 +102,25 @@ public sealed partial class ScrCar
             B(raceStartTimer, 0xE6);
         }
         W(trackSurfaceHeight, (int)((uint)rear >> 2));
-        LateralOffset();
+        LateralOffset(aside);
         for (var k = 8; k >= 0; k -= 4) { L(wheelHeightFrontLeft + k, 0x1000); L(trackSurfaceFrontLeft + k, 0x1000); }
         L(previousSuspensionFrontLeft, 0); W(previousSuspensionRear, 0);
         CameraTransform();
         B(chainVerticalPosition, 0xB0); B(chainLiftVelocity, 8);
+        return rear;
     }
 
-    /// <summary>applyCameraLateralOffset ($5B506): the car moved $A0 / 256 of the rotation's side row to the side it went
-    /// off (trackSideIndicator).</summary>
-    void LateralOffset()
+    /// <summary>applyCameraLateralOffset ($5B506): the car moved aside / 256 of the rotation's side row (the original: $A0,
+    /// to the side it went off, trackSideIndicator).</summary>
+    void LateralOffset(int aside)
     {
         foreach (var (at, row, neg) in new[] { (cameraWorldZ, 4, true), (cameraWorldX, 6, false) })
         {
             var v = W(M + row);
             if (neg) v = (short)-v;
             B(trackSideIndicatorCopy, B(trackSideIndicator));
-            B(tempByte3, 0xA0);
-            var s = (sbyte)B(trackSideIndicatorCopy) < 0 ? -0xA0 : 0xA0;
-            var m = (short)(s << 7);
+            B(tempByte3, Math.Abs(aside));
+            var m = (short)(aside << 7);
             var p = (int)((long)v * m << 1) >> 16;
             L(at, L(at) + ((short)p << 6));
         }
@@ -87,7 +134,7 @@ public sealed partial class ScrCar
         if (t == 0) return;
         if (t >= 0xE6)
         {
-            B(raceStartRoll, (sbyte)B(trackSideIndicator) >= 0 ? 0x2C : 0xD4); B(raceStartRoll + 1, 0);
+            B(raceStartRoll, !CraneLeft() ? 0x2C : 0xD4); B(raceStartRoll + 1, 0);
             B(raceStartTimer, t - 1);
             return;
         }
@@ -135,13 +182,30 @@ public sealed partial class ScrCar
     bool StartRoll(int d0)
     {
         var end = 0x10;
-        if ((sbyte)B(trackSideIndicator) < 0) { d0 = (byte)-d0; end = 0xF0; }
+        if (CraneLeft()) { d0 = (byte)-d0; end = 0xF0; }
         var step = (int)((long)(short)((byte)d0 << 8) * 0xEE) >> 8;
-        var side = (short)(W(offsetFromRoadCenter) << 5);
+        // a race's start (CraneAt): the place across counted from the car's own lane, put where the original's car hangs
+        // level (the end roll's worth across: $1000 >> 5) - two cars side by side both hang level
+        var across = _ownLane ? W(offsetFromRoadCenter) - _lane + 0x80 : W(offsetFromRoadCenter);
+        var side = (short)(across << 5);
         if (B(raceStartRoll) != end) W(raceStartRoll, W(raceStartRoll) + step);
         W(cameraAngleZ, W(raceStartRoll) - side);
         W(targetPitchRate, 0);
         return B(raceStartRoll) == end;
+    }
+
+    /// <summary>updateChainAnimation ($662B4, once a frame after the physics): while the crane holds the car the chains stay at
+    /// chainVerticalPosition ($B0 from InitializeAt); after the drop they are pulled up chainLiftVelocity rows a frame, 8 more
+    /// each frame, and are gone once at $60 or above. Their lower end is drawn at that screen row less $20 (the picture's
+    /// links: 16 rows each, from the top of the windscreen, row 16, down). The row now; -1 = none drawn.</summary>
+    public int ChainStep()
+    {
+        if (B(raceStartTimer) != 0) return B(chainVerticalPosition);
+        int p = B(chainVerticalPosition);
+        if (p <= 0x60) return -1;
+        B(chainVerticalPosition, p - B(chainLiftVelocity));
+        B(chainLiftVelocity, B(chainLiftVelocity) + 8);
+        return B(chainVerticalPosition);
     }
 
     /// <summary>generateRandomNumber ($62574): the original's shift register (5 bytes at $625A2).</summary>

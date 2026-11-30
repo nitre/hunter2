@@ -499,13 +499,15 @@ public sealed partial class GpuWorld : Node3D
             m.SetShaderParameter("live_rows", LiveRows);
             m.SetShaderParameter("anim_tex", animTex);
             m.SetShaderParameter("entprev_tex", entprevTex);      // SMOOTH PARTS: record part bytes one step back
+            m.SetShaderParameter("kit_colours", KitColours);       // the kit's own colours past the view's 16 (KitColour)
             m.SetShaderParameter("rotor_models", new Vector2I(Store.Models[0x17].Offset, Store.Models[0x19].Offset));   // FAST ROTORS: both helicopters
             m.SetShaderParameter("rotor_times", 8);
             m.SetShaderParameter("steer_models", CarInside.Models.Select(n => Store.Models[n].Offset + 1)   // the steering wheels (CarInside), + 1: 0 = none
                 .Append(RacerModel >= 0 ? Store.Models[RacerModel].Offset + 1 : 0)                          // ...and the Stuntin' racers' (the car's
                 .Append(JeepRacerModel >= 0 ? Store.Models[JeepRacerModel].Offset + 1 : 0).ToArray());      // wheel, the jeep's)
             m.SetShaderParameter("steer_turns", CarInside.Models.Select(CarInside.Turn).Append(CarInside.Turn(CarInside.Car)).Append(CarInside.Turn(CarInside.Jeep)).ToArray());
-            m.SetShaderParameter("steer_fine_from", CarInside.Models.Length);   // the racers after them: steering in sixteenths (ScrDrive)
+            m.SetShaderParameter("steer_fine_from", CarInside.Models.Length);   // the racers after them: steering in finer steps (ScrDrive)
+            m.SetShaderParameter("steer_fine_per", Rules.ScrDrive.SteerFine);
             m.SetShaderParameter("fine_model", RacerModel >= 0 ? Store.Models[RacerModel].Offset + 1 : 0);   // the racers drawn back down (RacingKit.Fine)
             m.SetShaderParameter("fine_model2", JeepRacerModel >= 0 ? Store.Models[JeepRacerModel].Offset + 1 : 0);
             m.SetShaderParameter("racer2_at", JeepRacerModel >= 0 ? Store.Models[JeepRacerModel].At : -1);   // its own spring line (JeepKit.WheelSide)
@@ -1042,7 +1044,7 @@ public sealed partial class GpuWorld : Node3D
                         | (from < 0 && !core && !mast ? Glass.Sunk | CarInside.Bit : 0)
                         | (from <= -2 && !core && !mast ? CarInside.Driver | (-from - 2) << 18 : 0)   // -(2 + red): a driver's face (CarInside.Driver)
                         | (kit ? 0x80 : 0)                                    // the racing kit: its own side (wound outward), not widened
-                        | (from == RacingKit.SolidOrigin ? EvenPaint : 0), ordinal));   // ...and its pipes one solid colour (EvenPaint)
+                        | (from == RacingKit.SolidOrigin ? EvenPaint | ((face.Colour >> 8) & 7) << 19 : 0), ordinal));   // ...and its pipes one solid colour (EvenPaint), maybe one of the kit's own (KitColour)
                     FilledFaces[model] = filled;
                     if (glass && from >= 0) { GlassFaces[model]++; glassNumber[(model, ordinal)] = number[from]; }   // the file's windows (the kit's panes are not sunk)
                 }
@@ -1888,6 +1890,11 @@ public sealed partial class GpuWorld : Node3D
     /// <summary>Triangle meta bit 18 without bit 17 (bits 18-21 are a driver's colour only with bit 17): a face painted one even
     /// colour, no dither - the racing kit's pipes (RacingKit.SolidOrigin; gpumodels_body even_).</summary>
     internal const int EvenPaint = 0x40000;
+    /// <summary>THE KIT'S OWN COLOURS, past the view's 16: a kit pipe's face colour KitColour(n, stand-in) paints it KitColours[n]
+    /// (12-bit, faded and lit as the view's colours; meta bits 19-21 with EvenPaint, gpumodels_body kit_colours). The stand-in, one of
+    /// the 16, is what everything else draws it as (the flat picture, the pieces, the result screens) and sets how the sun lights it.</summary>
+    public static readonly int[] KitColours = [0, 0x444, 0, 0, 0, 0, 0, 0];
+    public static int KitColour(int n, int standIn) => standIn | n << 8;
 
     // BACK TO BACK: the original draws a face from its front only, so a model can hold two faces in one place looking
     // opposite ways - a panel's outside and inside in two colours, a body's side and the back of the part behind it - and
@@ -2066,12 +2073,14 @@ public sealed partial class GpuWorld : Node3D
     /// viewWide = how much wider than 4:3 the view is.</summary>
     /// <summary>GROUND COLOURS: BANDS as bright as the original's land (GroundBands.Gain), worked out once for this map and
     /// the view palette (bank 2 never changes).</summary>
+    public float BandGainNow { get; private set; } = 1f;
     public void BandGain(int[] view)
     {
         if (ReferenceEquals(view, bandGainFor)) return;
         bandGainFor = view;
         var gain = GroundBands.Gain(map, view);
         ground.SetShaderParameter("band_gain", (float)gain);
+        BandGainNow = (float)gain;
         GD.Print($"HUNTER: ground bands gain {gain:F2}");
     }
     int[]? bandGainFor;

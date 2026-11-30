@@ -235,6 +235,7 @@ public sealed class OptionsPanel : IMenuPanel
         ["handling"] = "Land vehicles have weight: they gather speed, coast and roll on hills. Down brakes, then reverses.",
         ["aiming"] = "On foot the soldier turns to a reticle you move with the mouse or right stick, and shoots at the point under it.",
         ["bullet_box"] = "Bullets hit only what they fly into. The original's jam on north-south lines.",
+        ["scr_opponent"] = "Stuntin' races: against a second real car, or the original game's opponent, which rides the track and never crashes.",
         ["analog_steering"] = "A gamepad stick turns a vehicle by as much as it leans. Keys and d-pad turn fully; on foot is the same.",
         ["a500_filter"] = "The Amiga 500's soft sound, or the clearer Amiga 1200's.",
         ["message_log"] = "Keep the last messages to read again.",

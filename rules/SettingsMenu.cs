@@ -83,6 +83,7 @@ public sealed class SettingsMenu
             new Row("manual_button", "MANUAL BUTTON", Effect.Now),
             new Row("quit_button", "QUIT BUTTON", Effect.Now),          // QUIT on the main menu (playtest note 2)
             new Row("handling", "VEHICLE HANDLING", Effect.Now),        // original (a set speed, held) / weighty: your land vehicle gathers speed, coasts, brakes then reverses, and hills pull on it (Handling.cs)
+            new Row("scr_opponent", "STUNTIN OPPONENT", Effect.Restart),   // real car (a second car with a driver) / original: the original's opponent, on the track's rail (ScrRace.RailOpponent)
             new Row("analog_steering", "STICK STEERING", Effect.Now),   // original (a stick = a key: full turn) / analog: a vehicle turns by as much as the gamepad stick leans (AnalogSteering)
             new Row("aiming", "AIMING", Effect.Now),                    // original (keys turn the soldier) / reticle: on foot he turns to the reticle and the shot goes to the point under it (AimReticle)
             new Row(KeysKey, "KEYS - USE F2", Effect.Now),              // opens the existing rebind screen
@@ -210,6 +211,7 @@ public sealed class SettingsMenu
         ["leave_behind"] = ["ORIGINAL", "BEHIND"],
         ["analog_steering"] = ["ORIGINAL", "ANALOG"],
         ["handling"] = ["ORIGINAL", "WEIGHTY"],
+        ["scr_opponent"] = ["REAL CAR", "ORIGINAL"],
         ["aiming"] = ["ORIGINAL", "RETICLE"],
         ["bullet_box"] = ["ORIGINAL", "SMALL"],
         ["far_view"] = ["ORIGINAL", "FAR"],
@@ -272,6 +274,7 @@ public sealed class SettingsMenu
         ["quit_button"] = "a control",
         ["analog_steering"] = "play input, not a look - films replay recorded input; never the attract demo",
         ["handling"] = "how the player's land vehicles drive - films replay recorded input; never the attract demo",
+        ["scr_opponent"] = "who the Stuntin' races are against - a rule of the race, not a look",
         ["aiming"] = "play input, not a look - films replay recorded input; never the attract demo",
         [KeysKey] = "the key bindings",
         ["fullscreen"] = "the window",

@@ -15,6 +15,13 @@ public sealed partial class ScrCar
         startWorldPosition = 0x1CA1E, opponentTargetLateralPosition = 0x1BBA7;
 
     /// <summary>The other car as the original's opponent: its piece, how far along it, its place across, its speed, its height.</summary>
+    /// <summary>The car's place round the lap, in calculatePlayerDistance's units.</summary>
+    public int LapPlace => (short)(W(trackProgressionByte) >> 3) + W(segmentWorldPositions + ((B(playerSegmentIndex) << 1) & 0xFF));
+
+    /// <summary>The touch's change to the other car's speed this pass (applyOpponentCollisionForces takes the forward kick
+    /// off the opponent's speed), for the other car - a real one here; 0 none.</summary>
+    public int OpponentPush;
+
     public void SetOpponent(ScrCar o)
     {
         B(opponentSegmentIndex, o.B(playerSegmentIndex));
@@ -26,12 +33,13 @@ public sealed partial class ScrCar
     }
 
     /// <summary>calculatePlayerDistance ($6076C): the distance to the other car round the lap the short way, and whether it is
-    /// ahead (opponentAheadFlag bit 7 clear: ahead).</summary>
-    public void PlayerDistance()
+    /// ahead (opponentAheadFlag bit 7 clear: ahead). since: how far round the other car has gone since its own last pass
+    /// (two cars step on their own beats; the original's opponent moved in the player's pass).</summary>
+    public void PlayerDistance(int since = 0)
     {
         var d0 = (short)((W(opponentSubSegmentProgress) - W(trackProgressionByte)) >> 3);
         int d1 = (B(opponentSegmentIndex) << 1) & 0xFF, d2 = (B(playerSegmentIndex) << 1) & 0xFF;
-        d0 = (short)(d0 + (short)(W(segmentWorldPositions + d1) - W(segmentWorldPositions + d2)));
+        d0 = (short)(d0 + (short)(W(segmentWorldPositions + d1) - W(segmentWorldPositions + d2)) + since);
         var d5 = (ushort)d0;
         W(playerDistanceDifference, d0);
         var a = d0 < 0 ? (ushort)-d0 : (ushort)d0;
@@ -112,6 +120,7 @@ public sealed partial class ScrCar
         B(collisionActiveFlag, 0);
         var s = W(aiCurrentSpeed) - W(forwardOpponentCollisionForce);
         W(aiCurrentSpeed, s < 0 ? 0 : s);
+        OpponentPush = W(forwardOpponentCollisionForce);
         W(rollSpringAngle, W(rollSpringAngle) + W(lateralOpponentCollisionForce));
         W(pitchSpringAngle, W(pitchSpringAngle) + W(verticalOpponentCollisionForce));
         W(yawSpringAngle, W(yawSpringAngle) + W(forwardOpponentCollisionForce));

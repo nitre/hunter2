@@ -12,30 +12,22 @@ public static class ScrIsland
     public static readonly string[] Tracks =
         ["Little Ramp", "Stepping Stones", "Hump Back", "Big Ramp", "Ski Jump", "Draw Bridge", "High Jump", "Roller Coaster"];
 
-    /// <summary>The land's raw height byte and its edge, in map points from the centre. 16 is the highest the
-    /// classify ($CEC2) still calls low land - green (types $0C-$0E), its height halved to 8 (128 world units);
-    /// higher is brown high land.</summary>
-    public const int LandHeight = 16, Flat = 58, Shore = 61;
-    /// <summary>The land's squareness: the edge is |dx|^n + |dz|^n = r^n - high enough that the road's corners (the track's
-    /// grid spans map points 16 to 112 both ways at ScrRoad.Scale 1.5) stay over the flat land, inside the grown faces' sea band.</summary>
-    public const int Squareness = 16;
+    /// <summary>The land's raw height byte. 16 is the highest the classify ($CEC2) still calls low land (types $0C-$0E),
+    /// its height halved to 8 (128 world units); higher is brown high land.</summary>
+    public const int LandHeight = 16;
 
     /// <summary>The Hunter world's record of a car (type $01, docs/data/maps/hunter.md): a copy is parked at the start.</summary>
     public const int CarRecord = 1156;
+
+    /// <summary>The vehicle parked at the start: ScrRace.Car or ScrRace.Jeep (the league's choice, set before the game is built).</summary>
+    public static int Body { get; set; } = ScrRace.Car;
 
     /// <summary>Where the player starts, at the car: the original's spawn piece (ScrRoadSurface.Start), on the road; the
     /// face's middle when there is no road (no track data).</summary>
     public static (int X, int Z) StartOf(Ground g) => g.Road?.Start ?? (32768, 32768);
 
-    /// <summary>The land: flat inside a rounded square, sloping to the sea at its edge (inside the grown faces' sea band).</summary>
-    public static Terrain Land() => Terrain.Shaped((col, row) =>
-    {
-        double dx = Math.Abs(col - 63.5), dz = Math.Abs(row - 63.5);
-        var d = Math.Pow(Math.Pow(dx, Squareness) + Math.Pow(dz, Squareness), 1.0 / Squareness);
-        if (d <= Flat) return LandHeight;
-        if (d >= Shore) return 0;
-        return (int)Math.Round(LandHeight * (Shore - d) / (Shore - Flat));
-    }, 0);
+    /// <summary>The land: the whole face flat, no sea (the original's ground is sand to its horizon).</summary>
+    public static Terrain Land() => Terrain.Shaped((col, row) => LandHeight, 0);
 
     /// <summary>The face's full heights on the map's lattice (129 x 129, world units) for its own store (TALL GROUND,
     /// FineGround.FromHeights: past the byte's 4080 when the land needs it): today the land's own, the map byte as the
@@ -52,12 +44,14 @@ public static class ScrIsland
     /// <summary>The highest surface at (x, z): the road's top where there is road, else the land.</summary>
     public static short Top(Ground g, int x, int z) => g.Surface((ushort)x, (ushort)z, short.MaxValue);
 
-    /// <summary>The car's record: the Hunter world's car moved to the start, on the road, a full tank.</summary>
+    /// <summary>The car's record: the Hunter world's car moved to the start, on the road, a full tank; as Body (a jeep's
+    /// record is a car's with its type, the first byte, $0D).</summary>
     public static byte[] Car(GameData d, Ground ground)
     {
         var car = d.Worlds[GameMode.Hunter].Objects.First(o => o.Slot == CarRecord);
         var rec = new byte[16];
         for (var i = 0; i < 8; i++) Put(rec, 2 * i, car.Words[i]);
+        rec[0] = (byte)Body;
         var (sx, sz) = StartOf(ground);
         Put(rec, 6, sx);
         Put(rec, 8, Top(ground, sx, sz));

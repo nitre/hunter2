@@ -33,6 +33,12 @@ varying flat float own_light_shade;               // SHADOWS: REAL - the light i
 varying flat float shadow_bias;                   // ...the face's bias (shadow_face_bias); < 0 = not tested (turned away, unlit, fire)
 varying vec3 shadow_p;                            // ...the pixel's world point, as the corners were placed (contact and walls down)
 varying flat float even_;                         // 1: the face painted one even colour, no dither (a thin pipe's edges stay clean)
+varying flat float kit_;                          // ...and with it one of the kit's own colours (kit_colours, 1-7), 0 = the palette's
+uniform int kit_colours[8];                       // the kit's own colours past the view's 16, 12-bit (GpuWorld.KitColours)
+vec3 kit_nib(int c) {                             // faded as the view's colours (world_colour view_nib)
+    int f = view_faded(c, fade_level);
+    return nibbles(death_step > 0 ? death_faded(f, death_step) : f);
+}
 
 
 // One corner of a triangle in clip space (the id's own world point moved to the eye, nearer if a detail face, back with
@@ -120,6 +126,7 @@ void vertex() {
         }
         own_light = 1.0;
         even_ = ((int(tri_row(first).a + 0.5) >> 17) & 3) == 2 ? 1.0 : 0.0;   // bit 18 without 17 (GpuWorld.EvenPaint: the kit's pipes):
+        kit_ = even_ > 0.5 ? float((int(tri_row(first).a + 0.5) >> 19) & 7) : 0.0;   // bits 19-21: one of the kit's own colours
                                                                     // shaded by the sun, but each face painted one even colour (fragment)
         if (!fire && sun_shading && sun_up && !inside_view && row != shell_row) {
             // the sun on this face (rules/SunShade.cs Pick): its direction from its own three corners, outward = away
@@ -194,7 +201,7 @@ void fragment() {
     float d = cam_interior ? 0.0 : depth_;
     float light = shadow_bias >= 0.0 && in_sun_shadow(shadow_p, shadow_bias) ? own_light_shade : own_light;   // SHADOWS: REAL
     if (even_ > 0.5)                                                  // its palette colour times the sun's light, even, then hazed
-        ALBEDO = to_linear(floor(mix(min(view_nib(int(round(tag))) * 17.0 * light, vec3(255.0)), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);
+        ALBEDO = to_linear(floor(mix(min((kit_ > 0.5 ? kit_nib(kit_colours[int(kit_ + 0.5)]) : view_nib(int(round(tag)))) * 17.0 * light, vec3(255.0)), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);
     else if (own_tint != vec3(0.0))
         ALBEDO = to_linear(floor(mix(tinted_rgb8(int(round(tag)), FRAGCOORD, own_tint, light), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);   // lit and hazed as world_lit_hazed
     else if (light != 1.0)

@@ -31,6 +31,7 @@ public sealed class ScrBrain
     public string Name { get; }
 
     int[]? _limits;
+    readonly Dictionary<int, int> _shape = [];
     readonly HashSet<int> _inRun = [];                                       // pieces of a run of jumps (and the 3 before)
     int _pass;
     /// <summary>A car this many strips ahead or fewer, and closer across than InPath (lanes, 0-255: the car is about 54 wide on
@@ -76,17 +77,20 @@ public sealed class ScrBrain
     /// takeoff well under the original's jump speeds and lands on the far lip.</summary>
     const int BoostBefore = 12, RunCost = 10;
     /// <summary>A corner that leads straight into a jump (one starting within IntoJumpStrips of the corner's end, no corner
-    /// between) is taken JumpCornerLift faster: from the usual corner speed a real car reaches such a jump's takeoff well under
-    /// its speed (Hump Back's: ~13500 against ~16000 needed) and lands on the far lip.</summary>
+    /// between; all of a corner's pieces in a row) is entered JumpCornerLift faster and driven through flat out, boosting with
+    /// its wheels down (JumpCorners): from the usual corner speed a real car reaches such a jump's takeoff well under its speed
+    /// (Hump Back's: ~13500 against ~16000 needed; High Jump's spike wants the corner's whole run-up) and lands on the far lip.</summary>
     const int JumpCornerLift = 0x0B, IntoJumpStrips = 25;
+    readonly HashSet<int> _jumpCorners = [];
     static bool IntoJump(ScrRoad road, int piece)
     {
-        var n = road.Sections.Count;
-        var end = road.Piece.ToList().LastIndexOf(piece);
+        int n = road.Sections.Count, pieces = road.Steer.Count, last = piece;
+        while ((road.Steer[(last + 1) % pieces].Flags & 0x80) != 0 && (last + 1) % pieces != piece) last = (last + 1) % pieces;
+        var end = road.Piece.ToList().LastIndexOf(last);                    // the end of the whole corner (its pieces in a row)
         for (var k = 1; k <= IntoJumpStrips; k++)
         {
             int s0 = (end + k) % n, p = road.Piece[s0];
-            if (p == piece) continue;
+            if (p == last) continue;
             if (road.Obstacles.Any(o => o.Piece == p)) return true;
             if ((road.Steer[p].Flags & 0x80) != 0) return false;
         }
@@ -139,7 +143,68 @@ public sealed class ScrBrain
     }
     const int TrenchRunFrom = 25, TrenchSpeed = 0x37;
 
-    /// <summary>A BIG JUMP: a listed jump whose speed byte is BigJump or more - more than a car's engine gives it on the flat
+    /// <summary>A CLIMB'S TOP BEFORE A CORNER: a long steep climb (TopClimbLong strips each climbing TopClimb or more, ending
+    /// within 6 strips of the top) that levels off (TopFlat or less a strip) with a corner starting within TopCorner strips
+    /// past the top. A car carried up such a climb leaves the road at the top and flies on into the corner with no grip to
+    /// turn (Ski Jump's ramp after its jump: over the top at 14000, down 16 strips on inside the banked corner, straight off
+    /// its outer edge). From TopRunIn strips before the top the car keeps under TopSpeed and goes over on its wheels. Per
+    /// strip: in such a run-in.</summary>
+    bool[] TopRunIns(ScrRoad road)
+    {
+        if (_topRunIns is not null) return _topRunIns;
+        var n = road.Sections.Count;
+        double H(int i) { var c = road.Sections[(i % n + n) % n]; return (c.LY + c.RY) / 2; }
+        double Climb(int i) => H(i + 1) - H(i);
+        bool Steep(int end) { for (var k = 0; k < TopClimbLong; k++) if (Climb(end - k) < TopClimb) return false; return true; }
+        var at = new bool[n];
+        for (var t = 0; t < n; t++)
+        {
+            if (Climb(t) > TopFlat || Climb(t - 1) <= TopFlat) continue;     // the first level strip
+            var steep = false;
+            for (var s = t - 6; s < t && !steep; s++) steep = Steep(s);
+            if (!steep) continue;
+            var corner = false;
+            for (var j = 1; j <= TopCorner && !corner; j++) corner = (road.Steer[road.Piece[(t + j) % n]].Flags & 0x80) != 0;
+            if (!corner) continue;
+            for (var k = 0; k <= TopRunIn; k++) at[((t - k) % n + n) % n] = true;
+        }
+        return _topRunIns = at;
+    }
+    bool[]? _topRunIns;
+    /// <summary>The climb's rate and the level road's (world units a strip: a ground height of 64 / 16, x ScrRoad.Rise).</summary>
+    const double TopClimb = 64 * ScrRoad.Rise, TopFlat = 16 * ScrRoad.Rise;
+    const int TopClimbLong = 8, TopCorner = 16, TopRunIn = 26, TopSpeed = 0x2C;
+
+    /// <summary>A JUMP OVER A SPIKE: a listed jump with a lip (the road dropping SpikeDrop or more a strip) on its piece or the
+    /// next, and within SpikeReach strips past it the road standing more than SpikeOver higher than the lip and falling back
+    /// under the lip within SpikeWide strips - a thing to fly over, not land on (High Jump's spike, 2976 over its lip, before a
+    /// landing ramp topped by a wall higher than the lip). The car needs all the speed it can make: no limit on the jump's
+    /// pieces and the boost the whole run-up (BigClimbs). (Leaving the lip at the listed $4E it cleared the spike and struck
+    /// the landing ramp's top edge; at $54 or more it came down on the ramp's slope.)</summary>
+    HashSet<int> SpikeJumps(ScrRoad road)
+    {
+        if (_spikeJumps is not null) return _spikeJumps;
+        var n = road.Sections.Count;
+        double H(int i) { var c = road.Sections[(i % n + n) % n]; return (c.LY + c.RY) / 2; }
+        var at = new HashSet<int>();
+        for (var i = 0; i < n; i++)
+        {
+            if (H(i) - H(i + 1) < SpikeDrop) continue;
+            var spike = false;
+            for (var k = 1; k <= SpikeReach && !spike; k++)
+                if (H(i + k) > H(i) + SpikeOver)
+                    for (var m = 1; m <= SpikeWide && !spike; m++) spike = H(i + k + m) < H(i);
+            if (!spike) continue;
+            var lip = road.Piece[i];
+            foreach (var o in road.Obstacles)
+                if (o.Piece == lip || (o.Piece + 1) % road.Steer.Count == lip) at.Add(o.Piece);
+        }
+        return _spikeJumps = at;
+    }
+    HashSet<int>? _spikeJumps;
+    const int SpikeDrop = 1200, SpikeReach = 24, SpikeOver = 1000, SpikeWide = 4;
+
+    /// <summary>A BIG JUMP: a listed jump whose speed byte is BigJump or more (or a jump over a spike) - more than a car's engine gives it on the flat
     /// (Big Ramp's $56). Per strip: up the climb to its lip (a crest on its piece within ClimbStrips, no corner between) - the
     /// boost the whole way up (a car boosted only the last BoostBefore strips left the lip at 17400 and landed far short; the
     /// whole climb gives about 20500, enough for ScrRail).</summary>
@@ -148,7 +213,7 @@ public sealed class ScrBrain
         if (_bigClimbs is not null) return _bigClimbs;
         var n = road.Sections.Count;
         var crest = Crests(road);
-        var big = road.Obstacles.Where(o => (o.Speed & 0x7F) >= BigJump).Select(o => o.Piece).ToHashSet();
+        var big = road.Obstacles.Where(o => (o.Speed & 0x7F) >= BigJump || SpikeJumps(road).Contains(o.Piece)).Select(o => o.Piece).ToHashSet();
         var at = new bool[n];
         for (var i = 0; i < n; i++)
             for (var k = 1; k <= ClimbStrips; k++)
@@ -180,6 +245,89 @@ public sealed class ScrBrain
         return _crests = crest;
     }
 
+    /// <summary>A FLIGHT off the road's shape at a constant speed byte, from the first strip of a piece: the car follows the
+    /// road (its speed along the slope; height in the original's units is half ours: Rise = 2 x Scale) until the road falls
+    /// away under the path it would fly, then flies (ScrRail's steps and gravity) until it meets the road. Impact: its speed
+    /// into the road there (speed units, + into it), the strip it lands on, the passes it flew; null: no flight within
+    /// FlightStrips.</summary>
+    public static (double Impact, int Land, int Passes, double Launch, int Off)? Flight(ScrRoad road, int piece, int speed)
+    {
+        var n = road.Sections.Count;
+        var start = road.Piece.ToList().IndexOf(piece);
+        if (start < 0) return null;
+        var at = new double[FlightStrips + 1];                               // distance along, from the start strip's middle
+        var h = new double[FlightStrips + 1];
+        for (var k = 0; k <= FlightStrips; k++)
+        {
+            var c = road.Sections[(start + k) % n];
+            h[k] = (c.LY + c.RY) / 2;
+            if (k == 0) continue;
+            var b = road.Sections[(start + k - 1) % n];
+            at[k] = at[k - 1] + Math.Sqrt(Math.Pow((c.LX + c.RX - b.LX - b.RX) / 2, 2) + Math.Pow((c.LZ + c.RZ - b.LZ - b.RZ) / 2, 2));
+        }
+        int StripOf(double d) { var k = 0; while (k < FlightStrips - 1 && at[k + 1] <= d) k++; return k; }
+        double H(double d) { var k = StripOf(d); var f = (d - at[k]) / Math.Max(1e-6, at[k + 1] - at[k]); return h[k] + (h[k + 1] - h[k]) * Math.Clamp(f, 0, 1); }
+        double Slope(double d) { var k = StripOf(d); return (h[k + 1] - h[k]) / Math.Max(1e-6, at[k + 1] - at[k]) / 2; }   // the original's units
+        var v = speed * 256.0;
+        double d = 0, y = h[0], vh = 0, vy = 0;
+        double? flew = null; double launch = 0; var off = -1;                // passes in the air; the climb and strip at takeoff
+        const double f = 1.0 / FlightSub;                                    // a pass in FlightSub steps: a pass is longer than a strip
+        for (var step = 0; step < 2000 * FlightSub && d < at[FlightStrips - 1]; step++)
+        {
+            if (flew is null)
+            {
+                var a = Math.Atan(Slope(d));
+                (vh, vy) = (v * Math.Cos(a), v * Math.Sin(a));
+                double nd = d + FlightStep * vh * f, ny = y + FlightStepY * (vy - FlightGravity * f) * f;
+                if (ny > H(nd) + 0.5) { flew = 0; launch = vy / vh; off = (start + StripOf(d)) % n; }
+                else { (d, y) = (nd, H(nd)); continue; }
+            }
+            vy -= FlightGravity * f;
+            d += FlightStep * vh * f; y += FlightStepY * vy * f;
+            flew += f;
+            if (y > H(d)) continue;
+            if (flew < MinFlight) { flew = null; y = H(d); continue; }       // a hop over a kink in the road: back on it
+            var s = Slope(d);
+            return ((s * vh - vy) / Math.Sqrt(1 + s * s) / 256, (start + StripOf(d)) % n, (int)Math.Round(flew.Value), launch, off);
+        }
+        return null;
+    }
+    const int FlightStrips = 120, MinFlight = 3, FlightSub = 16;
+
+    /// <summary>A JUMP'S SPEED from the road's shape, never above the listed speed byte (low 7 bits): the listed one while a
+    /// Flight at it lands no harder than HardLanding (or lands on the draw bridge, whose leaves move); else ShapeMargin under
+    /// the highest slower speed that lands softly (the median impact over speeds ShapeReach either side no more than
+    /// SoftLanding: it rides over a speed whose path just grazes a tip). The original's table was set for its car on rails: a
+    /// real car leaving Big Ramp's first ramp at it lands on the far side of the hump past it. Never raised, and kept off a
+    /// takeoff climbing more than SteepLaunch (the original's units): off a steep ramp a real car flies higher and further
+    /// than Flight's path (High Jump's spike ramp: about a quarter more climb; its first jump slowed to Flight's soft speed
+    /// landed harder). Kept too when the takeoff is past the next piece (Draw Bridge's last run: the car speeds up downhill
+    /// from the listed piece to a takeoff four pieces on).</summary>
+    public static int ShapeSpeed(ScrRoad road, int piece, int listed, bool bridge = false)
+    {
+        listed &= 0x7F;
+        if (Flight(road, piece, listed) is not { } at) return listed;
+        if (at.Launch > SteepLaunch) return listed;
+        var from = road.Piece[at.Off];                                       // a takeoff further on: the car's speed there is
+        if (from != piece && from != (piece + 1) % road.Steer.Count) return listed;   // that piece's (and the slope's)
+        if (bridge && road.Piece[at.Land] is >= ScrBridge.First - 1 and <= ScrBridge.Last + 1) return listed;   // onto the draw
+                                                                                                                 // bridge: its leaves move
+        var hard = new Dictionary<int, double?>();
+        double? Hard(int v) => hard.TryGetValue(v, out var h) ? h : hard[v] = Flight(road, piece, v) is { } f ? Math.Abs(f.Impact) : null;
+        bool Soft(int v)
+        {
+            var near = Enumerable.Range(v - ShapeReach, 2 * ShapeReach + 1).Select(Hard).Where(h => h is not null).Select(h => h!.Value).OrderBy(h => h).ToList();
+            return near.Count > ShapeReach && near[near.Count / 2] <= SoftLanding;
+        }
+        if (Hard(listed) is not { } atListed || atListed <= HardLanding) return listed;
+        for (var top = listed - 1; top >= ShapeLow; top--)
+            if (Soft(top)) return Math.Max(ShapeLow, top - ShapeMargin);
+        return listed;
+    }
+    const int ShapeReach = 3, SoftLanding = 10, HardLanding = 16, ShapeMargin = 0, ShapeLow = 0x28;
+    const double SteepLaunch = 0.2;
+    const double FlightStep = 0xEE / 256.0 * 128 / 256 * ScrRoad.Scale / 32, FlightStepY = 0xEE / 256.0 * 128 / 256 * ScrRoad.Rise / 32, FlightGravity = 320;
+
     // THE LEADER'S SLIP (the original's processOpponentAI 5470-5533, setAITargetSpeed 12649, the lateral move 12416-12434):
     // an opponent ahead of the player, on a straight just off a corner (aiPatternControlFlags: the last pass's piece's
     // corner bit, EOR its reverse bit >> 1), not near a jump, may lose it: when a draw of 0-31 is no more than its driver
@@ -208,7 +356,7 @@ public sealed class ScrBrain
         else
         {
             if (_weave != 0) _weave -= Math.Sign(_weave) * Math.Min(SlipStep, Math.Abs(_weave));   // back to its own lane
-            var lim = Limits(road);
+            var lim = Limits(road, s.Ground.Road!.Bridge is not null);
             var leading = s.ScrDrive is { } p && !double.IsNaN(p.Progress(road)) && drive.Progress(road) > p.Progress(road);
             if ((lim[piece] & 0x80) == 0 && leading && (road.Steer[piece].Flags & 0x80) == 0 && (_patternFlags & 0x80) != 0 && !JumpWithin(road, piece))
             {
@@ -260,11 +408,11 @@ public sealed class ScrBrain
     const int CornerRollLow = -6, CornerRollHigh = 3, LaneRollReach = 0x18;
 
     /// <summary>The piece speed limits as the original works them out (StuntCarRacer.s 4703-4774, segmentVisibilityData):
-    /// two laps backwards from the last piece; a listed obstacle (a jump) takes its own speed byte, its top bit marking it
+    /// two laps backwards from the last piece; a listed obstacle (a jump) takes its own speed byte (ShapeSpeed's), its top bit marking it
     /// and the 3 pieces before; a corner takes the cornering skill and leaves skill - $0A for the piece before; any other
     /// piece the one after's + $0A while that stays under $80. Kept as the original's bytes (top bit = an obstacle near);
     /// a speed compares against the low 7 bits.</summary>
-    int[] Limits(ScrRoad road)
+    int[] Limits(ScrRoad road, bool bridge)
     {
         if (_limits is not null) return _limits;
         var n = road.Steer.Count;
@@ -276,16 +424,20 @@ public sealed class ScrBrain
                 var ob = road.Obstacles.FirstOrDefault(o => o.Piece == p, (Piece: -1, Speed: 0));
                 if (ob.Piece >= 0)
                 {
-                    lim[p] = ob.Speed;
+                    var speed = _shape.TryGetValue(p, out var sp) ? sp : _shape[p] = ShapeSpeed(road, p, ob.Speed, bridge);
+                    if (SpikeJumps(road).Contains(p)) speed = 0x7F;
+                    lim[p] = (ob.Speed & 0x80) | speed;
                     if ((ob.Speed & 0x80) != 0) repeat = 3;
-                    carry = ob.Speed & 0x7F;
+                    carry = speed;
                     continue;
                 }
                 int d0;
                 if ((road.Steer[p].Flags & 0x80) != 0)
                 {
-                    var skill = CorneringSkill - CornerDrop + (IntoJump(road, p) ? JumpCornerLift : 0);
-                    carry = (skill - 0x0A) & 0xFF; d0 = skill;
+                    var into = IntoJump(road, p);
+                    var skill = CorneringSkill - CornerDrop + (into ? JumpCornerLift : 0);
+                    carry = (skill - 0x0A) & 0xFF; d0 = into ? 0x7F : skill;
+                    if (into) _jumpCorners.Add(p);
                 }
                 else { if (((carry + 0x0A) & 0x80) == 0) carry += 0x0A; d0 = carry; }
                 if (repeat > 0) { repeat--; d0 |= 0x80; }
@@ -350,6 +502,9 @@ public sealed class ScrBrain
     const int BridgeLook = 6, BridgeLow = 3;
     const double WorldPerPassAt = 46, BridgeStopIn = 12;
 
+    /// <summary>The car's place across the road at the last pass on the crane (Decide's release).</summary>
+    int _craneAcross = int.MinValue / 2;
+
     /// <summary>What the driver does this pass: the stick ($D6 bits: down 1, up 2, right 4, left 8) and the boost.
     /// others: the other cars on the road (for the lane); opponent: a computer car (it may slip when leading).</summary>
     public (byte D6, bool Fire) Decide(WorldState s, Entity me, ScrDrive drive, IEnumerable<Entity> others, bool opponent = false)
@@ -362,14 +517,22 @@ public sealed class ScrBrain
         var strip = surface.StripAt(x, z, me.W(0x4C), ScrDrive.Reach);
         var car = drive.Car;
         var speed = car.W(ScrCar.carLocalVelocityZ) >> 8;
-        if (strip < 0) return (2, false);                                    // off the road: on, straight (the restart is the game's)
+        // ON THE CRANE once the race has started, the original holds the car - swinging across the road - until fire is
+        // pressed (raceActiveFlag): pressed in the hold when it is over the road's middle half and at a turn of its swing
+        // (hardly moving across), or once the hold has run out over the road
+        int held = car.B(ScrCar.raceStartTimer), hungAt = car.W(ScrCar.offsetFromRoadCenter);
+        var holding = drive.Hanging && car.B(ScrCar.raceStartComplete) != 0 && held < 0xE4;
+        var letDown = holding && (Math.Abs(hungAt) < 0x60 && Math.Abs(hungAt - _craneAcross) <= 1 || held == 1 && Math.Abs(hungAt) < 0xA0);
+        _craneAcross = holding ? hungAt : int.MinValue / 2;
+        if (strip < 0) return (2, letDown);                                   // off the road: on, straight (the restart is the game's)
 
         // speed: the piece's limit (and the next piece's, a look ahead the size of the original's progressive ramp)
-        var lim = Limits(road);
+        var lim = Limits(road, surface.Bridge is not null);
         var piece = road.Piece[strip];
         if (opponent && drive.Passes != _lastPass) { _lastPass = drive.Passes; SlipPass(s, drive, road, piece); }
         var limit = Math.Min(lim[piece] & 0x7F, lim[(piece + 1) % lim.Length] & 0x7F);
         if (TrenchRunIn(road, strip)) limit = Math.Min(limit, TrenchSpeed);
+        if (TopRunIns(road)[strip]) limit = Math.Min(limit, TopSpeed);
         if (_slip > 0) limit = Math.Max(0, Math.Min(limit, _slipSpeed - SlipSlower));   // slipping: $19 under its racing speed (the
                                                                                         // original's base speed; a straight's limit is none)
         if (surface.Bridge is { } bridge && BridgeWait(road, bridge, strip, piece, speed, limit) is { } wait) limit = Math.Min(limit, wait);
@@ -479,7 +642,8 @@ public sealed class ScrBrain
         // up the whole climb to a big jump (BigClimbs), while the tank holds ClimbCost a lap still to come after this one
         var climb = BigClimbs(road)[strip] && car.B(ScrCar.boostFuelLevel) > ClimbCost * (lapsLeft - 1);
         var single = (JumpAhead(road, strip) || climb) && (_inRun.Count == 0 || car.B(ScrCar.boostFuelLevel) > RunCost * lapsLeft);
-        var boost = (_inRun.Contains(piece) || single) && grounded && up && speed < limit && Math.Abs((int)off) < BoostAligned;
-        return ((byte)((down ? 1 : up ? 2 : 0) | (right ? 4 : 0) | (left ? 8 : 0)), boost);
+        var boost = (_inRun.Contains(piece) || single) && grounded && up && speed < limit && Math.Abs((int)off) < BoostAligned
+                    || _jumpCorners.Contains(piece) && grounded && up;
+        return ((byte)((down ? 1 : up ? 2 : 0) | (right ? 4 : 0) | (left ? 8 : 0)), boost || letDown);
     }
 }

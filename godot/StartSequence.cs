@@ -383,6 +383,12 @@ public partial class StartSequence : Node2D
         while (true)
         {
             var l = ScrLeagueRun.League;
+            if (l.Car == 0)                                                      // a new league: its car first, kept for the whole league
+            {
+                var chosen = false;
+                foreach (var f in PickCar(c => chosen = c)) yield return f;
+                if (!chosen) { ScrLeagueRun.News = null; yield break; }        // Back: the menus, the league still to start
+            }
             if (!checkShown && System.Environment.GetEnvironmentVariable("HUNTER_SCR_SCREEN") is { Length: > 0 } check
                 && Enum.TryParse<ScrResultScene.Kind>(check, true, out var shown0))
             {                                                                    // checks: a race-end picture shown once at the start
@@ -467,12 +473,40 @@ public partial class StartSequence : Node2D
     {
         var title = kind switch { ScrResultScene.Kind.Won => "You Won", ScrResultScene.Kind.Lost => "You Lost", ScrResultScene.Kind.Promoted => "Promoted", _ => "Wrecked" };
         var (buttons, art, box) = ScrLeagueScreen.Picture(screen, ui, data.Picture("panfile"), title, line);
-        var scene = new ScrResultScene(kind, data.Objfile, data.PaletteBanks[2]);
+        var scene = new ScrResultScene(kind, data.Objfile, data.PaletteBanks[2], Body());
         picture = art.Pixels;
         var frame = 0;
         foreach (var f in Menu(buttons, "scr_" + kind.ToString().ToLowerInvariant(), _ => { }, everyFrame: () => scene.Draw(art, box.X0, box.Y0, box.X1, box.Y1, frame++))) yield return f;
         picture = null;
     }
+    /// <summary>The league's car (the racer until one is chosen).</summary>
+    static int Body() => ScrLeagueRun.League.Car == ScrRace.Jeep ? ScrRace.Jeep : ScrRace.Car;
+
+    /// <summary>A new league's car (ScrLeagueScreen.PickCar): the car and the jeep turning side by side until one is picked;
+    /// kept in the league. False on Back (nothing chosen).</summary>
+    IEnumerable<string> PickCar(Action<bool> picked)
+    {
+        var (buttons, art, carBox, jeepBox) = ScrLeagueScreen.PickCar(screen, ui, data.Picture("panfile"));
+        var car = new ScrResultScene(ScrResultScene.Kind.Shown, data.Objfile, data.PaletteBanks[2], ScrRace.Car);
+        var jeep = new ScrResultScene(ScrResultScene.Kind.Shown, data.Objfile, data.PaletteBanks[2], ScrRace.Jeep);
+        picture = art.Pixels;
+        var frame = 0;
+        var handler = 0;
+        foreach (var f in Menu(buttons, "scr_pick_car", h => handler = h, everyFrame: () =>
+        {
+            car.Draw(art, carBox.X0, carBox.Y0, carBox.X1, carBox.Y1, frame);
+            jeep.Draw(art, jeepBox.X0, jeepBox.Y0, jeepBox.X1, jeepBox.Y1, frame++);
+        })) yield return f;
+        picture = null;
+        if (handler is ScrLeagueScreen.CarHandler or ScrLeagueScreen.JeepHandler)
+        {
+            ScrLeagueRun.League.Car = handler == ScrLeagueScreen.JeepHandler ? ScrRace.Jeep : ScrRace.Car;
+            ScrLeagueRun.Save();
+            GD.Print($"HUNTER: league car {(handler == ScrLeagueScreen.JeepHandler ? "jeep" : "car")}");
+        }
+        picked(handler is ScrLeagueScreen.CarHandler or ScrLeagueScreen.JeepHandler);
+    }
+
     readonly Dictionary<int, Image?> faceImages = [];
     Image? FaceImage(int id)
     {

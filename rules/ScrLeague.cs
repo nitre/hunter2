@@ -54,6 +54,8 @@ public sealed class ScrLeague
     /// <summary>The season just ended (for the screen): the player's division before and after, -1 if none yet.</summary>
     public int EndedFrom { get; set; } = -1;
     public int EndedTo { get; set; } = -1;
+    /// <summary>The player's car for the whole league (ScrRace.Car or ScrRace.Jeep), 0 not chosen yet.</summary>
+    public int Car { get; set; }
 
     public ScrLeague() { }
     public ScrLeague(uint seed) => Dice = seed == 0 ? 1u : seed;

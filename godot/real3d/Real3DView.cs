@@ -215,6 +215,7 @@ public sealed partial class Real3DView : Node
     public void Frame(Rules.Camera c, int distance, int lift, int cameraRow, bool interior, int interiorHorizon, RawPalette pal, bool skySteps = false, int haze = 0, float hazeFar = 3200f, bool livingSea = false, float gameSeconds = 0f, bool groundPattern = false, bool clouds = false, bool seaCycling = false, bool skyTime = false)
     {
         Gpu.SetGroundPattern(groundPattern);               // GROUND PATTERN: SPECKS
+        Sea.SetShaderParameter("plain_gain", Gpu.BandGainNow);
         Gpu.SetGroundColours(Settings.GroundColours || SandFace);   // GROUND COLOURS: BANDS; the sand face always: its sand and rock are the bands' own colours, not the palette's
         Sky.SetShaderParameter("cloud_on", clouds && !interior);     // CLOUDS: none indoors
         Sky.SetShaderParameter("cloud_yaw", Free?.Yaw ?? Yaw);
