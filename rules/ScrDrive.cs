@@ -603,6 +603,7 @@ public sealed class ScrDrive
             EnginePitch(flags);
             Grind((c.B(ScrCar.offTrackStateFlags) & 0x80) != 0, edge);
             GrindLog(s);
+            JumpLog(s, under);
             CranePass();
             var damageWas = Damage;
             var wrecked = DamagePass();
@@ -806,6 +807,33 @@ public sealed class ScrDrive
         if (Grinding != 0)
             Log(s, $"grind {Name(Grinding)} level {GrindLevel} lap {Lap} seg {Car.B(ScrCar.playerSegmentIndex)} side {(short)Car.W(ScrCar.offsetFromRoadCenter)} x {_now.X:0} z {_now.Z:0} y {_now.Y:0}");
         (_grindKind, _grindSince, _grindQuiet, _grindMost) = (Grinding, s.BlankCount, 0, GrindLevel);
+    }
+
+    int _airSince = -1, _airPasses, _airFloor, _airTop;
+    /// <summary>Passes in the air before a flight is logged (a wheel lifts off a bump for a pass or two).</summary>
+    const int AirLeast = 6;
+
+    /// <summary>The log: every pass the car's height (y), the road's under it (road, the drawn road's mean under the
+    /// wheels), the height over it, the piece and whether all wheels are off ("h"), all in the picture's heights; and each jump - all three wheels clear of the road (the
+    /// original's suspension travel below 0 on each, ScrCar.Wheel) - at its landing: the blank it left the road, passes in
+    /// the air, the body's rise over the takeoff.</summary>
+    void JumpLog(WorldState s, double road)
+    {
+        var c = Car;
+        bool up = c.L(ScrCar.suspensionTravelFrontLeft) < 0 && c.L(ScrCar.suspensionTravelFrontRight) < 0 && c.L(ScrCar.suspensionTravelRear) < 0
+                  && c.B(ScrCar.raceStartTimer) == 0;
+        var roadY = road * ScrRoad.Rise / 32;                               // wheel units to the picture's heights, as Place
+        Log(s, $"h y {_now.Y:0} road {roadY:0} over {_now.Y - roadY:0} seg {c.B(ScrCar.playerSegmentIndex)} air {(up ? 1 : 0)}");
+        if (up)
+        {
+            if (_airSince < 0) (_airSince, _airPasses, _airFloor, _airTop) = (s.BlankCount, 0, (int)_now.Y, (int)_now.Y);
+            _airPasses++;
+            _airTop = Math.Max(_airTop, (int)_now.Y);
+            return;
+        }
+        if (_airSince >= 0 && _airPasses >= AirLeast)
+            Log(s, $"jump from {_airSince} for {_airPasses} passes, rise {_airTop - _airFloor} lap {Lap} seg {c.B(ScrCar.playerSegmentIndex)}");
+        _airSince = -1;
     }
 
     /// <summary>Picture units a frame per world speed: one original pass moves worldX/ZSpeed x $EE/256 x 64/4096 ground
