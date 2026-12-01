@@ -229,7 +229,9 @@ public sealed class ScrDrive
     public int Wrecks { get; private set; }
     /// <summary>Hunter passes since the wreck (0 = not wrecked).</summary>
     int _wreck;
-    /// <summary>The car is in pieces (hidden): it touches nothing and nobody races it.</summary>
+    /// <summary>Hunter passes since the wreck broke up (0 = in one piece): hidden, its pieces drawn.</summary>
+    int _broken;
+    /// <summary>The car is wrecked (falling or rolling to rest, then in pieces): it touches nothing and nobody races it.</summary>
     public bool Wrecked => _wreck > 0;
     /// <summary>Where the record is kept while the car is in pieces (out of sight under the world).</summary>
     const int HiddenY = -4000;
@@ -520,12 +522,13 @@ public sealed class ScrDrive
         var c = Car;
         Hear(s, e);
         EngineBlank();
-        if (_wreck > 0)
+        if (_broken > 0)
         {                                                                        // in pieces: out of sight while the collapse plays
             e.SetW(0x4C, HiddenY); e.SetW(0x74, HiddenY); e.SetW(0x3E, 0);
-            if (++_wreck > RestartAfter) Out = true;                           // the collapse played out: out of the race
+            if (++_broken > RestartAfter) Out = true;                          // the collapse played out: out of the race
             return;
         }
+        if (_wreck > 0) _wreck++;                                                // wrecked: it rolls or falls on until it comes to rest
         LapJustDone = 0;
         _acc += Rate;
         while (_acc >= 1)
@@ -607,14 +610,16 @@ public sealed class ScrDrive
             CranePass();
             var damageWas = Damage;
             var wrecked = DamagePass();
+            if (CheckWreckAt is { } wreckAt && this == s.ScrDrive && s.BlankCount >= wreckAt && _wreck == 0 && !c.Wrecked) { c.WreckNow(); wrecked = true; }
             if (Damage > damageWas)
                 Log(s, $"hit +{Damage - damageWas} dmg {Damage} lap {Lap} seg {c.B(ScrCar.playerSegmentIndex)} x {_now.X:0} z {_now.Z:0} y {_now.Y:0} vy {c.W(ScrCar.worldYSpeed)} vz {c.W(ScrCar.carLocalVelocityZ)}");
-            if (wrecked) { Wreck(s, e); return; }
+            if (wrecked) Wreck(s);
+            if (_wreck > 0 && Settled(c)) { BreakUp(s, e); return; }
             c.FrameThrottle();                                                  // updateFrameThrottlingAndTimers: the throttle,
-            CountLap(s, road.Road);                                             // the laps and the lap clock
+            if (_wreck == 0) CountLap(s, road.Road);                            // the laps and the lap clock (a wreck rolling on counts none)
             // THE RESTART (continueGameLoop): off the track with the wheels on the ground, the original's timer; out, the
-            // original's restart on the last piece it was on the track
-            if (c.RestartDue())
+            // original's restart on the last piece it was on the track - never for a wrecked car
+            if (_wreck == 0 && c.RestartDue())
             {
                 Log(s, $"restart off lap {Lap} seg {c.B(ScrCar.lastValidSegmentIndex)} x {_now.X:0} z {_now.Z:0} y {_now.Y:0} vz {c.W(ScrCar.carLocalVelocityZ)} dmg {Damage}");
                 Restart(s, e);
@@ -631,7 +636,7 @@ public sealed class ScrDrive
             var on = _furthest < 0 ? 1 : (here - _furthest + n) % n;
             if (on > 0 && on < n / 2) { _furthest = here; _still = 0; } else if (!Hanging) _still++;
         }
-        if (_still >= StuckAfter && (this != s.ScrDrive || s.ScrAutopilot is not null))
+        if (_still >= StuckAfter && _wreck == 0 && (this != s.ScrDrive || s.ScrAutopilot is not null))
         {
             Log(s, $"restart stuck lap {Lap} seg {c.B(ScrCar.lastValidSegmentIndex)} x {_now.X:0} z {_now.Z:0} y {_now.Y:0} vz {c.W(ScrCar.carLocalVelocityZ)} dmg {Damage}");
             Restart(s, e);
@@ -843,16 +848,44 @@ public sealed class ScrDrive
 
     /// <summary>THE WRECK: the car comes apart where it is, the pieces carrying its speed, and is out of the race - once the
     /// RestartAfter passes (the collapse and its debris) it is Out (a player's race lost).</summary>
-    void Wreck(WorldState s, Entity e)
+    /// <summary>The wreck: logged and counted; the car goes on as the original's physics takes it (initiateCarWreck: no throttle,
+    /// heavy drag) - off the edge it falls - until it comes to rest (Settled), where it breaks up (BreakUp).</summary>
+    void Wreck(WorldState s)
     {
         var c = Car;
         Log(s, $"wreck lap {Lap} seg {c.B(ScrCar.playerSegmentIndex)} section {_lastStrip} dmg {Damage} x {_now.X:0} z {_now.Z:0} y {_now.Y:0} vz {c.W(ScrCar.carLocalVelocityZ)} pass {Passes}");
+        Wrecks++;
+        _wreck = 1;
+    }
+
+    /// <summary>Checks only: HUNTER_SCR_WRECK=blank wrecks the player's car at that blank.</summary>
+    static readonly int? CheckWreckAt = int.TryParse(Environment.GetEnvironmentVariable("HUNTER_SCR_WRECK"), out var w) ? w : null;
+
+    /// <summary>Passes a wreck goes on before it breaks up wherever it is.</summary>
+    const int WreckMost = 600;
+    /// <summary>A wreck's forward speed under which it is taken as stopped (the original's carLocalVelocityZ).</summary>
+    const int WreckStill = 0x200;
+
+    /// <summary>A wreck at rest: its wheels on the ground and either off the road (landed on the land) or all but stopped -
+    /// or gone on WreckMost passes.</summary>
+    bool Settled(ScrCar c)
+    {
+        if (_wreck > WreckMost) return true;
+        if (c.B(ScrCar.wheelMovementActive) == 0) return false;               // still in the air
+        var vz = Math.Abs((int)c.W(ScrCar.carLocalVelocityZ));
+        return (c.B(ScrCar.offTrackStateFlags) & 0x80) != 0 || vz < WreckStill;
+    }
+
+    /// <summary>The wreck comes apart where it came to rest: hidden, its pieces drawn (Objects.Wrecked).</summary>
+    void BreakUp(WorldState s, Entity e)
+    {
+        var c = Car;
+        Log(s, $"break up after {_wreck} passes x {_now.X:0} z {_now.Z:0} y {_now.Y:0} vy {c.W(ScrCar.worldYSpeed)} vz {c.W(ScrCar.carLocalVelocityZ)}");
         e.SetW(0x4A, (int)Math.Round(_now.X)); e.SetW(0x4C, (int)Math.Round(_now.Y)); e.SetW(0x4E, (int)Math.Round(_now.Z));
         e.SetW(0x7E, _now.Yaw); e.HeadingFine = e.UW(0x7E);
         e.B[0x7C] = (byte)(-(_now.Pitch >> 8)); e.B[0x80] = (byte)(_now.Roll >> 8);
         Objects.Wrecked?.Invoke((byte[])e.B.Clone(), ((float)(c.W(ScrCar.worldXSpeed) * CarryXz), (float)(c.W(ScrCar.worldYSpeed) * CarryY), (float)(c.W(ScrCar.worldZSpeed) * CarryXz)));
-        Wrecks++;
-        _wreck = 1;
+        _broken = 1;
         e.SetW(0x4C, HiddenY); e.SetW(0x74, HiddenY); e.SetW(0x3E, 0);
     }
 
