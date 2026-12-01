@@ -179,6 +179,9 @@ public sealed partial class ScrCar
         B(blinkCountdownTimer, 0x3C);
     }
 
+    /// <summary>Checks only (ScrDrive's HUNTER_SCR_WRECK): initiateCarWreck now.</summary>
+    public void WreckNow() => Wreck();
+
     /// <summary>The car is wrecked (initiateCarWreck has run).</summary>
     public bool Wrecked => B(postWreckStateFlag) != 0;
 }
