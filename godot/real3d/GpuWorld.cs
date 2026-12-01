@@ -293,10 +293,16 @@ public sealed partial class GpuWorld : Node3D
         if (!PiecesStay) for (var i = 0; i < Blasts && row < 0; i++) if (clock - blastStart[i] > BlastLife) row = i;
         if (row < 0) { row = blastNext; blastNext = (blastNext + 1) % Blasts; }
         blastStart[row] = clock;
+        blastLast = row;
         blastHigh = Math.Max(blastHigh, row + 1);
         if (pieceRows is not null) pieceRows.VisibleInstanceCount = blastHigh;
         if (breakRows is not null) breakRows.VisibleInstanceCount = blastHigh;
         for (var o = 0; o < 0xA0; o++) blastFloats[row * 0xA0 + o] = record[o];
+        if (carry is not null && RacerModel >= 0)                       // STUNTIN's wreck: the racer it was drawn as (as the live rows, Update)
+        {
+            if (record[0x25] == CarInside.Car) blastFloats[row * 0xA0 + 0x25] = RacerModel;
+            else if (record[0x25] == CarInside.Jeep && JeepRacerModel >= 0) blastFloats[row * 0xA0 + 0x25] = JeepRacerModel;
+        }
         Lift(blastFloats, row * 0xA0);
         blastInfo.SetPixel(row, 0, new Color(clock, 1, from is null ? 0 : star, 0));
         if (from is { } f)
@@ -322,6 +328,81 @@ public sealed partial class GpuWorld : Node3D
         blastsChanged = true;
     }
 
+    /// <summary>The blast row the last AddBlast used.</summary>
+    public int LastBlastRow => blastLast;
+    int blastLast = -1;
+
+    const string ReadBlastShader = """
+        shader_type canvas_item;
+        render_mode blend_disabled;
+        #include "res://real3d/place.gdshaderinc"
+        #include "res://real3d/gpumodels.gdshaderinc"
+        #include "res://real3d/ground_height.gdshaderinc"
+        #include "res://real3d/ground_cell.gdshaderinc"
+        #include "res://real3d/pieces.gdshaderinc"
+        uniform sampler2D blast_tex : filter_nearest;
+        uniform sampler2D read_map : filter_nearest;
+        uniform sampler2D read_types : filter_nearest;
+        uniform int read_row = 0;
+        uniform float read_when = 0.0;
+        // pixel (x, slot): x 0-8 = corner x / 3's x, y, z in 16ths of a world unit, 9 = drawn
+        void fragment() {
+            ivec2 fc = ivec2(FRAGCOORD.xy);
+            vec3 p[3]; int colour; vec3 n; bool resting; float tb, tr; bool ok = true;
+            vec4 from = texelFetch(blast_info, ivec2(read_row, 1), 0);
+            for (int k = 0; k < 3; k++) ok = piece_corner(blast_tex, read_map, read_types, read_row, from, fc.y, k, read_when, p[k], colour, n, resting, tb, tr) && ok;
+            int v = 0;
+            if (fc.x < 9) { vec3 q = p[fc.x / 3]; float c = (fc.x % 3 == 0) ? q.x : ((fc.x % 3 == 1) ? q.y : q.z); v = int(round(c * 16.0)); }
+            else v = ok ? 1 : 0;
+            COLOR = vec4(float(v & 0xFF) / 255.0, float((v >> 8) & 0xFF) / 255.0, float((v >> 16) & 0xFF) / 255.0, 1.0);
+        }
+        """;
+
+    /// <summary>Checks only (GameView's HUNTER_SCR_WRECKREAD): the pieces of blast row drawn off-screen at frame when after it
+    /// blew up, with the pieces material's own inputs: per triangle slot of its model, its three corners (world units) or
+    /// null where the piece is not drawn.</summary>
+    public async System.Threading.Tasks.Task<(double X, double Y, double Z)[]?[]> ReadBlast(int row, float when, int slots)
+    {
+        SendBlasts();
+        var vp = new SubViewport { Size = new Vector2I(10, Math.Max(slots, 1)), Disable3D = true, RenderTargetUpdateMode = SubViewport.UpdateMode.Once };
+        AddChild(vp);
+        var mat = new ShaderMaterial { Shader = new Shader { Code = ReadBlastShader } };
+        foreach (var u in pieces.Shader.GetShaderUniformList())
+        {
+            var name = (string)u.AsGodotDictionary()["name"];
+            var v = pieces.GetShaderParameter(name);
+            if (v.VariantType != Variant.Type.Nil) mat.SetShaderParameter(name, v);
+        }
+        mat.SetShaderParameter("read_map", MapTex);
+        mat.SetShaderParameter("read_types", typesTex);
+        mat.SetShaderParameter("read_row", row);
+        mat.SetShaderParameter("read_when", when);
+        vp.AddChild(new ColorRect { Size = new Vector2I(10, Math.Max(slots, 1)), Material = mat });
+        await ToSignal(GetTree(), "process_frame");
+        await ToSignal(GetTree(), "process_frame");
+        var img = vp.GetTexture().GetImage();
+        vp.QueueFree();
+        static int V(Image im, int x, int y) { var p = im.GetPixel(x, y); return (p.R8 | p.G8 << 8 | p.B8 << 16) << 8 >> 8; }
+        var res = new (double, double, double)[]?[slots];
+        for (var s = 0; s < slots; s++)
+        {
+            if (V(img, 9, s) == 0) continue;
+            res[s] = [.. Enumerable.Range(0, 3).Select(k => (V(img, k * 3, s) / 16.0, V(img, k * 3 + 1, s) / 16.0, V(img, k * 3 + 2, s) / 16.0))];
+        }
+        return res;
+    }
+
+    /// <summary>The model's triangle count (the model table's row 0).</summary>
+    public int SlotsOf(int model) => (int)ModelTable!.GetImage().GetPixel(model, 0).B;
+
+    /// <summary>Checks only: each of model's triangle slots' wreck part (its panel texel's alpha, RacingKit.WreckParts) and
+    /// face (its first triangle, the panel texel's red) - the tables read off the card once.</summary>
+    public (int Part, int Face)[] SlotParts(int model)
+    {
+        var info = ModelTable!.GetImage(); var tri = TriTable!.GetImage();
+        int start = (int)info.GetPixel(model, 0).G, n = (int)info.GetPixel(model, 0).B;
+        return [.. Enumerable.Range(0, n).Select(s => { var p = TriPixel(tri, 1, start + s); return ((int)Math.Round(p.A), (int)Math.Round(p.R)); })];
+    }
     /// <summary>The blasts added since the last send, to the card.</summary>
     public void SendBlasts()
     {
@@ -473,7 +554,7 @@ public sealed partial class GpuWorld : Node3D
         ground.SetShaderParameter("cuts", cuts);                 // GROUND: TRUE HEIGHT (pieces a triangle side)
         pieces.SetShaderParameter("types", typesTex);
         shadows.SetShaderParameter("shadow_types", typesTex);     // lighter shadows on the sea
-        foreach (var m in new[] { pieces, breakStars }) { m.SetShaderParameter("blast_tex", blastTex); m.SetShaderParameter("blast_info", blastInfoTex); }
+        foreach (var m in new[] { pieces, breakStars }) { m.SetShaderParameter("blast_tex", blastTex); m.SetShaderParameter("blast_info", blastInfoTex); m.SetShaderParameter("racer_parts_live", false); }
         AddChild(groundMesh = new MeshInstance3D { Mesh = Empty(meshCorners = 128 * 128 * 2 * 3 * cuts * cuts), MaterialOverride = ground, CustomAabb = Huge });
         marks.SetShaderParameter("mark_tex", markTex);                // TRACK MARKS: two triangles an entry of the ring
         AddChild(new MeshInstance3D { Mesh = Empty(MarkRing * 6), MaterialOverride = marks, CustomAabb = Huge });
@@ -1130,7 +1211,9 @@ public sealed partial class GpuWorld : Node3D
         var tris = new List<Color>();
         var triOff = new List<Color>();                           // per triangle: a slab's offset, x 2 of the table
         var panels = new List<Color>();                                     // per triangle: its face's first triangle and count (pieces.gdshaderinc)
-        var info = Image.CreateEmpty(256, 5, false, Image.Format.Rgbaf);       // row 0: triangles, row 1: line segments, row 2: the centre, rows 3 and 4: its six biggest panels
+        // row 0: triangles, row 1: line segments, row 2: the centre, rows 3 and 4: its six biggest panels, rows 5 on: STUNTIN's wreck
+        // parts, 3 rows each (WreckPartRows)
+        var info = Image.CreateEmpty(256, WreckPartRow + WreckPartRows * WreckPartCount, false, Image.Format.Rgbaf);
         var start = new int[nModels];
         var count = new int[nModels];
         var backCount = new int[nModels];                     // the back walls' triangles, last in the run
@@ -1282,7 +1365,8 @@ public sealed partial class GpuWorld : Node3D
                     count[f.Model] -= own - first;
                 }
             }
-            for (var t = first; t < tris.Count; t++) panels.Add(new Color(first, tris.Count - first, 0, 0));
+            var wreckPart = RacingKit.WreckParts.TryGetValue(f.Model, out var wreckParts) && f.Ordinal < wreckParts.Length ? wreckParts[f.Ordinal] : 0;
+            for (var t = first; t < tris.Count; t++) panels.Add(new Color(first, tris.Count - first, 0, wreckPart));   // alpha: STUNTIN's wreck part (RacingKit.WreckParts)
             if (flatWalls.Walls.TryGetValue(i, out var holed)) HoleWall(holed, first, own);
             if ((f.Meta & Glass.Bit) != 0 && glassNumber.TryGetValue((f.Model, f.Ordinal), out var glassNo)) SinkGlass(glassNo);
             // GLASS: SEE-THROUGH's recess (Glass.Sunk): a glass face's triangles again with every corner marked Moved and the offset (as the slab's
@@ -1471,6 +1555,7 @@ public sealed partial class GpuWorld : Node3D
             var six = big.OrderByDescending(p => p.Area).ThenBy(p => p.Slot).Take(BreakStars).Select(p => (float)p.Slot).Concat(Enumerable.Repeat(-1f, BreakStars)).ToArray();
             info.SetPixel(i, 3, new Color(six[0], six[1], six[2], 0));
             info.SetPixel(i, 4, new Color(six[3], six[4], six[5], 0));
+            if (RacingKit.WreckParts.TryGetValue(i, out var kitParts)) WreckPartInfo(info, i, md, kitParts);
             maxTris = Math.Max(maxTris, count[i]);
             maxLines = Math.Max(maxLines, lineCount[i]);
         }
@@ -2008,6 +2093,30 @@ public sealed partial class GpuWorld : Node3D
 
     /// <summary>A model's centre at rest: the middle of its corners' box, each corner its signed bytes shifted by the
     /// scale (as ModelCaps reads them) - the point the sun's shading takes "outward" from (gpumodels.gdshader).</summary>
+    /// <summary>STUNTIN's wreck parts in the model table (pieces.gdshaderinc _wreck_part): from row WreckPartRow, WreckPartRows
+    /// rows a part - its corners furthest along -x, +x, -y, +y (row 0), -z, +z and 1 when the part has faces (row 1), and the
+    /// way its flat side faces in the model (row 2: a wheel's axle, else up) - the shader places those six corners as it
+    /// places any corner and takes the part's middle, size and thickness from them.</summary>
+    public const int WreckPartRow = 5, WreckPartRows = 3, WreckPartCount = 6;
+
+    static void WreckPartInfo(Image info, int model, CardModels.Model md, int[] parts)
+    {
+        for (var p = 0; p < WreckPartCount; p++)
+        {
+            var on = new HashSet<int>();
+            for (var f = 0; f < md.Faces.Length && f < parts.Length; f++)
+                if (parts[f] == p) foreach (var e in md.Faces[f].Edges) { on.Add(md.Edges[e].A); on.Add(md.Edges[e].B); }
+            int row = WreckPartRow + p * WreckPartRows;
+            if (on.Count == 0) { info.SetPixel(model, row + 1, new Color(0, 0, 0, 0)); continue; }
+            int Far(System.Func<CardModels.Corner, int> axis, bool most) =>
+                most ? on.OrderByDescending(k => axis(md.Corners[k])).ThenBy(k => k).First() : on.OrderBy(k => axis(md.Corners[k])).ThenBy(k => k).First();
+            info.SetPixel(model, row, new Color(Far(c => c.X, false), Far(c => c.X, true), Far(c => c.Y, false), Far(c => c.Y, true)));
+            info.SetPixel(model, row + 1, new Color(Far(c => c.Z, false), Far(c => c.Z, true), 1, 0));
+            var wheel = p >= 1 && p <= 4;
+            info.SetPixel(model, row + 2, wheel ? new Color(1, 0, 0, 0) : new Color(0, 1, 0, 0));
+        }
+    }
+
     static Color Centre(CardModels.Model md)
     {
         var count = md.Corners.Length;

@@ -367,6 +367,7 @@ public partial class GameView : Node2D
         {
             card.AddBlast(record, GameClock(), carry: carry);
             GD.Print($"HUNTER: wreck at frame {Audio.Frame}, type {record[4] << 8 | record[5]:X2}, carrying {carry.X:F1},{carry.Y:F1},{carry.Z:F1}");
+            if (System.Environment.GetEnvironmentVariable("HUNTER_SCR_WRECKREAD") is not null) ReadWreck(card, card.LastBlastRow, card.RacerModel);
         };
         real3dSprite = new Sprite2D
         {
@@ -409,6 +410,44 @@ public partial class GameView : Node2D
     float chaseTurn;
     /// <summary>STUNTIN's in-car view (V; HUNTER_SCR_VIEW=car starts in it): the original's only view.</summary>
     bool inCar = System.Environment.GetEnvironmentVariable("HUNTER_SCR_VIEW") == "car", viewKey;
+
+    /// <summary>Checks only (HUNTER_SCR_WRECKREAD): a wreck's pieces read back off the card at moments after it broke up, per
+    /// part (RacingKit.WreckParts): triangles drawn, the middle (world units), how far its shape has changed since the break
+    /// (the most any triangle's first corner moved against the part's first, a loose panel against its own face's), and its
+    /// lowest corner over the game's ground. Logged as WRECKREAD lines.</summary>
+    async void ReadWreck(Hunter.GpuWorld card, int row, int model)
+    {
+        if (row < 0 || model < 0) return;
+        var slots = card.SlotsOf(model);
+        var sp = card.SlotParts(model);
+        var part = sp.Select(x => x.Part).ToArray(); var face = sp.Select(x => x.Face).ToArray();
+        (double X, double Y, double Z)[]?[]? first = null;
+        foreach (var t in new[] { 0f, 4f, 8f, 16f, 32f, 64f, 128f, 249f, 260f })
+        {
+            var at = await card.ReadBlast(row, t, slots);
+            first ??= at;
+            for (var p = 0; p <= RacingKit.PartPanel; p++)
+            {
+                var mine = Enumerable.Range(0, slots).Where(s => part[s] == p && at[s] is not null && first[s] is not null).ToList();
+                if (mine.Count == 0) { GD.Print($"WRECKREAD t {t} part {p} none"); continue; }
+                double cx = 0, cy = 0, cz = 0, low = double.MaxValue, shape = 0;
+                foreach (var s in mine) foreach (var c in at[s]!) { cx += c.X; cy += c.Y; cz += c.Z; low = Math.Min(low, c.Y - play.State.Ground.Height((ushort)((int)c.X & 0xFFFF), (ushort)((int)c.Z & 0xFFFF))); }
+                var n = mine.Count * 3.0;
+                foreach (var grp in mine.GroupBy(s => p == RacingKit.PartPanel ? face[s] : -1))
+                {
+                    var a0 = grp.First();
+                    foreach (var s in grp)
+                    {
+                        double D((double X, double Y, double Z) u, (double X, double Y, double Z) v) => Math.Sqrt(4 * (u.X - v.X) * (u.X - v.X) + (u.Y - v.Y) * (u.Y - v.Y) + 4 * (u.Z - v.Z) * (u.Z - v.Z));   // the picture's units: x and z doubled, alike every way
+                        shape = Math.Max(shape, Math.Abs(D(at[s]![0], at[a0]![0]) - D(first[s]![0], first[a0]![0])));
+                    }
+                }
+                var gm = play.State.Ground.Height((ushort)((int)(cx / n) & 0xFFFF), (ushort)((int)(cz / n) & 0xFFFF));
+                var lowMid = mine.SelectMany(s => at[s]!).Min(c => c.Y) - gm;
+                GD.Print($"WRECKREAD t {t} part {p} ground {gm} tris {mine.Count} middle {cx / n:0},{cy / n:0},{cz / n:0} shape {shape:0.0} low {low:0.0} lowmid {lowMid:0.0}");
+            }
+        }
+    }
 
     /// <summary>STUNTIN's in-car view, as the original's: the eye at the car's body (the physics' own camera height), looking
     /// along its heading, pitched and rolled with it (the lens rolled: Real3DView.Roll); his own car not drawn, nor another
