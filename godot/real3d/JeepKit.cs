@@ -123,6 +123,7 @@ public static class JeepKit
         foreach (var s in new[] { -1, 1 }) kb.Tube(Cage, (s * 74.4, 100, 33.8), (s * 73.8, 100, -56), Bar);
         // THE ENGINE through the bonnet (its top 86 at the cowl down to 78 at the front): a block, two cylinder heads along it,
         // the blower between them with its intake on top; FOUR STACKS A SIDE leaning out and back, round, open-topped
+        var engineFrom = faces.Count;                                        // the wreck's engine, its stacks with it (RacingKit.WreckParts)
         kb.Box(Metal, Metal, -26, 76, 60, 26, 92, 124);
         kb.Box(Metal, Metal, -24, 92, 64, -10, 95, 120);
         kb.Box(Metal, Metal, 10, 92, 64, 24, 95, 120);
@@ -131,6 +132,7 @@ public static class JeepKit
         foreach (var s in new[] { -1, 1 })
             foreach (var z in new[] { 70, 84, 98, 112 })
                 kb.Tube(Metal, (s * 56, 80, z), (s * 62, 96, z), 4.5, capA: -1, capB: Black, round: true);
+        var engineTo = faces.Count;
         // THE SUSPENSION, lifted: a long coil-over to each wheel, hung clear of the body's side on a bracket - a grey bracket out
         // from the side by its top edge, a spring (colour 7) from it down to a grey damper rod, the rod on to the hub. The spring
         // stands 3.6 off the side (its middle at 86, radius 2.4) and 1.1 inside the tyre's inner wall. The rod's lower end lies out
@@ -161,6 +163,9 @@ public static class JeepKit
         kb.SteerFront(md.Corners.Length, TyreIn, WheelOut, tyreCorners, runOn);
         md.Replace([.. kb.Corners], [.. kb.Edges], [.. faces]);
         origins[racer] = [.. origin];
+        // THE WRECK's parts as the car racer's: the wheels past the tyre's inner wall, the engine, the jeep's own body faces
+        // loose panels, the rest (cage, seat, driver, springs) the frame
+        RacingKit.WreckParts[racer] = RacingKit.Parts(faces, origin, kb.Corners, kb.Edges, 0, 0, engineFrom, engineTo, TyreIn);
         store.Layout();
         return racer;
     }
