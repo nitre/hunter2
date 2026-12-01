@@ -34,6 +34,7 @@ An unofficial remake of Hunter (Activision, 1991, Amiga), written in C# with God
 - Game rules and models taken from the original's assembly code and data
 - Experimental world mode: more objects on the islands, people and animals that react to each other, graves
 - Fixes for several original bugs
+- Stuntin': a stunt car racing league on its own island, with the original racer's physics (in progress)
 
 ### Sound
 - More sound channels for effects
@@ -66,7 +67,8 @@ The settings menu is grouped into pages:
 - Models: model colours, see-through glass, sharks and subs, animation, shadows, explosions
 - World: more objects and a living world, finer ground, ground seed, vehicle exit side, bullet size
 - Sound: Amiga filter, extra sound effects and voices
-- Controls: message log, pause in background, manual and quit buttons, vehicle handling, analog steering, mouse aiming
+- Controls: message log, pause in background, manual and quit buttons, vehicle handling, Stuntin' opponent and drivers,
+  analog steering, mouse aiming
 
 The release build starts with these changes turned on (vehicle handling stays off). A build run from source asks on first start whether to
 turn them on.
