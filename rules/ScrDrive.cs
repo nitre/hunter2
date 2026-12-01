@@ -614,7 +614,7 @@ public sealed class ScrDrive
             if (Damage > damageWas)
                 Log(s, $"hit +{Damage - damageWas} dmg {Damage} lap {Lap} seg {c.B(ScrCar.playerSegmentIndex)} x {_now.X:0} z {_now.Z:0} y {_now.Y:0} vy {c.W(ScrCar.worldYSpeed)} vz {c.W(ScrCar.carLocalVelocityZ)}");
             if (wrecked) Wreck(s);
-            if (_wreck > 0 && Settled(c)) { BreakUp(s, e); return; }
+            if (_wreck > 0 && _restPass < 0 && Settled(c)) _restPass = Passes;   // at rest: it breaks up once the drawn car is there too (below)
             c.FrameThrottle();                                                  // updateFrameThrottlingAndTimers: the throttle,
             if (_wreck == 0) CountLap(s, road.Road);                            // the laps and the lap clock (a wreck rolling on counts none)
             // THE RESTART (continueGameLoop): off the track with the wheels on the ground, the original's timer; out, the
@@ -671,7 +671,11 @@ public sealed class ScrDrive
         EyeHeight = L(_wasEye, _nowEye);
         e.SetW(0x74, e.W(0x4C));                                                 // stands on what it rests on (the card's fit: ground_contact)
         e.SetW(0x3E, Math.Min(32767, Math.Abs((int)c.W(ScrCar.carLocalVelocityZ)) >> 8));   // a speed for the wheels' spin and the sound
+        // a wreck at rest breaks up a pass after the physics got there: the drawn car glides a pass behind, so only then has it
+        // reached the spot too (broken up at once, it came apart in the air above where it landed)
+        if (_restPass >= 0 && Passes > _restPass) BreakUp(s, e);
     }
+    long _restPass = -1;
 
     /// <summary>The original's damage step after each pass (ScrCar.DamageStep: the target, the bar's cracks, the holes, the
     /// sounds): true the pass the car is wrecked.</summary>
@@ -876,14 +880,13 @@ public sealed class ScrDrive
         return (c.B(ScrCar.offTrackStateFlags) & 0x80) != 0 || vz < WreckStill;
     }
 
-    /// <summary>The wreck comes apart where it came to rest: hidden, its pieces drawn (Objects.Wrecked).</summary>
+    /// <summary>The wreck comes apart where it came to rest: hidden, its pieces drawn (Objects.Wrecked) from the record as it was
+    /// last drawn - its place, turn and ground word together (the drawn car glides a pass behind the physics: the newest pass's
+    /// height with the drawn ground word stood the pieces up to a pass's fall too high).</summary>
     void BreakUp(WorldState s, Entity e)
     {
         var c = Car;
-        Log(s, $"break up after {_wreck} passes x {_now.X:0} z {_now.Z:0} y {_now.Y:0} vy {c.W(ScrCar.worldYSpeed)} vz {c.W(ScrCar.carLocalVelocityZ)}");
-        e.SetW(0x4A, (int)Math.Round(_now.X)); e.SetW(0x4C, (int)Math.Round(_now.Y)); e.SetW(0x4E, (int)Math.Round(_now.Z));
-        e.SetW(0x7E, _now.Yaw); e.HeadingFine = e.UW(0x7E);
-        e.B[0x7C] = (byte)(-(_now.Pitch >> 8)); e.B[0x80] = (byte)(_now.Roll >> 8);
+        Log(s, $"break up after {_wreck} passes x {_now.X:0} z {_now.Z:0} y {_now.Y:0} vy {c.W(ScrCar.worldYSpeed)} vz {c.W(ScrCar.carLocalVelocityZ)} drawn y {e.W(0x4C)} ground word {e.W(0x74)}");
         Objects.Wrecked?.Invoke((byte[])e.B.Clone(), ((float)(c.W(ScrCar.worldXSpeed) * CarryXz), (float)(c.W(ScrCar.worldYSpeed) * CarryY), (float)(c.W(ScrCar.worldZSpeed) * CarryXz)));
         _broken = 1;
         e.SetW(0x4C, HiddenY); e.SetW(0x74, HiddenY); e.SetW(0x3E, 0);

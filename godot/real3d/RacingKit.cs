@@ -195,6 +195,7 @@ public static class RacingKit
         // (ahead of it), the cockpit open between CockpitBack and CockpitFront
         kb.FaceOrigin = Origin;
         kb.Shared = [];                                                      // their edges shared with each other
+        var tubFrom = faces.Count;                                           // the wreck's loose panels (WreckParts)
         const int Body = 2, Bonnet = 3, Front = 1, Under = 0, FloorPaint = 1, DeckPaint = 2;
         foreach (var s in new[] { -1, 1 })
         {
@@ -212,6 +213,7 @@ public static class RacingKit
         // the cockpit's front and back walls, the tub's top to its floor
         Face(Body, (0, -8, 0), Corner(-Tub, FloorY, CockpitFront), Corner(Tub, FloorY, CockpitFront), Corner(Tub, TubTop, CockpitFront), Corner(-Tub, TubTop, CockpitFront));
         Face(Body, (0, -8, 0), Corner(-Tub, FloorY, CockpitBack), Corner(Tub, FloorY, CockpitBack), Corner(Tub, TubTop, CockpitBack), Corner(-Tub, TubTop, CockpitBack));
+        var tubTo = faces.Count;
         kb.Shared = null;
         // THE ROLL CAGE over the driver, flat-topped, pipes radius 3 bent as a real cage is (a pipe joining another ends on that
         // pipe's middle line - no burr): the main hoop behind the seat (z -36) and a front hoop just ahead of his head (FrontHoopZ),
@@ -278,6 +280,7 @@ public static class RacingKit
             }
         }
         // THE ENGINE on the nose deck (the measures above): the crankcase under the deck, the valley with its dark ridge, a bank a side, a trumpet per cylinder (a stem and a bell, its mouth dark)
+        var engineFrom = faces.Count;                                        // the wreck's engine, its pipes with it (WreckParts)
         Box(Metal, Metal, -14, TubTop - 6, 46, 14, TubTop, 72);                          // the crankcase
         Box(Metal, Metal, -8, TubTop, 47, 8, TubTop + 1, 71);                            // the valley between the banks
         Box(Black, Black, -1, TubTop + 1, 47, 1, TubTop + 2, 71);                        // the dark ridge down its middle
@@ -326,6 +329,7 @@ public static class RacingKit
                 Face(Black, (end.At.X - end.Way.X, end.At.Y - end.Way.Y, end.At.Z - end.Way.Z), [.. rings[^1]]);
                 Face(Metal, (path[0].At.X + path[0].Way.X, path[0].At.Y + path[0].Way.Y, path[0].At.Z), [.. rings[0]]);   // its foot closed, inside the bank
             }
+        var engineTo = faces.Count;
         // THE SUSPENSION, out in the open between the body and each wheel: DOUBLE WISHBONES - an upper and a lower A-arm, each two
         // grey arms from the body to the hub's upright (its top and foot at x +-38, 8 over and under the axle) - and a COIL-OVER
         // per wheel (below). The spring line is 33 (_racer_spring): the arms' body ends and the springs inside it ride with the
@@ -412,6 +416,7 @@ public static class RacingKit
         }
         corners = kb.Corners; edges = kb.Edges;        md.Replace([.. corners], [.. edges], [.. faces]);
         origins[racer] = [.. origin];
+        WreckParts[racer] = Parts(faces, origin, corners, edges, tubFrom, tubTo, engineFrom, engineTo);
         if (System.Environment.GetEnvironmentVariable("HUNTER_DUMP_RACER") is { Length: > 0 } dump)   // checks: the model's faces for a ray cast
             System.IO.File.WriteAllText(dump, System.Text.Json.JsonSerializer.Serialize(new
             {
@@ -422,5 +427,31 @@ public static class RacingKit
             }));
         store.Layout();
         return racer;
+    }
+
+    /// <summary>STUNTIN's wreck comes apart by these parts (pieces.gdshaderinc, GpuWorld.Bake): a face's part number.</summary>
+    public const int PartFrame = 0, PartEngine = 5, PartPanel = 6;
+    /// <summary>A wheel's part: 1 left front, 2 right front, 3 left rear, 4 right rear (the front at +z, the nose).</summary>
+    public static int PartWheel(int x, int z) => 1 + (x > 0 ? 1 : 0) + (z > 0 ? 0 : 2);
+    /// <summary>Each kit model's faces' parts (by model number): what flies off as one piece when the car is wrecked.</summary>
+    public static readonly Dictionary<int, int[]> WreckParts = [];
+
+    /// <summary>The racer's faces by part: a wheel - every corner out past the tyre's inner wall (its disc, tyre and upright) -
+    /// by its side and axle; the engine and its pipes; the tub's faces and the car's own body faces each a loose panel; the
+    /// rest (the cage, the seat, the driver, the arms, the springs) the frame that stays.</summary>
+    static int[] Parts(List<CardModels.Face> faces, List<int> origin, List<CardModels.Corner> corners, List<CardModels.Edge> edges,
+        int tubFrom, int tubTo, int engineFrom, int engineTo)
+    {
+        var parts = new int[faces.Count];
+        for (var f = 0; f < faces.Count; f++)
+        {
+            var cs = faces[f].Edges.SelectMany(e => new[] { edges[e].A, edges[e].B }).Distinct().Select(k => corners[k]).ToList();
+            if (cs.All(c => System.Math.Abs(c.X) >= TyreIn * Fine))
+                parts[f] = PartWheel(cs[0].X, (int)System.Math.Round(cs.Average(c => (double)c.Z)));
+            else if (f >= engineFrom && f < engineTo) parts[f] = PartEngine;
+            else if (f >= tubFrom && f < tubTo || origin[f] >= 0) parts[f] = PartPanel;
+            else parts[f] = PartFrame;
+        }
+        return parts;
     }
 }

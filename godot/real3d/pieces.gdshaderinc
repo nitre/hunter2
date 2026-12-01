@@ -59,6 +59,16 @@ vec3 _piece_ground_up(sampler2D map, float x, float z) {
 // The landing time from height drop above the ground, rising speed vy, gravity g.
 float _piece_land(float drop, float vy, float g) { return (vy + sqrt(max(vy * vy + 2.0 * g * max(drop, 0.0), 0.0))) / g; }
 
+// STUNTIN's racers: their quarter units back down to the physics car's size, their lowest corner with them - as the live
+// draw does (gpumodels.gdshaderinc gpu_model_vertex); every other model as it is.
+void _piece_racer_down(int base, int y, inout vec3 rot, inout int low) {
+    float fine = fine_of(base);
+    if (fine <= 1.0) return;
+    float sc = RACER_SIZE / fine;
+    rot *= sc;
+    low = y + int(round(float(low - y) * sc));
+}
+
 // Triangle tri_row of the record in blast (row), placed as the game drew it: its three corners (x, height, z).
 void _piece_tri(sampler2D blast, int row, int base, int model, int tri_row, out vec3 a, out vec3 b, out vec3 c) {
     vec4 tri = texelFetch(tri_tex, tri_texel(tri_row, 0), 0);
@@ -74,6 +84,7 @@ void _piece_tri(sampler2D blast, int row, int base, int model, int tri_row, out 
             rot = entity_extra_rot(blast, blast, 0, 0, row, base, model, vidx, low);
         else
             rot = entity_corner_rot(trig_tex, blast, blast, anim_tex, 0, 0, row, base, vidx, low);
+        _piece_racer_down(base, y, rot, low);
         p[i] = vec3(float(2 * x) + rot.x, float(y + lift_to_ground(ground, low)) + rot.y, float(2 * z) + rot.z);
     }
     a = p[0]; b = p[1]; c = p[2];
@@ -294,9 +305,150 @@ bool break_star_corner(sampler2D blast, sampler2D map, int row, vec4 from, int s
 // sun, when its panel breaks and when it came to rest. False = no such triangle, or the piece is gone.
 // from: where the shell, missile or blast that did it was (GpuWorld.blastInfo row 1: world units off the record's
 // +$4A / +$4C / +$4E, w = 1), or w = 0 - none: from the thing's own middle, as before.
+// ---------- STUNTIN's wreck (GpuWorld.blastInfo's carry row in use): the car comes apart by its parts ----------
+// RacingKit.WreckParts / GpuWorld.WreckPartInfo: each face's part (the panel texel's alpha) - 0 the frame (cage, seat, driver,
+// arms), 1-4 the wheels, 5 the engine with its pipes, 6 a loose panel (the tub's faces, the car's own body faces). Each part
+// flies whole, turning, never breaking into its triangles: the wheels roll off outward, the engine is thrown up and out, the
+// panels flap away, the frame stays nearly where it hit. A part lands when its lowest point can touch, tips over to lie on
+// its flat side (a wheel on its side, a panel flat, the engine and the frame upright) and lies there as the pieces do.
+uniform float wreck_gravity = 0.7;      // the picture's units a frame a frame: the car's own fall (2905 to 262 in about 87 frames)
+const int WRECK_PART_ROW = 5;           // GpuWorld.WreckPartRow, 3 rows a part
+const float WRECK_SPIN[7] = float[7](0.02, 0.3, 0.3, 0.3, 0.3, 0.12, 0.25);        // turn a frame (radians): frame, wheels, engine, panel
+const float WRECK_CARRY[7] = float[7](0.35, 0.7, 0.7, 0.7, 0.7, 0.55, 0.6);       // of the car's speed each keeps
+const float WRECK_OUT[7] = float[7](0.0, 6.0, 6.0, 6.0, 6.0, 4.0, 4.0);           // thrown out from the car's middle (a frame)
+const float WRECK_UP[7] = float[7](3.0, 8.0, 8.0, 8.0, 8.0, 12.0, 7.0);           // and up
+
+// A corner of the frozen record, placed as _piece_tri places them (the picture's units).
+vec3 _wreck_point(sampler2D blast, int row, int base, int model, int vidx) {
+    int x = _euw(blast, row, 0x4A), y = _ew(blast, row, 0x4C), z = _euw(blast, row, 0x4E), ground = _ew(blast, row, 0x74);
+    int low = 0;
+    vec3 rot = vidx >= _head(_at(base)).z ? entity_extra_rot(blast, blast, 0, 0, row, base, model, vidx, low)
+                                          : entity_corner_rot(trig_tex, blast, blast, anim_tex, 0, 0, row, base, vidx, low);
+    _piece_racer_down(base, y, rot, low);
+    return vec3(float(2 * x) + rot.x, float(y + lift_to_ground(ground, low)) + rot.y, float(2 * z) + rot.z);
+}
+
+// A direction in the model turned as the record stands (the picture's units: no scale, only the turn).
+vec3 _wreck_way(sampler2D blast, int row, vec3 way) {
+    if (entity_unrotated(blast, row)) return way;
+    vec3 r = corner_fine(ivec3(way * 4096.0), ivec3(_eb(blast, row, 0x80), _eb(blast, row, 0x7C), _eb(blast, row, 0x7E)), entity_frac(blast, row), trig_tex);
+    return length(r) > 0.0 ? normalize(r) : way;
+}
+
+bool wreck_corner(sampler2D blast, sampler2D map, int row, int slot, int k, float t,
+                  out vec3 pos, out int colour, out vec3 normal, out bool resting, out float t_break, out float t_rest) {
+    pos = vec3(0.0); colour = 0; normal = vec3(0.0, 1.0, 0.0); resting = false; t_break = 1e9; t_rest = 0.0;
+    int model = _eb(blast, row, 0x25);
+    if (model == 0) return false;
+    vec4 mi = texelFetch(model_tex, ivec2(model, 0), 0);
+    int base = int(mi.r + 0.5), start = int(mi.g + 0.5), count = int(mi.b + 0.5);
+    if (slot >= count) return false;
+    int meta = int(texelFetch(tri_tex, tri_texel(start + slot, 0), 0).a + 0.5);
+    if ((meta & 0x2100) != 0) return false;                           // a rod; the sunk glass and its frame
+    colour = meta & 15;
+    vec3 p[3];
+    _piece_tri(blast, row, base, model, start + slot, p[0], p[1], p[2]);
+    vec4 pi = texelFetch(tri_tex, tri_texel(start + slot, 1), 0);
+    int first = int(pi.r + 0.5), n = int(pi.g + 0.5), key = int(pi.b + 0.5), part = int(pi.a + 0.5);
+    part = clamp(part, 0, 6);
+
+    // the part: its middle, how far it reaches, which way its flat side faces and how thick it is across that
+    vec3 mid, flat_way; float reach, below = 0.0, above = 0.0;   // how far the part reaches from its middle down and up its flat side's way
+    int prow = WRECK_PART_ROW + part * 3;
+    vec4 pa = part < 6 ? texelFetch(model_tex, ivec2(model, prow), 0) : vec4(0.0);
+    vec4 pb = part < 6 ? texelFetch(model_tex, ivec2(model, prow + 1), 0) : vec4(0.0);
+    if (part < 6 && pb.b > 0.5) {
+        vec3 q[6];
+        q[0] = _wreck_point(blast, row, base, model, int(pa.r + 0.5)); q[1] = _wreck_point(blast, row, base, model, int(pa.g + 0.5));
+        q[2] = _wreck_point(blast, row, base, model, int(pa.b + 0.5)); q[3] = _wreck_point(blast, row, base, model, int(pa.a + 0.5));
+        q[4] = _wreck_point(blast, row, base, model, int(pb.r + 0.5)); q[5] = _wreck_point(blast, row, base, model, int(pb.g + 0.5));
+        vec3 lo = q[0], hi = q[0];
+        for (int i = 1; i < 6; i++) { lo = min(lo, q[i]); hi = max(hi, q[i]); }
+        mid = (lo + hi) * 0.5;
+        reach = 0.0;
+        for (int i = 0; i < 6; i++) reach = max(reach, length(q[i] - mid));
+        flat_way = _wreck_way(blast, row, texelFetch(model_tex, ivec2(model, prow + 2), 0).xyz);
+        float a0 = 1e9, a1 = -1e9;
+        for (int i = 0; i < 6; i++) { float d = dot(q[i] - mid, flat_way); a0 = min(a0, d); a1 = max(a1, d); }
+        below = -a0; above = a1;
+    } else {                                                          // a loose panel (or a face of no part): the face on its own
+        mid = vec3(0.0); vec3 across = vec3(0.0); float area = 0.0;
+        for (int j = 0; j < n; j++) {
+            vec3 a, b, d;
+            _piece_tri(blast, row, base, model, first + j, a, b, d);
+            vec3 cr = cross(b - a, d - a); float ar = 0.5 * length(cr);
+            mid += (a + b + d) / 3.0 * ar; area += ar; across += cr;
+        }
+        mid = area > 0.0 ? mid / area : (p[0] + p[1] + p[2]) / 3.0;
+        flat_way = length(across) > 0.0 ? normalize(across) : vec3(0.0, 1.0, 0.0);
+        reach = 1.5 * sqrt(max(area, 1.0) / 3.1415927);
+       key += 7919;                                                  // its own dice, apart from the parts'
+    }
+
+    // the car's middle (the frame's box when the model has parts, else the model's own centre) and its speed
+    vec4 fa = texelFetch(model_tex, ivec2(model, WRECK_PART_ROW), 0), fb = texelFetch(model_tex, ivec2(model, WRECK_PART_ROW + 1), 0);
+    vec3 car = mid;
+    if (fb.b > 0.5) {
+        vec3 c0 = _wreck_point(blast, row, base, model, int(fa.r + 0.5)), c1 = _wreck_point(blast, row, base, model, int(fa.g + 0.5));
+        vec3 c4 = _wreck_point(blast, row, base, model, int(fb.r + 0.5)), c5 = _wreck_point(blast, row, base, model, int(fb.g + 0.5));
+        car = (min(min(c0, c1), min(c4, c5)) + max(max(c0, c1), max(c4, c5))) * 0.5;
+    }
+    vec4 carry = texelFetch(blast_info, ivec2(row, CARRY_ROW), 0);
+    int dice = (part < 6 && pb.b > 0.5) ? 977 * (part + 1) : key;   // a part's faces all roll the same dice (they fly as one); a loose panel its own
+    vec3 r = _piece_hash(dice * 131 + row * 7 + part * 29 + 3) * 0.5 + 0.5;
+    vec2 out2 = vec2(mid.x - car.x, mid.z - car.z);
+    out2 = length(out2) > 1.0 ? normalize(out2) : normalize(_piece_hash(row * 251 + dice + part).xz + vec2(0.01, 0.0));
+    vec3 v = vec3(carry.x, 0.0, carry.z) * WRECK_CARRY[part]
+           + vec3(out2.x, 0.0, out2.y) * WRECK_OUT[part] * (0.7 + 0.6 * r.x)
+           + vec3(0.0, WRECK_UP[part] * (0.7 + 0.6 * r.y) + 0.25 * abs(carry.y) * (part == 0 ? 0.0 : 1.0), 0.0);
+    // its turn: a wheel rolls about its axle (wobbling a little), the rest about a way of its own
+    vec3 axis = (part >= 1 && part <= 4) ? normalize(flat_way + 0.25 * (_piece_hash(dice * 17 + row).xyz)) : normalize(_piece_hash(dice * 53 + row * 5 + part) + vec3(0.0, 0.3, 0.0));
+    float spin = WRECK_SPIN[part] * (0.7 + 0.6 * r.z);
+    float g = wreck_gravity;
+
+    // the landing: its middle a reach above the ground under where it comes down
+    float h = _piece_ground(map, mid.x, mid.z);
+    float t1 = _piece_land(mid.y - reach - h, v.y, g);
+    for (int i = 0; i < 3; i++) { h = _piece_ground(map, mid.x + v.x * t1, mid.z + v.z * t1); t1 = _piece_land(mid.y - reach - h, v.y, g); }
+    vec3 o[3];
+    vec3 at;
+    if (t <= t1) {
+        at = mid + v * t - vec3(0.0, 0.5 * g * t * t, 0.0);
+        for (int i = 0; i < 3; i++) o[i] = _piece_rotate(p[i] - mid, axis, spin * t);
+    } else {
+        // landed: tips over piece_settle frames onto its flat side along the ground's slope, then lies still
+        float s = t - t1, flat_ = min(s, piece_settle) / piece_settle;
+        vec3 land = vec3(mid.x + v.x * t1, mid.y + v.y * t1 - 0.5 * g * t1 * t1, mid.z + v.z * t1);
+        for (int i = 0; i < 3; i++) o[i] = _piece_rotate(p[i] - mid, axis, spin * t1);
+        vec3 up_g = _piece_ground_up(map, land.x, land.z);
+        vec3 nl = _piece_rotate(flat_way, axis, spin * t1);
+        float lie = below;                                            // it lies on the side its flat way points from (down after the tip)
+        if (dot(nl, up_g) < 0.0) { nl = -nl; lie = above; }
+        vec3 tip = cross(nl, up_g);
+        float tip_a = atan(length(tip), dot(nl, up_g)) * flat_;
+        if (length(tip) > 1e-6) for (int i = 0; i < 3; i++) o[i] = _piece_rotate(o[i], normalize(tip), tip_a);
+        at = vec3(land.x, mix(land.y, _piece_ground(map, land.x, land.z) + lie, flat_), land.z);
+        if (s >= piece_settle) {
+            resting = true;
+            t_rest = t1 + piece_settle;
+            float left = piece_stay ? piece_shrink : t1 + piece_settle + piece_rest - t;
+            if (left <= 0.0) return false;
+            float size = clamp(left / piece_shrink, 0.0, 1.0);
+            for (int i = 0; i < 3; i++) o[i] *= size;
+        }
+    }
+    vec3 nn = cross(o[1] - o[0], o[2] - o[0]);
+    if (length(nn) > 0.0) normal = normalize(nn);
+    vec3 q = (k == 0 ? o[0] : (k == 1 ? o[1] : o[2])) + at;
+    pos = vec3(q.x * 0.5, q.y, q.z * 0.5);
+    return true;
+}
+
 bool piece_corner(sampler2D blast, sampler2D map, sampler2D types, int row, vec4 from, int slot, int k, float t,
                   out vec3 pos, out int colour, out vec3 normal, out bool resting, out float t_break, out float t_rest) {
     pos = vec3(0.0); colour = 0; normal = vec3(0.0, 1.0, 0.0); resting = false; t_break = 0.0; t_rest = 0.0;
+    if (texelFetch(blast_info, ivec2(row, CARRY_ROW), 0).w > 0.5)    // STUNTIN's wreck: by its parts
+        return wreck_corner(blast, map, row, slot, k, t, pos, colour, normal, resting, t_break, t_rest);
     PieceFlight f = _piece_flight(blast, map, row, from, slot);
     if (!f.ok) return false;
     colour = f.colour;

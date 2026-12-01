@@ -50,7 +50,9 @@ uniform int steer_models[16];   // + the Stuntin racers (GpuWorld.RacerModel, Je
 uniform float racer_parts[64];  // the Stuntin racers, per live row under 16 (GpuWorld.RacerParts): the right hand's way to the boost button 0-255, the springs FL, FR, rear
 // A racer's lift this frame (GameView.WheelCheck: the body where its tilt puts it, the wheels on the road), + 64 in 131072s over its hand / flames / tilt
 // (at most 127 x 131072 + 131071 = 2^24 - 1: whole in a float)
-float racer_lift(int row) { return row < 16 ? float(((int(racer_parts[row * 4] + 0.5) >> 17) & 127) - 64) : 0.0; }
+uniform bool racer_parts_live = true;   // false on the pieces' materials: their rows are blasts, not live rows (racer_parts is the live rows')
+bool racer_row(int row) { return racer_parts_live && row < 16; }
+float racer_lift(int row) { return racer_row(row) ? float(((int(racer_parts[row * 4] + 0.5) >> 17) & 127) - 64) : 0.0; }
 uniform int steer_turns[16];
 uniform int steer_fine_from = 16;   // steer_models from this index on (the Stuntin racers) carry the steering byte in steer_fine_per ths of full lock
 uniform int steer_fine_per = 64;    // ScrDrive.SteerFine
@@ -87,7 +89,7 @@ ivec4 entity_artic(sampler2D ent, sampler2D pent, sampler2D anim, int arow, int 
     bool f19 = ((_eb(ent, row, 6) >> 1) & 1) != 0, f1b = ((_eb(ent, row, 6) >> 3) & 1) != 0;
     // $56D0: a dead thing's parts rest - but not a Stuntin' racer's: its springs (channel 3, below) hold the body over the
     // wheels standing still too (on the crane, on the line); at rest they dropped out and the body jumped against its wheels
-    if (!f19 && f1b && _ew(ent, row, 0x3E) <= 0 && !(is_racer(base) && row < 16)) return ivec4(0);
+    if (!f19 && f1b && _ew(ent, row, 0x3E) <= 0 && !(is_racer(base) && racer_row(row))) return ivec4(0);
     int at = (set - 1) * 20;
     float times = base == rotor_models.x || base == rotor_models.y ? float(rotor_times) : 1.0;
     ivec4 a = ivec4(0);
@@ -116,15 +118,15 @@ ivec4 entity_artic(sampler2D ent, sampler2D pent, sampler2D anim, int arow, int 
         if (row == steer_lean_row && steer_lean != 0) { now = steer_lean * steer_turn / 16; was = now; }   // the stick's own lean: as far as it leans
         a[2] = (was + int(round(float(now - was) * anim_frac))) & 0xFF;
     }
-    if (is_racer(base) && row < 16)                   // the Stuntin' racer: channel 3 its right hand's way to the boost
+    if (is_racer(base) && racer_row(row))                   // the Stuntin' racer: channel 3 its right hand's way to the boost
         a[3] = (int(racer_parts[row * 4] + 0.5) & 255)                           // button (GpuWorld.RacerParts; RacingKit's hand part), and above
             | ((clamp((int(round(racer_parts[row * 4 + 1])) & 255) - 128, -63, 63) + 64) << 8)   // it each wheel's squash, model units + 64: front left, front
             | ((clamp(int(round(racer_parts[row * 4 + 2])), -63, 63) + 64) << 15)  // right, rear (model.gdshaderinc _racer_spring)
             | ((clamp(int(round(racer_parts[row * 4 + 3])), -63, 63) + 64) << 22)
             | (((int(racer_parts[row * 4] + 0.5) >> 8) & 3) << 29);                // the boost flames' frame, 256s over the hand (0: none)
-    if (is_racer(base) && row < 16)                   // and over channel 0's angle byte the rear axle's tilt + 64 (1024s over the flames)
+    if (is_racer(base) && racer_row(row))                   // and over channel 0's angle byte the rear axle's tilt + 64 (1024s over the flames)
         a[0] = (a[0] & 255) | (((int(racer_parts[row * 4] + 0.5) >> 10) & 127) << 8);
-    if (is_racer(base) && row < 16)                   // and over channel 1's the wheels' rolled spin (GameView: 256ths of a turn, over the front left spring's + 128)
+    if (is_racer(base) && racer_row(row))                   // and over channel 1's the wheels' rolled spin (GameView: 256ths of a turn, over the front left spring's + 128)
         a[1] = (a[1] & 255) | (((int(round(racer_parts[row * 4 + 1])) >> 8) & 255) << 8);
     return a;
 }
