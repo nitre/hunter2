@@ -20,6 +20,27 @@ public partial class GameView
         GD.Print($"HUNTER_CAM: held at {a[0]},{a[1]},{a[2]} yaw {a[3]} pitch {a[4]}");
         return new FreeCamera((a[0], a[1], a[2]), (float)a[3], (float)a[4], a.Length > 5 ? (float)a[5] : 1f);
     }
+    (int Row, int Type, int Model, int X, int Z, int Heading, int Lift)? livePose;   // pose: one record drawn as another thing
+
+    /// <summary>The live "pose" around the card's upload: record Row dressed as Type / Model at X Z, facing Heading, for this
+    /// draw only - the game's record put back after (the game rebuilds its live records from its store each frame anyway).</summary>
+    void WithPose(Action draw)
+    {
+        if (livePose is not { } p || p.Row < 0 || p.Row >= play.State.Entities.All.Length) { draw(); return; }
+        var e = play.State.Entities.All[p.Row];
+        var saved = (byte[])e.B.Clone();
+        var (hf, pf, rf) = (e.HeadingFine, e.PitchFine, e.RollFine);
+        var g = play.State.Ground.Height((ushort)p.X, (ushort)p.Z);
+        e.B[0] = 1; e.B[0x1C] = 1;                                              // in use, and in view (the game set +$1C where the record really is)
+        e.SetW(4, p.Type); e.B[0x24] = 0; e.B[0x25] = (byte)p.Model;
+        e.SetW(0x4A, p.X); e.SetW(0x4E, p.Z); e.SetW(0x4C, g + p.Lift); e.SetW(0x74, g);
+        e.SetW(0x50, p.X); e.SetW(0x52, g + p.Lift); e.SetW(0x54, p.Z);
+        e.SetW(0x7E, p.Heading); e.HeadingFine = (ushort)p.Heading;
+        e.B[0x7C] = 0; e.B[0x80] = 0; e.PitchFine = 0; e.RollFine = 0; e.SetW(0x3E, 0);
+        try { draw(); }
+        finally { saved.CopyTo(e.B, 0); (e.HeadingFine, e.PitchFine, e.RollFine) = (hf, pf, rf); }
+    }
+
     Joystick liveJoy;                                      // joy: held over the real stick for liveJoyLeft passes
     int liveJoyLeft;
 
@@ -69,6 +90,7 @@ public partial class GameView
 
     const string LiveHelp = """
         ents                      live records: row type x y z ground model(+$25) shadow(+$24)
+        pose ROW TYPE MODEL X Z HEADING [LIFT] | pose off   the card draws record ROW as that type and model at X Z (LIFT up), facing HEADING - the picture only
         get ROW OFF [N]           N bytes (default 2) of record ROW from OFF, hex
         set ROW OFF HEXBYTES      write bytes into record ROW from OFF (e.g. set 0 0x25 3c)
         move ROW X Z [Y]          place record ROW (Y default: the ground there)
@@ -586,6 +608,10 @@ public partial class GameView
                 return $"{h}{(land ? "L" : "S")}";
             }));
             case "clock": play.State.Hour = (short)N(1); play.State.Minute = (short)N(2); return "ok";
+            case "pose":
+                if (a.Length > 1 && a[1] == "off") { livePose = null; return "ok"; }
+                livePose = (N(1), N(2), N(3), N(4), N(5), N(6), a.Length > 7 ? N(7) : 0);
+                return "ok";
             case "cam":
                 if (a.Length > 1 && a[1] == "off") { liveCam = null; return "ok"; }
                 liveCam = new FreeCamera((double.Parse(a[1]), double.Parse(a[2]), double.Parse(a[3])), float.Parse(a[4]), float.Parse(a[5]),

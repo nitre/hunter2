@@ -1601,11 +1601,11 @@ public partial class GameView : Node2D
         real3d.Gpu.FireTicks = play.Smooth ? play.LastTicks * (1f - play.AnimFraction) : 0f;   // the star's age runs every frame between passes
         real3d.Gpu.FineAngles = Settings.FineAngles;                                   // FINE ANGLES: the records' fine angles drawn
         real3d.Gpu.RealShadows = Settings.RealShadows && play.OwnShadows;              // SHADOWS: REAL (a play without own shadows, e.g. a replay, never)
-        play.WithInBetweenPoses(() =>                                                   // the card reads the records itself: at their in-between places, as the camera
+        play.WithInBetweenPoses(() => WithPose(() =>                                    // the card reads the records itself: at their in-between places, as the camera
             real3d!.Gpu.Update(play.State.Entities, play.State.Anim, inside, shell, play.State.Models.Buf, play.State.DebrisPos, real3d.Gpu is { Ready: true } ? WithWorm(play.StoredLooks()) : null,
                 play.State, Settings.SunShading, play.OwnShadows, Settings.ViewDistance, play.PictureCamera ?? play.State.Camera,
                 real3d.Viewport.Size.X / (double)Real3DView.Across(gpuScaleX), Settings.CardPieces, Settings.GroundCuts, TurnedView(play.PictureCamera ?? play.State.Camera), clock,
-                play.AnimFraction, Settings.OwnColours, Settings.SeeThroughGlass));                  // SMOOTH PARTS: the step's fraction, the card slides the moving parts across it
+                play.AnimFraction, Settings.OwnColours, Settings.SeeThroughGlass)));                 // SMOOTH PARTS: the step's fraction, the card slides the moving parts across it
         if (real3d is not null)                                      // STUNTIN's racers: the rows the original's physics drives (their next upload)
         {
             real3d.Gpu.RacerRows.Clear();
@@ -2958,6 +2958,7 @@ public partial class GameView : Node2D
             case "leave_behind": Settings.LeaveBehind = label == "BEHIND"; if (play is not null && !play.State.DemoMode) play.LeaveBehind = Settings.LeaveBehind; break;   // read at each exit; never into the attract demo
             case "handling": Settings.WeightyHandling = label == "WEIGHTY"; if (play is not null && !play.State.DemoMode) play.WeightyHandling = Settings.WeightyHandling; break;   // how land vehicles drive; never the attract demo
             case "scr_opponent": Settings.ScrRailOpponent = label == "ORIGINAL"; break;   // read at the next race
+            case "scr_drivers": Settings.ScrHunterDrivers = label == "HUNTER"; ScrLeagueRun.CastChanged(); break;   // the league's names and faces at once
             case "analog_steering": Settings.AnalogSteering = label == "ANALOG"; if (play is not null && !play.State.DemoMode) play.AnalogSteering = Settings.AnalogSteering; break;   // input, not a look; never the attract demo
             case "aiming": Settings.AimReticle = label == "RETICLE"; if (play is not null && !play.State.DemoMode) play.AimReticle = Settings.AimReticle; break;   // input, not a look; never the attract demo
             case "bullet_box": Settings.BulletBox = label == "SMALL"; if (play is not null && !play.State.DemoMode) play.BulletBox = Settings.BulletBox; break;   // new bullets; never the attract demo
@@ -3032,6 +3033,7 @@ public partial class GameView : Node2D
         "leave_behind" => Settings.LeaveBehind ? "BEHIND" : "ORIGINAL",
         "handling" => Settings.WeightyHandling ? "WEIGHTY" : "ORIGINAL",
         "scr_opponent" => Settings.ScrRailOpponent ? "ORIGINAL" : "REAL CAR",
+        "scr_drivers" => Settings.ScrHunterDrivers ? "HUNTER" : "ORIGINAL",
         "analog_steering" => Settings.AnalogSteering ? "ANALOG" : "ORIGINAL",
         "aiming" => Settings.AimReticle ? "RETICLE" : "ORIGINAL",
         "bullet_box" => Settings.BulletBox ? "SMALL" : "ORIGINAL",

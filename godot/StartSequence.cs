@@ -507,14 +507,19 @@ public partial class StartSequence : Node2D
         picked(handler is ScrLeagueScreen.CarHandler or ScrLeagueScreen.JeepHandler);
     }
 
-    readonly Dictionary<int, Image?> faceImages = [];
+    readonly Dictionary<(bool Hunter, int Id), Image?> faceImages = [];
+    /// <summary>A driver's face: the original's (game_data/scr/drivers), or with STUNTIN DRIVERS: HUNTER the Hunter cast's
+    /// (ScrLeague.HunterFaces) where there is one - the player keeps his own.</summary>
     Image? FaceImage(int id)
     {
-        if (faceImages.TryGetValue(id, out var img)) return img;
-        var path = Path.Combine(data.Directory, "scr", "drivers", $"{id:00}.png");
+        ScrLeagueRun.CastChanged();
+        var hunter = ScrLeague.HunterCast && id != ScrLeague.Player;
+        if (faceImages.TryGetValue((hunter, id), out var img)) return img;
+        var own = Path.Combine(data.Directory, "scr", ScrLeague.HunterFaces, $"{id:00}.png");
+        var path = hunter && File.Exists(own) ? own : Path.Combine(data.Directory, "scr", "drivers", $"{id:00}.png");
         img = File.Exists(path) ? Image.LoadFromFile(path) : null;
         img?.Convert(Image.Format.Rgb8);
-        return faceImages[id] = img;
+        return faceImages[(hunter, id)] = img;
     }
 
     /// <summary>$1014A DiskMenuRun from the main menu: Load Game picks a slot ($101F0) and ends with a
