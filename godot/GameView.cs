@@ -266,7 +266,7 @@ public partial class GameView : Node2D
         Channels.SpareVoices = Settings.SoundVoices;                             // ENHANCEMENT (SOUND VOICES: MORE): the speakers only
         play.SkySteps = Settings.SkySteps;                                       // ENHANCEMENT: the stepped sky gradient, every play (game and demo)
         play.WeightyHandling = !demo && Settings.WeightyHandling;               // ENHANCEMENT: momentum and a reverse gear for the player's land vehicle; never the attract demo
-        ScrRace.RailOpponent = Settings.ScrRailOpponent || System.Environment.GetEnvironmentVariable("HUNTER_SCR_RAIL") is not null;   // (the switch: checks)
+        ScrRace.RailOpponent = System.Environment.GetEnvironmentVariable("HUNTER_SCR_RAIL") is { } railSwitch ? railSwitch != "0" : Settings.ScrRailOpponent;   // (the switch for checks: 0 the real car, else the original's)
         play.AnalogSteering = !demo && Settings.AnalogSteering;                 // ENHANCEMENT: a stick's lean turns a vehicle by as much; never the attract demo
         play.AimReticle = !demo && Settings.AimReticle;                       // ENHANCEMENT: on foot the soldier turns to the reticle, the shot goes under it; never the attract demo
         // The attract demo is the recording exactly: the four extras that change
