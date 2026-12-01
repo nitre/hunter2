@@ -439,14 +439,14 @@ public static class RacingKit
     /// <summary>The racer's faces by part: a wheel - every corner out past the tyre's inner wall (its disc, tyre and upright) -
     /// by its side and axle; the engine and its pipes; the tub's faces and the car's own body faces each a loose panel; the
     /// rest (the cage, the seat, the driver, the arms, the springs) the frame that stays.</summary>
-    static int[] Parts(List<CardModels.Face> faces, List<int> origin, List<CardModels.Corner> corners, List<CardModels.Edge> edges,
-        int tubFrom, int tubTo, int engineFrom, int engineTo)
+    internal static int[] Parts(List<CardModels.Face> faces, List<int> origin, List<CardModels.Corner> corners, List<CardModels.Edge> edges,
+        int tubFrom, int tubTo, int engineFrom, int engineTo, int tyreIn = TyreIn)
     {
         var parts = new int[faces.Count];
         for (var f = 0; f < faces.Count; f++)
         {
             var cs = faces[f].Edges.SelectMany(e => new[] { edges[e].A, edges[e].B }).Distinct().Select(k => corners[k]).ToList();
-            if (cs.All(c => System.Math.Abs(c.X) >= TyreIn * Fine))
+            if (cs.All(c => System.Math.Abs(c.X) >= tyreIn * Fine))
                 parts[f] = PartWheel(cs[0].X, (int)System.Math.Round(cs.Average(c => (double)c.Z)));
             else if (f >= engineFrom && f < engineTo) parts[f] = PartEngine;
             else if (f >= tubFrom && f < tubTo || origin[f] >= 0) parts[f] = PartPanel;

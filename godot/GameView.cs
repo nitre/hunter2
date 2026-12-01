@@ -367,7 +367,7 @@ public partial class GameView : Node2D
         {
             card.AddBlast(record, GameClock(), carry: carry);
             GD.Print($"HUNTER: wreck at frame {Audio.Frame}, type {record[4] << 8 | record[5]:X2}, carrying {carry.X:F1},{carry.Y:F1},{carry.Z:F1}");
-            if (System.Environment.GetEnvironmentVariable("HUNTER_SCR_WRECKREAD") is not null) ReadWreck(card, card.LastBlastRow, card.RacerModel);
+            if (System.Environment.GetEnvironmentVariable("HUNTER_SCR_WRECKREAD") is not null) ReadWreck(card, card.LastBlastRow, record[0x25] == CarInside.Jeep ? card.JeepRacerModel : card.RacerModel);
         };
         real3dSprite = new Sprite2D
         {
