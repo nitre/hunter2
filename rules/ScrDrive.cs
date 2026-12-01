@@ -612,6 +612,7 @@ public sealed class ScrDrive
                 Log(s, $"pass in {flags} x {ToWorld(gx):0} z {ToWorld(gz):0} y {y} strip {strip} seg {c.B(ScrCar.playerSegmentIndex)} " +
                     $"lateral {c.W(ScrCar.lateralRoadPosition)} target {(ushort)c.W(ScrCar.segmentTargetAngle)} off {c.B(ScrCar.offTrackStateFlags):X2} " +
                     $"heights {LastHeights.FL}/{LastHeights.FR}/{LastHeights.Rear} vy {c.W(ScrCar.worldYSpeed)} vz {c.W(ScrCar.carLocalVelocityZ)} " +
+                    $"vx {c.W(ScrCar.carLocalVelocityX)} slide {c.B(ScrCar.rollTransitionFlag):X2} steer {c.B(ScrCar.steeringInputDirection):X2} " +
                     $"yaw {(ushort)c.W(ScrCar.cameraAngleY)} pitch {c.W(ScrCar.cameraAngleX)} roll {c.W(ScrCar.cameraAngleZ)} dmg {Damage} fuel {c.B(ScrCar.boostFuelLevel)}");
             // the drawn car on its wheels, on the road where the car is NOW: the physics measured the road where the pass
             // began and then moved the car, so its travels are a pass behind (on a climb at speed a pass's rise under the

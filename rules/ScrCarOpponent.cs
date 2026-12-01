@@ -378,6 +378,43 @@ public sealed partial class ScrCar
     /// listed speed - marked, with the 3 pieces before, when its top bit is set - a corner the skill and the piece before
     /// it $0A less, any other piece $0A more than the one after while under $80); runMainGame's place - the spawn piece,
     /// 4 along, lane $4C - and initializeTrackCoordinates' wheels, a random $68-$E7 over their road.</summary>
+    /// <summary>The pieces' speed limits for a cornering skill (processTrackDataBuffer's end, segmentVisibilityData's bytes):
+    /// backwards round the lap from $7C - a listed jump its listed speed (top bit set: it and the 3 pieces before are
+    /// marked), a corner (geometryParameterTable's top bit) the skill and the piece before it the skill less $0A, any other
+    /// piece $0A more than the one after while that stays under $80. A speed compares against the low 7 bits.</summary>
+    public int[] SpeedLimits(int skill)
+    {
+        var lim = new int[B(numTrackSegments)];
+        int carry = 0x7C, marked = 0;
+        for (var p = lim.Length - 1; p >= 0; p--)
+        {
+            var jump = -1;
+            for (var k = B(obstacleCount) - 1; k >= 0 && jump < 0; k--) if (B(obstacleSegmentIndices + k) == p) jump = k;
+            if (jump >= 0)
+            {
+                int v = B(obstacleTypes + jump);
+                lim[p] = v;
+                if (Neg(v)) marked = 3;
+                carry = v & 0x7F;
+                continue;
+            }
+            int limit;
+            if (Neg(B(geometryParameterTable + (B(trackSegmentPropertiesTable + p) & 0x0F))))
+            {
+                carry = (byte)(skill - 0x0A);
+                limit = skill & 0xFF;
+            }
+            else
+            {
+                if (!Neg(carry + 0x0A)) carry = (byte)(carry + 0x0A);
+                limit = carry;
+            }
+            if (marked != 0) { marked--; limit |= 0x80; }
+            lim[p] = limit & 0xFF;
+        }
+        return lim;
+    }
+
     public void OpponentStart(int driver, int league, int track)
     {
         B(opponentID, driver);
@@ -387,33 +424,8 @@ public sealed partial class ScrCar
         var t = difficultyTable + track + (league != 0 ? 0x20 : 0);
         B(aiLookAheadDistance, (Random() & B(t)) + B(t + 8));
         B(aiCorneringSkill, (Random() & B(t + 0x10)) + B(t + 0x18));
-        int carry = 0x7C, marked = 0;
-        for (var p = B(numTrackSegments) - 1; p >= 0; p--)
-        {
-            var jump = -1;
-            for (var k = B(obstacleCount) - 1; k >= 0 && jump < 0; k--) if (B(obstacleSegmentIndices + k) == p) jump = k;
-            if (jump >= 0)
-            {
-                int v = B(obstacleTypes + jump);
-                B(segmentVisibilityData + p, v);
-                if (Neg(v)) marked = 3;
-                carry = v & 0x7F;
-                continue;
-            }
-            int limit;
-            if (Neg(B(geometryParameterTable + (B(trackSegmentPropertiesTable + p) & 0x0F))))
-            {
-                carry = (byte)(B(aiCorneringSkill) - 0x0A);
-                limit = B(aiCorneringSkill);
-            }
-            else
-            {
-                if (!Neg(carry + 0x0A)) carry = (byte)(carry + 0x0A);
-                limit = carry;
-            }
-            if (marked != 0) { marked--; limit |= 0x80; }
-            B(segmentVisibilityData + p, limit);
-        }
+        var limits = SpeedLimits(B(aiCorneringSkill));
+        for (var p = 0; p < limits.Length; p++) B(segmentVisibilityData + p, limits[p]);
         B(opponentSegmentIndex, B(playerSpawnSegment));
         B(opponentSubSegmentProgress, 4);
         B(opponentLateralPosition, 0x4C);
