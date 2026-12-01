@@ -411,11 +411,11 @@ public static class Settings
     }
 
     /// <summary>STUNTIN OPPONENT - the Stuntin' races' other car as the original's: on the track's rail, at the original's
-    /// speeds and lanes (rules ScrRace.RailOpponent), where ours is a second real car with a driver. Default off.
-    /// Real car / Original.</summary>
+    /// speeds and lanes (rules ScrRace.RailOpponent), as the original: it never drove, so it never falls. Default on; the
+    /// real car (a second physics car with a driver of ours) is the other choice. Original / Real car.</summary>
     public static bool ScrRailOpponent
     {
-        get => (bool)Get("scr_opponent", false);
+        get => (bool)Get("scr_opponent", true);
         set => Set("scr_opponent", value);
     }
 

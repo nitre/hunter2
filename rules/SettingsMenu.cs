@@ -83,7 +83,7 @@ public sealed class SettingsMenu
             new Row("manual_button", "MANUAL BUTTON", Effect.Now),
             new Row("quit_button", "QUIT BUTTON", Effect.Now),          // QUIT on the main menu (playtest note 2)
             new Row("handling", "VEHICLE HANDLING", Effect.Now),        // original (a set speed, held) / weighty: your land vehicle gathers speed, coasts, brakes then reverses, and hills pull on it (Handling.cs)
-            new Row("scr_opponent", "STUNTIN OPPONENT", Effect.Restart),   // real car (a second car with a driver) / original: the original's opponent, on the track's rail (ScrRace.RailOpponent)
+            new Row("scr_opponent", "STUNTIN OPPONENT", Effect.Restart),   // original (the default): the original's opponent, on the track's rail (ScrRace.RailOpponent) / real car: a second car with a driver
             new Row("scr_drivers", "STUNTIN DRIVERS", Effect.Now),       // original (the original's drivers) / hunter: Hunter's people with names of their own (ScrLeague.HunterCast)
             new Row("analog_steering", "STICK STEERING", Effect.Now),   // original (a stick = a key: full turn) / analog: a vehicle turns by as much as the gamepad stick leans (AnalogSteering)
             new Row("aiming", "AIMING", Effect.Now),                    // original (keys turn the soldier) / reticle: on foot he turns to the reticle and the shot goes to the point under it (AimReticle)
