@@ -1058,6 +1058,7 @@ public sealed partial class Play
         State.Planet?.Pass();                                        // ENHANCEMENT (PLANET step 3): the player's crossing = the frame switch
         if (State.Graves) Hunter.Rules.Graves.RetryPending(State);   // ENHANCEMENT (Play.Graves): a grave whose cell was full enters when a slot frees
         if (State.VultureGraves) Hunter.Rules.VultureGraves.Tick(State);   // ENHANCEMENT (Play.VultureGraves): the visits' pairs keep circling
+        ScrWild.Tick(State);                                         // STUNTIN WILDLIFE: the gulls over the jumps (none placed: nothing)
         if (State.ScreenRoutine == 0) { if (_interior) AfterInteriorPass(); return; }
         _opening = State.ScreenRoutine;
         State.ScreenRoutine = 0;
