@@ -85,12 +85,7 @@ public sealed partial class Planet
             }
             var face = new Face { Index = i, Seed = seed, Mode = null, Terrain = terrain, Ground = ground, Grid = new byte[0x8000], FuelLow = [], Overflow = [],
                                   Sand = i == SandZone.Face ? new SandZone(terrain) : null };   // THE SAND ZONE: the first grown face
-            if (scr)
-            {
-                StartState.StoreRecord(face.Grid, face.Overflow, ScrIsland.Car(d, ground));
-                foreach (var rec in ScrWild.Plan(ground, StartState.TypeTable(d)))   // STUNTIN WILDLIFE (off: none)
-                    StartState.StoreRecord(face.Grid, face.Overflow, rec);
-            }
+            if (scr) StartState.StoreRecord(face.Grid, face.Overflow, ScrIsland.Car(d, ground));
             else if (table is not null)                                     // the fuller world's own things on a grown face
                 foreach (var rec in face.Sand is null ? Fill.Plan(seed, terrain.Map, face.Grid, Math.Min(fullerWorld, 3), table, [], ground)
                                                       : SandZone.Stones(Fill.Plan(seed, terrain.Map, face.Grid, Math.Min(fullerWorld, 3), table, [], ground), table))   // sand: stones only

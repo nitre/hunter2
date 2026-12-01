@@ -69,7 +69,7 @@ public static class VultureGraves
     // The vulture's own plan flag (+$06 bit 0, $2712's own set) and wander plan: +$0A = its
     // behaviour code | bit 14 (wander target), replan bit 12 and flee bit 13 held off, so Steer
     // ($2804) turns it toward the spot and flies it there on its own speed ($36 = 16).
-    public static void Circle(Entity e, int cx, int cz, int wy)
+    static void Circle(Entity e, int cx, int cz, int wy)
     {
         e.SetL(6, e.Flags | 1);
         e.SetL(0x0A, (e.UW(0x0C) | 0x4000) & ~0x3001);       // Plan's own write (Behaviour.cs:26): Steer reads the LONG +$0A - bits 12/13/14 of it are the LOW word +$0C; a word at +$0A put the wander bit in the high word where Steer never looks. Bit 0 off too: "keep above the target" (Behaviour.cs:143) reads slot 0's height even on a wander target (Behaviour.cs:136) - it would pin the bird to the PLAYER's height +$12, not the circle

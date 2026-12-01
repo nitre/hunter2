@@ -47,8 +47,6 @@ public static class Collisions
                 // STUNTIN': two race cars touch as the original's (ScrRace.Collide) - put back here each frame they overlapped,
                 // the drawn car stood still while its physics drove on, then jumped ahead
                 if (s is not null && ScrDrive.Takes(s, e4, order[a]) && ScrDrive.Takes(s, e3, order[b])) continue;
-                // STUNTIN WILDLIFE: a race car passes through the animals - the original's physics has no such touch
-                if (s is not null && (ScrDrive.Takes(s, e4, order[a]) && ScrWild.Animal(e3) || ScrDrive.Takes(s, e3, order[b]) && ScrWild.Animal(e4))) continue;
                 if (e4.InHand && Shooter(t, e4) == e3 || e3.InHand && Shooter(t, e3) == e4) continue;   // just left his hand
                 _pair = (order[a], order[b]);
                 Respond(e4, order[a], e3, order[b]);
