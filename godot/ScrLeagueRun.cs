@@ -58,6 +58,7 @@ public static class ScrLeagueRun
     public static (ScrRace.Opponent Opponent, int Track)? Next(string dataDir)
     {
         var l = League;
+        CastChanged();
         if (l.PlayerRace is not { } race || ScrLeague.Drivers(dataDir) is not { } drivers) return null;
         var o = new ScrRace.Opponent(race.Opponent, drivers[race.Opponent].Name, drivers[race.Opponent].Traits,
             l.Cornering(race.Track), l.Byte() << 8 | l.Byte());
@@ -109,6 +110,18 @@ public static class ScrLeagueRun
 
     static string[]? _names;
     public static string DataDir { get; set; } = "";
-    public static string[] Names() => _names ??= ScrLeague.Drivers(DataDir)?.Select(d => d.Name).ToArray()
-        ?? Enumerable.Range(0, ScrLeague.Count).Select(i => $"DRIVER {i + 1}").ToArray();
+    public static string[] Names()
+    {
+        CastChanged();
+        return _names ??= ScrLeague.Drivers(DataDir)?.Select(d => d.Name).ToArray()
+            ?? Enumerable.Range(0, ScrLeague.Count).Select(i => $"DRIVER {i + 1}").ToArray();
+    }
+
+    /// <summary>STUNTIN DRIVERS: the rules' cast (ScrLeague.HunterCast) as the setting says, the names read again when it changed.</summary>
+    public static void CastChanged()
+    {
+        if (ScrLeague.HunterCast == Settings.ScrHunterDrivers) return;
+        ScrLeague.HunterCast = Settings.ScrHunterDrivers;
+        _names = null;
+    }
 }

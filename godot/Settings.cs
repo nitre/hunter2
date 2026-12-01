@@ -419,6 +419,14 @@ public static class Settings
         set => Set("scr_opponent", value);
     }
 
+    /// <summary>STUNTIN DRIVERS - the Stuntin' league's opponents as Hunter's own people under names of their own (rules
+    /// ScrLeague.HunterCast), their driving the original's. Default off. Original / Hunter.</summary>
+    public static bool ScrHunterDrivers
+    {
+        get => (bool)Get("scr_drivers", false);
+        set => Set("scr_drivers", value);
+    }
+
     /// <summary>STICK STEERING - a gamepad stick's lean turns a vehicle by as much as it leans
     /// (rules WorldState.AnalogSteering); the player's games only, never the attract demo. Default off. Original / Analog.</summary>
     public static bool AnalogSteering

@@ -184,8 +184,23 @@ public sealed class ScrLeague
         catch (JsonException) { return null; }
     }
 
-    /// <summary>The original's drivers by id (game_data/scr/drivers.json, exported from the original disk): name and traits byte. Null
-    /// when the file is not there.</summary>
+    /// <summary>STUNTIN DRIVERS: HUNTER - the eleven opponents are Hunter's own people under names of their own (HunterNames,
+    /// faces from game_data/scr/drivers_hunter); their driving traits, skill and dice stay the original's. Set by the shell
+    /// from its setting.</summary>
+    public static bool HunterCast;
+
+    /// <summary>The Hunter cast's names by the original's driver id: Hot Rod, Whizz Kid, Bad Guy, The Dodger, Big Ed, Max Boost,
+    /// Dare Devil, High Flyer, Bully Boy, Jumping Jack, Road Hog - as an enemy soldier, the comrade, the general's head, the
+    /// green monk, the injured soldier, the professor, the sun goddess, mad bill, the grim reaper, the prisoner, the old man.</summary>
+    public static readonly string[] HunterNames =
+        ["Hot Shot", "Whizz Comrade", "General Mayhem", "Maniac Monk", "Bandaged Ed", "Professor Boost",
+         "Sun Goddess", "High Flyer", "Da Reaper", "Jailbreak Jack", "Grandpa Hog"];
+
+    /// <summary>The Hunter cast's faces: game_data/scr/ this folder / NN.png, 72 x 44 as the original's.</summary>
+    public const string HunterFaces = "drivers_hunter";
+
+    /// <summary>The drivers by id (game_data/scr/drivers.json, exported from the original disk): name and traits byte - with
+    /// HunterCast, the Hunter cast's names. Null when the file is not there.</summary>
     public static (string Name, int Traits)[]? Drivers(string dataDir)
     {
         var path = Path.Combine(dataDir, "scr", "drivers.json");
@@ -193,6 +208,8 @@ public sealed class ScrLeague
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var list = doc.RootElement.GetProperty("drivers").EnumerateArray()
             .Select(e => (e.GetProperty("name").GetString() ?? "", e.GetProperty("traits").GetInt32())).ToArray();
-        return list.Length == Count ? list : null;
+        if (list.Length != Count) return null;
+        if (HunterCast) for (var i = 0; i < HunterNames.Length && i != Player; i++) list[i] = (HunterNames[i], list[i].Item2);
+        return list;
     }
 }
