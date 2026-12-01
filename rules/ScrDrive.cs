@@ -187,7 +187,8 @@ public sealed class ScrDrive
     string Who(WorldState s) => this == s.ScrDrive ? "P" : "A";
     static readonly string[]? TraceSpan = Environment.GetEnvironmentVariable("HUNTER_TRACE")?.Split(':');
     /// <summary>Checks: HUNTER_SCR_DUMP=tick|file writes the player's car memory (ScrCar.Ram) before its first pass at or
-    /// after that tick.</summary>
+    /// after that tick; HUNTER_SCR_DUMP=from-to|folder before every pass in that span, as folder/pass_BLANK.bin (with the
+    /// pass's stick in pass_BLANK.txt).</summary>
     static readonly string[]? Dump = Environment.GetEnvironmentVariable("HUNTER_SCR_DUMP")?.Split('|');
     bool _dumped;
     bool Tracing(WorldState s) => TraceSpan is [var a, var b, var w] && int.TryParse(a, out var from) && int.TryParse(b, out var to)
@@ -545,6 +546,13 @@ public sealed class ScrDrive
                 _dumped = true;
                 File.WriteAllBytes(path, c.Ram);
                 Log(s, $"dump {path}");
+            }
+            if (Dump is [var span, var folder] && span.Split('-') is [var f0, var t0] && int.TryParse(f0, out var spanFrom) && int.TryParse(t0, out var spanTo)
+                && this == s.ScrDrive && s.BlankCount >= spanFrom && s.BlankCount <= spanTo)
+            {                                                                   // checks: every pass's memory and stick
+                Directory.CreateDirectory(folder);
+                File.WriteAllBytes(Path.Combine(folder, $"pass_{s.BlankCount}.bin"), c.Ram);
+                File.WriteAllText(Path.Combine(folder, $"pass_{s.BlankCount}.txt"), $"{flags}");
             }
             c.Input(flags);
             // the steering wheel drawn (the record's steering byte, as Hunter's own cars: + turns the heading up): measured on both
