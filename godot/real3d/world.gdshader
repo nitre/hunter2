@@ -39,9 +39,10 @@ void fragment() {
     // the sea with SEA: LIVING (ENHANCEMENT - world_colour.gdshaderinc sea_rgb8): its colour worked out per pixel;
     // SEA: ORIGINAL and the sky backdrop: their one colour. The flat sea plane runs up to the eye line, but the
     // original's sea starts below its own edge (sky_line 5): above that the plane shows the sky's band there
-    int idx = force_idx == 16 && floor(FRAGCOORD.y) <= sky_line(5) ? 15 : force_idx;
+    vec4 sf = sky_frag(FRAGCOORD);                                   // the pixel's place in the unturned sky (world_colour.gdshaderinc)
+    int idx = force_idx == 16 && floor(sf.y) <= sky_line(5) ? 15 : force_idx;
     bool backdrop = idx == 15 && force_idx == 15;
-    int gx = int(floor(FRAGCOORD.x / gpu_px_x)), gy = int(floor(FRAGCOORD.y / gpu_px));
+    int gx = int(floor(sf.x / gpu_px_x)), gy = int(floor(sf.y / gpu_px));
     int cloud = backdrop ? cloud_at(gx, gy) : 0;                     // CLOUDS: on the sky backdrop only
     if (force_idx == 16 && land_plane) {                             // the land's colour at this point, up to the plane's real horizon
         int pc = view_faded(dust_word(ivec2(int(floor(sea_at.x)), int(floor(-sea_at.y))), 1024, 128), fade_level);
@@ -50,11 +51,12 @@ void fragment() {
     } else
     {
     // (no sea: the sky's lowest band is the haze over the sea's edge, in the sea's blue - the band above it runs down instead)
-    vec4 sky_at = FRAGCOORD;
+    vec4 sky_at = sf;
     if (land_plane && backdrop) sky_at.y = min(sky_at.y, sky_line(4));
-    ALBEDO = cloud > 0 ? to_linear(cloud_rgb8(world_rgb8(15, sky_at), cloud) / 255.0)
-           : backdrop && cloud_on ? to_linear(night_rgb8(world_rgb8(15, sky_at), gx, gy) / 255.0)   // CLOUDS' night: the stars and the moon, behind the clouds (stars.gdshaderinc)
+    ALBEDO = cloud > 0 ? to_linear(cloud_rgb8(world_rgb8_sky(15, sky_at), cloud) / 255.0)
+           : backdrop && cloud_on ? to_linear(night_rgb8(world_rgb8_sky(15, sky_at), gx, gy) / 255.0)   // CLOUDS' night: the stars and the moon, behind the clouds (stars.gdshaderinc)
            : idx == 16 && sea_living ? sea_albedo(FRAGCOORD, sea_at, cam_interior ? 0.0 : depth_)
-                                     : world_albedo(idx, backdrop ? sky_at : FRAGCOORD);
+           : backdrop ? to_linear(world_rgb8_sky(15, sky_at) / 255.0)
+                      : world_albedo(idx, FRAGCOORD);
     }
 }

@@ -214,13 +214,31 @@ vec3 sky_flat(float y, float fx) {    // the original's six flat bands at viewpo
 // idx 0-14 the palette, 15 the sky band at this pixel row, 16 the sea (the last band's colour); 32-46 palette colour
 // idx - 32 at half brightness (the sun's shades, sunshade.gdshaderinc); 64-78 colour idx - 64 as fire (not darkened).
 // The colour as 0..255 a channel (world_albedo's, before the display's linear step).
-vec3 world_rgb8(int idx, vec4 fragcoord) {
+// The lens turned round its axis (Real3DView.Roll, STUNTIN's in-car view): the sky's rows are rows of the unturned
+// picture, so a pixel's sky place is the pixel turned back about the lens's centre (lens_pivot, viewport pixels),
+// turned in the picture's own square measure (a viewport column is 1 / gpu_wide of the world a row is: wide_projection).
+uniform float lens_roll = 0.0;
+uniform vec2 lens_pivot = vec2(0.0);
+
+vec4 sky_frag(vec4 f) {
+    if (lens_roll == 0.0) return f;
+    vec2 d = f.xy - lens_pivot;
+    d.x /= gpu_wide;
+    float c = cos(lens_roll), s = sin(lens_roll);
+    f.xy = lens_pivot + vec2((c * d.x + s * d.y) * gpu_wide, c * d.y - s * d.x);
+    return f;
+}
+
+// world_rgb8 with the pixel already at its sky place (sky_frag)
+vec3 world_rgb8_sky(int idx, vec4 fragcoord) {
     if (idx >= 64) return view_nib_fire(idx - 64) * 17.0;
     if (idx >= 32) return view_nib_half(idx - 32) * 17.0;
     vec3 nib = idx < 15 ? view_nib(idx) : idx == 16 ? sky_nib_x(6, fragcoord.x) : sky_nib(0);
     if (idx == 15) return sky_steps ? sky_aga(floor(fragcoord.y), fragcoord.x) : sky_flat(floor(fragcoord.y), fragcoord.x);
     return nib * 17.0;
 }
+
+vec3 world_rgb8(int idx, vec4 fragcoord) { return world_rgb8_sky(idx, idx == 15 || idx == 16 ? sky_frag(fragcoord) : fragcoord); }
 
 // The sky the living sea mirrors: SKY: SMOOTH's six bands (not the sky's ten), or the flat ones.
 vec3 sky_sea_rgb8(float y, float fx) { return sky_steps ? sky_six_at(int(floor(y / gpu_px)), height0e, fx) : sky_flat(y, fx); }
