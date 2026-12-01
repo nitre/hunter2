@@ -263,6 +263,8 @@ public sealed partial class Real3DView : Node
         Variant palRaw = pal.View, skyRaw = pal.Sky;                    // turned into the card's arrays once a frame, not once a material
         var (sunElev, sunAz) = SunPath(Gpu.Clock.Hour, Gpu.Clock.Minute);     // SKY's time of day: none indoors
         bool todOn = skyTime && !interior;
+        // the lens's centre in viewport pixels: halfway across, and down by the frustum's offset (Lens: the eye line, game row $2E)
+        var lensPivot = new Vector2(vp.X / 2f, vp.Y * (0.5f + Lens.Offset.Y / Lens.Size));
         float todYaw = Free?.Yaw ?? Yaw;
         foreach (var m in painted)
         {
@@ -282,6 +284,8 @@ public sealed partial class Real3DView : Node
             m.SetShaderParameter("gpu_px", (float)scale);
             m.SetShaderParameter("gpu_px_x", scaleX);                // a game column: wider than a row in the TV looks
             m.SetShaderParameter("gpu_wide", scaleX / scale);        // the projection's sideways squeeze (world_colour.gdshaderinc wide_projection)
+            m.SetShaderParameter("lens_roll", Roll);                 // the sky turned with the lens (world_colour.gdshaderinc sky_frag)
+            m.SetShaderParameter("lens_pivot", lensPivot);
             m.SetShaderParameter("haze_mode", haze);                 // HAZE: off / bands / fine
             m.SetShaderParameter("haze_far", hazeFar);               // the chosen distance's far edge (ViewDistance.FarEdge)
             m.SetShaderParameter("sea_living", livingSea);           // SEA: original / living (the sea plane and the card's coast water)
