@@ -168,6 +168,7 @@ public partial class GameView : Node2D
             else if (Settings.GroundSeed == "last" && Settings.LastGroundSeed >= 0) groundSeed = (ushort)Settings.LastGroundSeed;
             GD.Print($"HUNTER: ground seed {groundSeed?.ToString() ?? "the world's"}, relief {FineGround.Reliefs[Math.Clamp(Settings.GroundRelief, 0, FineGround.Reliefs.Count - 1)].Name}");
         }
+        ScrWild.On = Settings.ScrWildlife || System.Environment.GetEnvironmentVariable("HUNTER_SCR_WILD") is not null;   // read as the face is built (the switch: checks)
         play = loaded is null ? new Play(d, mode, soldier: soldier, fullerWorld: fuller, players: Settings.Players, maths32: Settings.Maths32, finerGround: demo ? 0 : Settings.FinerGround, fixSpikes: Settings.FixSpikes, groundSeed: groundSeed, relief: Settings.GroundRelief, planet: !demo && Settings.Planet && Settings.Renderer == "3d", scrTrack: scrTrack, sandIsland: sandIsland) { AnimEveryBlanks = A500PassBlanks }   // ENHANCEMENT: the fuller world, the player's new games only - a demo is a new game too and plays its authored world; a loaded game's grid is the saved one; players = 2 spawns the second soldier (mp_two_soldiers)
                               : new Play(d, loaded) { AnimEveryBlanks = A500PassBlanks };
         if (demo) Rules.Demo.Start(play.State);                                        // RunDemo $22D6
@@ -2959,6 +2960,7 @@ public partial class GameView : Node2D
             case "handling": Settings.WeightyHandling = label == "WEIGHTY"; if (play is not null && !play.State.DemoMode) play.WeightyHandling = Settings.WeightyHandling; break;   // how land vehicles drive; never the attract demo
             case "scr_opponent": Settings.ScrRailOpponent = label == "ORIGINAL"; break;   // read at the next race
             case "scr_drivers": Settings.ScrHunterDrivers = label == "HUNTER"; ScrLeagueRun.CastChanged(); break;   // the league's names and faces at once
+            case "scr_wildlife": Settings.ScrWildlife = label == "ON"; break;   // read as the next game's face is built
             case "analog_steering": Settings.AnalogSteering = label == "ANALOG"; if (play is not null && !play.State.DemoMode) play.AnalogSteering = Settings.AnalogSteering; break;   // input, not a look; never the attract demo
             case "aiming": Settings.AimReticle = label == "RETICLE"; if (play is not null && !play.State.DemoMode) play.AimReticle = Settings.AimReticle; break;   // input, not a look; never the attract demo
             case "bullet_box": Settings.BulletBox = label == "SMALL"; if (play is not null && !play.State.DemoMode) play.BulletBox = Settings.BulletBox; break;   // new bullets; never the attract demo
@@ -3034,6 +3036,7 @@ public partial class GameView : Node2D
         "handling" => Settings.WeightyHandling ? "WEIGHTY" : "ORIGINAL",
         "scr_opponent" => Settings.ScrRailOpponent ? "ORIGINAL" : "REAL CAR",
         "scr_drivers" => Settings.ScrHunterDrivers ? "HUNTER" : "ORIGINAL",
+        "scr_wildlife" => Settings.ScrWildlife ? "ON" : "OFF",
         "analog_steering" => Settings.AnalogSteering ? "ANALOG" : "ORIGINAL",
         "aiming" => Settings.AimReticle ? "RETICLE" : "ORIGINAL",
         "bullet_box" => Settings.BulletBox ? "SMALL" : "ORIGINAL",

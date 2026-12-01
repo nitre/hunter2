@@ -170,18 +170,7 @@ public static class Fill
             var air = ty == Gull || ty == Vulture;                       // the flock stays together
             if (!air && NearAny(x, z, occupied, RecordKeep)) return false;
             cellRecs[cr, cc]++;
-            var rec = new byte[RecordBytes];
-            var cls = 2;                                                 // the kind word: the highest class
-            for (var i = 3; i < 12; i++)                                 // base at $81BA <= the type, like
-                if (typeTable[i] <= ty) cls = i;                         // today's records (a tree's word 7 = $72)
-            rec[0] = (byte)(ty - typeTable[cls]);
-            rec[1] = (byte)cls;
-            var w = SpawnWord(ty);
-            rec[4] = (byte)(w >> 8); rec[5] = (byte)w;
-            rec[6] = (byte)(x >> 8); rec[7] = (byte)x;                   // $81EE: x = bytes 6-7
-            rec[8] = (byte)(y >> 8); rec[9] = (byte)y;                   // y = 8-9
-            rec[10] = (byte)(z >> 8); rec[11] = (byte)z;                 // z = 10-11
-            added.Add(rec);
+            added.Add(Record(ty, x, y, z, typeTable));
             occupied.Add((x, z));
             return true;
         }
@@ -646,6 +635,23 @@ public static class Fill
             }
         }
         return added;
+    }
+
+    /// <summary>A placed record of type ty at (x, y, z), as today's records are written.</summary>
+    public static byte[] Record(int ty, int x, int y, int z, int[] typeTable)
+    {
+        var rec = new byte[RecordBytes];
+        var cls = 2;                                                 // the kind word: the highest class
+        for (var i = 3; i < 12; i++)                                 // base at $81BA <= the type, like
+            if (typeTable[i] <= ty) cls = i;                         // today's records (a tree's word 7 = $72)
+        rec[0] = (byte)(ty - typeTable[cls]);
+        rec[1] = (byte)cls;
+        var w = SpawnWord(ty);
+        rec[4] = (byte)(w >> 8); rec[5] = (byte)w;
+        rec[6] = (byte)(x >> 8); rec[7] = (byte)x;                   // $81EE: x = bytes 6-7
+        rec[8] = (byte)(y >> 8); rec[9] = (byte)y;                   // y = 8-9
+        rec[10] = (byte)(z >> 8); rec[11] = (byte)z;                 // z = 10-11
+        return rec;
     }
 
     /// <summary>The word today's records carry at bytes 4-5 per placed type, copied from the
