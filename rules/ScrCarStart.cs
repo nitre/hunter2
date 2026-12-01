@@ -52,9 +52,9 @@ public sealed partial class ScrCar
     bool _ownLane;
     int _lane;
 
-    /// <summary>The move aside that hangs the car level before the roll's levelling swings it in to its own lane: the
-    /// original's $A0 takes its car from the road's middle to where the start roll is level ($2C00 >> 5 across); the lane
-    /// stands where the end roll is level ($1000 >> 5), so the rest of that way.</summary>
+    /// <summary>The move aside at a race's start with two cars side by side (ours): the original's $A0 scaled by
+    /// ($2C00 - $1000) / $2C00, the start roll's share above the end roll. The original's own car, moved its full $A0 from
+    /// the road's middle, hangs 160-250 across off centre and tilted 6-21 degrees.</summary>
     const int LaneAside = 0xA0 * (0x2C00 - 0x1000) / 0x2C00;
 
     /// <summary>The crane's roll side: the side the car went off (trackSideIndicator); a race's start hangs from the right.</summary>
