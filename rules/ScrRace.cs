@@ -112,6 +112,7 @@ public static class ScrRace
         if (d >= TouchApart || Math.Abs(by - ay) >= TouchHeight || d < 1e-6) return;
         if (!kick) return;                                                   // the push, the momentum and the kicks: once per its pass
         Touches++;
+        da.Contact = db.Contact = true;                                      // each car's original touch (the kicks, the damage) on its next pass
         double nx = dx / d, nz = dz / d;
         // apart: half the overlap each, along the line between them
         var push = (TouchApart - d) / 2 * 4096;

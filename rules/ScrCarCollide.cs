@@ -51,8 +51,11 @@ public sealed partial class ScrCar
     }
 
     /// <summary>handleOpponentPositioning's first part ($636C0): the slipstream (draftingTimer) and, close and level with the
-    /// other car on the road, the touch (calculateOpponentCollisionForces); else the touch's state cleared.</summary>
-    public void OpponentTouch()
+    /// other car on the road, the touch (calculateOpponentCollisionForces); else the touch's state cleared. contact: the
+    /// bodies really met this pass (ScrRace.Touch) - the original's test was for its rail opponent, which never stayed
+    /// alongside; against a real car running beside it, it held for hundreds of passes with no touch at all, the crunch and
+    /// the damage every pass. The rail opponent passes true: the original's test alone.</summary>
+    public void OpponentTouch(bool contact = true)
     {
         var d2 = 0;
         B(draftingTimer, 0);
@@ -66,7 +69,7 @@ public sealed partial class ScrCar
         int near = B(opponentDistance + 1);
         if (near < 0x40 && (Neg(B(opponentAheadFlag)) || B(playerOpponentLateralDistance) < 0x32))
             B(draftingTimer, B(draftingTimer) - 1);
-        var touch = near < 0x10 && B(playerOpponentLateralDistance) < 0x32
+        var touch = contact && near < 0x10 && B(playerOpponentLateralDistance) < 0x32
                     && (B(lateralRoadPosition) < 1 || B(lateralRoadPosition) == 1 && B(lateralRoadPosition + 1) < 0x80);
         if (touch) { OpponentCollision(); return; }
         B(opponentCollisionTimer, 0);

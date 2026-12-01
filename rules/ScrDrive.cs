@@ -89,6 +89,9 @@ public sealed class ScrDrive
     /// <summary>The car's place round the lap at its last two passes (ScrCar.LapPlace).</summary>
     int _lapWas, _lapNow;
 
+    /// <summary>The bodies met on the last pass beat (ScrRace.Touch), for this car's next original touch (Opponent).</summary>
+    public bool Contact;
+
     void Opponent(WorldState s)
     {
         var c = Car;
@@ -100,7 +103,8 @@ public sealed class ScrDrive
         var gone = Math.Min(other._acc + (other._lastBlank == s.BlankCount ? 0 : Rate), 1);
         var step = other._lapNow - other._lapWas;
         c.PlayerDistance(Math.Abs(step) < 0x100 ? (int)Math.Round(step * gone) : 0);
-        c.OpponentTouch();
+        c.OpponentTouch(Contact);                                           // the original's touch only when the bodies met
+        Contact = false;
         if (c.B(ScrCar.draftingTimer) != 0) DraftPasses++;
     }
 
