@@ -427,14 +427,6 @@ public static class Settings
         set => Set("scr_drivers", value);
     }
 
-    /// <summary>STUNTIN WILDLIFE - Hunter's cows and rabbits in the Stuntin' infield and gulls circling over the jumps (rules
-    /// ScrWild). Default off. Off / On.</summary>
-    public static bool ScrWildlife
-    {
-        get => (bool)Get("scr_wildlife", false);
-        set => Set("scr_wildlife", value);
-    }
-
     /// <summary>STICK STEERING - a gamepad stick's lean turns a vehicle by as much as it leans
     /// (rules WorldState.AnalogSteering); the player's games only, never the attract demo. Default off. Original / Analog.</summary>
     public static bool AnalogSteering
