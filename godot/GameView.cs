@@ -365,6 +365,22 @@ public partial class GameView : Node2D
         };
         Objects.Wrecked = (record, carry) =>                                             // STUNTIN: a wreck comes apart going the way it went
         {
+            // the break-up starts where the car was drawn: its body's lift and its springs' sink (WheelCheck), which the
+            // pieces' rows don't carry (racer_parts is the live rows')
+            var model = record[0x25] == CarInside.Jeep ? card.JeepRacerModel : card.RacerModel;
+            for (var r = 0; r < Math.Min(play.State.Entities.Count, racerLift.Length); r++)
+            {
+                var e = play.State.Entities.All[r];
+                if (!card.RacerRows.Contains(r) || e.UW(0x4A) != (record[0x4A] << 8 | record[0x4B]) || e.UW(0x4E) != (record[0x4E] << 8 | record[0x4F])) continue;
+                var drawn = (int)Math.Round(racerLift[r] - racerBodyDrawn[r] * SizeOf(model));
+                foreach (var at in new[] { 0x4C, 0x74 })
+                {
+                    var v = (short)(record[at] << 8 | record[at + 1]) + drawn;
+                    record[at] = (byte)(v >> 8); record[at + 1] = (byte)v;
+                }
+                GD.Print($"HUNTER: wreck drawn {drawn:+0;-0} (lift {racerLift[r]}, springs {racerBodyDrawn[r]})");
+                break;
+            }
             card.AddBlast(record, GameClock(), carry: carry);
             GD.Print($"HUNTER: wreck at frame {Audio.Frame}, type {record[4] << 8 | record[5]:X2}, carrying {carry.X:F1},{carry.Y:F1},{carry.Z:F1}");
             if (System.Environment.GetEnvironmentVariable("HUNTER_SCR_WRECKREAD") is not null) ReadWreck(card, card.LastBlastRow, record[0x25] == CarInside.Jeep ? card.JeepRacerModel : card.RacerModel);
