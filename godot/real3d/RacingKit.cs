@@ -41,9 +41,11 @@ public static class RacingKit
     public const double Size = 2;
     /// <summary>The eye's height in the model (GameView.HeadY).</summary>
     const int EyeY = 52 + SeatRaise;
-    /// <summary>The steering wheel's hub, under the eye: from it (z -16) through the in-car lens's 45 degrees the rim's top
-    /// (HubY + 5.5, 34 units ahead) lands near the view's bottom row, under the engine's line - the rim's top edge and the hands there.</summary>
-    const int HubY = EyeY - 15;
+    /// <summary>The steering wheel's hub, under the eye: from it (z -16) through the in-car lens (row = 46 + 386 x drop / distance)
+    /// the rim's top (HubY + 6.2, 34 units ahead) lands on row ~100 of the view's 140 - the top of the rim and the hands on it
+    /// along the view's bottom, just over the engine's back edge (rows 100-106). (15 under the eye put the rim's top on row 147:
+    /// out of the picture.)</summary>
+    const int HubY = EyeY - 11;
     /// <summary>The seat's cushion once lowered by SeatRaise (CarInside's car cushion at 12).</summary>
     const int SeatCushion = 12 + SeatRaise;
     /// <summary>THE BODY: the tub's half width, the nose's (between the front wheels: their tyres' inner edges swing in to about
