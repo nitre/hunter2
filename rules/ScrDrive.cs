@@ -127,10 +127,12 @@ public sealed class ScrDrive
     /// a lap is counted - the first starts the race, each after it ends a lap (its time kept, the best), the last ends the
     /// race. Then updateLapTimer: the lap's clock runs from the line and stops at the race's end.</summary>
     void CountLap(WorldState s, ScrRoad road) =>
-        CountLap(s, (Car.B(ScrCar.offTrackStateFlags) & 0x40) == 0 ? Car.B(ScrCar.playerSegmentIndex) : -1, Car.B(0x1CA1D), Car.B(0x1CA32));
+        CountLap(s, (Car.B(ScrCar.offTrackStateFlags) & 0x40) == 0 ? Car.B(ScrCar.playerSegmentIndex) : -1, Car.B(0x1CA1D), Car.B(0x1CA32),
+                 (ushort)Car.W(ScrCar.trackProgressionByte));
 
-    /// <summary>The laps from the piece the car is on (-1 off the track), the finish piece and the lap line's.</summary>
-    void CountLap(WorldState s, int piece, int finish, int line)
+    /// <summary>The laps from the piece the car is on (-1 off the track), the finish piece and the lap line's, and how far
+    /// along its piece it is (trackProgressionByte; the rail opponent's opponentSubSegmentProgress).</summary>
+    void CountLap(WorldState s, int piece, int finish, int line, int along)
     {
         if (ShowLast > 0) ShowLast--;
         if (piece >= 0)
@@ -143,6 +145,13 @@ public sealed class ScrDrive
                 LapJustDone = Lap;
                 if (Lap > 1)
                 {
+                    // updateOpponentLapTime ($6181E, either car): still in the line piece's first strip, the lap gains
+                    // (255 - its way along) x $0D / 256 hundredths - less the more of the pass it has already driven past the line
+                    if (along >> 8 == 0)
+                    {
+                        var add = ((along & 0xFF) ^ 0xFF) * 0x0D >> 8;
+                        LapTick(add >= 0x0A ? add + 6 : add);
+                    }
                     LastLap = LapPasses;
                     if (BestLap < 0 || LapPasses < BestLap) BestLap = LapPasses;
                     ShowLast = ShowLastFor;
@@ -160,12 +169,13 @@ public sealed class ScrDrive
     /// playerStatsArray).</summary>
     int _sub, _sec, _min;
 
-    /// <summary>updateLapTimer / incrementLapTimeBCD (7270): $13 hundredths a pass; 60 seconds a minute, at most 9.</summary>
-    void LapTick()
+    /// <summary>updateLapTimer / incrementLapTimeBCD (7270): $13 hundredths a pass (or the BCD given); 60 seconds a minute,
+    /// at most 9.</summary>
+    void LapTick(int bcd = 0x13)
     {
         static int Bcd(int a, int b, ref int carry) { var lo = (a & 15) + (b & 15) + carry; var c = lo > 9 ? 1 : 0; if (c != 0) lo -= 10; var hi = (a >> 4) + (b >> 4) + c; carry = hi > 9 ? 1 : 0; if (carry != 0) hi -= 10; return (hi << 4 | lo) & 0xFF; }
         var x = 0;
-        _sub = Bcd(_sub, 0x13, ref x);
+        _sub = Bcd(_sub, bcd, ref x);
         if (x != 0)
         {
             _sec = Bcd(_sec, 0, ref x);
@@ -583,7 +593,7 @@ public sealed class ScrDrive
                 if (onGrid) { c.PlayerDistance(); c.OpponentPositioning(); }
                 c.OpponentGeometry();
                 (_oppWas, _oppNow) = (_oppNow, OpponentPlace());
-                foreach (var a in s.ScrAi.Values) a.Drive.CountLap(s, c.B(ScrCar.opponentSegmentIndex), c.B(0x1CA1D), c.B(0x1CA32));
+                foreach (var a in s.ScrAi.Values) a.Drive.CountLap(s, c.B(ScrCar.opponentSegmentIndex), c.B(0x1CA1D), c.B(0x1CA32), (ushort)c.W(ScrCar.opponentSubSegmentProgress));
             }
             else Opponent(s);
             if (this == s.ScrDrive && road.Bridge is { } bridge)
