@@ -1,8 +1,8 @@
 namespace Hunter.Rules;
 
 /// <summary>STUNTIN WILDLIFE: Hunter's own animals on the Stuntin' face. A herd of cows and warrens of rabbits stand in
-/// the field the lap goes round, well off the road; a pair of gulls circles over each of the track's jumps
-/// (ScrRoad.Obstacles). The animals are the game's own records (Fill.Record) and live by their own behaviour; the gulls
+/// the field the lap goes round, well off the road; a pair of gulls circles beside each of the track's jumps
+/// (ScrRoad.Obstacles). None of them comes onto the road (Tick). The animals are the game's own records (Fill.Record) and live by their own behaviour; the gulls
 /// are held on their circles as VultureGraves holds its vultures. The race cars pass through them (Collisions): the
 /// original's physics knows nothing of them. Off - the default - the face has the car alone.</summary>
 public static class ScrWild
@@ -15,10 +15,12 @@ public static class ScrWild
     const int HerdOff = 4000;       // the herd's distance from the road
     const int Step = 512;           // the infield's sample grid
     const int Rise = 450;           // a gull's circle over the jump's top: just over a car's flight (it rises 250-380)
-    const int PairGap = 0x180;      // the two circle centres, one either side of the jump's middle
+    const int PairGap = 0x180;      // the two circle centres, either side of the jump's middle along the road
+    const int Side = 3000;          // the circles' distance off the road's middle line, beside the jump (a gull's loop is ~2000 across)
+    const int Fence = 900;          // no animal nearer the road's middle line than this (the road is 576 wide)
 
     /// <summary>The jumps' circle spots (x, height, z), set by Plan for the face's tick.</summary>
-    public static IReadOnlyList<(int X, int Y, int Z)> Posts { get; private set; } = [];
+    public static IReadOnlyList<(int X, int Y, int Z, int GX, int GZ)> Posts { get; private set; } = [];
 
     /// <summary>The face's new records: cows, rabbits, gulls. Empty when the setting is off or there is no road.</summary>
     public static List<byte[]> Plan(Ground ground, int[] typeTable)
@@ -58,18 +60,28 @@ public static class ScrWild
             }
         }
 
-        var posts = new List<(int, int, int)>();
+        var posts = new List<(int, int, int, int, int)>();
         foreach (var piece in road.Obstacles.Select(o => o.Piece).Distinct())
         {
             var secs = Enumerable.Range(0, mid.Length).Where(i => road.Piece[i] == piece).ToArray();
             if (secs.Length == 0) continue;
-            var (jx, jz) = ((int)mid[secs[secs.Length / 2]].Item1, (int)mid[secs[secs.Length / 2]].Item2);
+            var m = secs[secs.Length / 2];
+            var (ax, az) = (mid[(m + 1) % mid.Length].Item1 - mid[(m + mid.Length - 1) % mid.Length].Item1,
+                            mid[(m + 1) % mid.Length].Item2 - mid[(m + mid.Length - 1) % mid.Length].Item2);
+            var len = Math.Sqrt(ax * ax + az * az);
+            if (len == 0) continue;
+            (ax, az) = (ax / len, az / len);                            // along the road; the circle stands off to its side
+            var sides = new[] { 1, -1 }.Select(k => ((int)(mid[m].Item1 - k * az * Side), (int)(mid[m].Item2 + k * ax * Side))).ToArray();
+            var (cx, cz) = sides.MaxBy(c => RoadDistance(mid, c.Item1, c.Item2));   // the side clear of the rest of the lap
             var top = secs.Max(i => (int)Y((int)mid[i].Item1, (int)mid[i].Item2));
-            posts.Add((jx, top + Rise, jz));
-            added.Add(Fill.Record(Fill.Gull, jx + PairGap, top + Rise, jz, typeTable));
-            added.Add(Fill.Record(Fill.Gull, jx - PairGap, top + Rise, jz, typeTable));
+            var (gx, gz) = ((int)(ax * PairGap), (int)(az * PairGap));
+            posts.Add((cx, top + Rise, cz, gx, gz));
+            added.Add(Fill.Record(Fill.Gull, cx + gx, top + Rise, cz + gz, typeTable));
+            added.Add(Fill.Record(Fill.Gull, cx - gx, top + Rise, cz - gz, typeTable));
         }
         Posts = posts;
+        _line = mid;
+        Held.Clear();
         Console.WriteLine($"SCRWILD cows {added.Count(r => Kind(r, typeTable) == Fill.Cow)} rabbits {added.Count(r => Kind(r, typeTable) == Fill.Rabbit)} gulls {added.Count(r => Kind(r, typeTable) == Fill.Gull)}, infield points {field.Count}"
             + string.Concat(added.Select(r => $" | {Kind(r, typeTable):X2} {r[6] << 8 | r[7]},{(short)(r[8] << 8 | r[9])},{r[10] << 8 | r[11]} road {RoadDistance(mid, r[6] << 8 | r[7], r[10] << 8 | r[11]):F0}")));
         return added;
@@ -80,31 +92,43 @@ public static class ScrWild
     /// <summary>One of the kinds placed here.</summary>
     public static bool Animal(Entity e) => e.W(4) is Fill.Cow or Fill.Rabbit or Fill.Gull;
 
-    /// <summary>Once a pass on the Stuntin' face: each live gull flies the circle of its nearest jump, on the side of the
-    /// jump its slot gives (VultureGraves' circling).</summary>
+    static (double X, double Z)[] _line = [];
+    /// <summary>Each animal's slot -> its last place clear of the road (kind, x, z).</summary>
+    static readonly Dictionary<int, (int Kind, ushort X, ushort Z)> Held = new();
+
+    /// <summary>Once a pass on the Stuntin' face: each live gull flies the circle of its nearest jump (VultureGraves'
+    /// circling), and no animal comes onto the road - one that comes within Fence of the lap's middle line is put back
+    /// where it last stood clear.</summary>
     public static void Tick(WorldState s)
     {
         if (Posts.Count == 0 || s.Ground.Road is null) return;
         var log = s.BlankCount % 100 == 0;
         var line = log ? new System.Text.StringBuilder($"SCRWILD {s.BlankCount}") : null;
-        var me = s.Entities.All[0];
-        var near = int.MaxValue;                                        // the player's nearest gull (the larger of |dx| |dy| |dz|)
         for (var i = 1; i < s.Entities.Count; i++)
         {
             var e = s.Entities.All[i];
-            if (!e.Alive || !Animal(e)) continue;
+            if (!e.Alive || !Animal(e)) { Held.Remove(i); continue; }
             var (x, z) = (e.UW(0x4A), e.UW(0x4E));
-            if (e.W(4) == Fill.Gull)
+            var kind = e.W(4);
+            var road = RoadDistance(_line, x, z);
+            if (road < Fence)
+            {
+                if (Held.TryGetValue(i, out var back) && back.Kind == kind)
+                {
+                    e.SetW(0x4A, back.X); e.SetW(0x4E, back.Z);
+                    Console.WriteLine($"SCRWILD {s.BlankCount} fence {kind:X2} {i} at {road:F0}");
+                }
+            }
+            else Held[i] = (kind, x, z);
+            if (kind == Fill.Gull)
             {
                 var post = Posts.MinBy(p => Math.Max(Math.Abs(p.X - x), Math.Abs(p.Z - z)));
-                VultureGraves.Circle(e, post.X + (i % 2 == 0 ? PairGap : -PairGap), post.Z, post.Y);
-                line?.Append($" | gull {i} off {x - post.X},{e.W(0x4C) - post.Y},{z - post.Z}");
-                near = Math.Min(near, Math.Max(Math.Max(Math.Abs(x - me.UW(0x4A)), Math.Abs(z - me.UW(0x4E))), Math.Abs(e.W(0x4C) - me.W(0x4C))));
+                var k = i % 2 == 0 ? 1 : -1;
+                VultureGraves.Circle(e, post.X + k * post.GX, post.Z + k * post.GZ, post.Y);
             }
-            else line?.Append($" | {e.W(4):X2} {i} at {x},{e.W(0x4C)},{z}");
+            line?.Append($" | {kind:X2} {i} road {road:F0}");
         }
         if (line is not null) Console.WriteLine(line);
-        if (near < 1500) Console.WriteLine($"SCRWILD {s.BlankCount} gull near {near}");
     }
 
     /// <summary>Inside the lap's middle line (even-odd).</summary>
