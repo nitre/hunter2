@@ -80,7 +80,7 @@ public sealed partial class ScrCar
             var a = W(opponentWheelAcceleration + 2 * k);
             W(opponentWheelForce + 2 * k, (short)(d4 + a + (short)(a << 2)) >> 3);
         }
-        // a hopping driver (trait $04): its right rear wheel kicked up now and then while it rests
+        // a hopping driver (trait $04): its front wheel kicked up now and then while it rests
         if ((B(opponentBehaviorTraits + B(opponentID)) & 0x04) != 0
             && ((W(opponentWheelVelocities + 4) | W(opponentWheelForce + 4)) & 0xFFFC) == 0 && (Random() & 0x0F) == 0)
             W(opponentWheelVelocities + 4, 0xA0);
@@ -135,8 +135,9 @@ public sealed partial class ScrCar
     }
 
     /// <summary>processOpponentAI ($5BD1E): the slip - while its timer runs, the pattern table gives a nudge to the place it
-    /// is drawn at and its lane's push; else, ahead of the player on a straight that is not the last before a corner, a new
-    /// slip by the driver's number against a random 0-31 (a higher number slips more).</summary>
+    /// is drawn at and its lane's push; else, on the first straight pass after a corner (not behind the player, not on the
+    /// pieces marked before a listed jump), a new slip by the driver's number against a random 0-31 (a higher number slips
+    /// more).</summary>
     void OpponentAI()
     {
         if (B(aiEnabled) == 0) return;
@@ -190,7 +191,7 @@ public sealed partial class ScrCar
 
     /// <summary>updateOpponentAcceleration ($63B08): its speed changed by the target (less its own speed, twice and $23 more
     /// on a corner piece), less the drag (speed squared; less in the player's slipstream behind him), plus the road's
-    /// slope under it (front wheels' mean against the rear).</summary>
+    /// slope under it (the rear pair's mean against the front wheel).</summary>
     void OpponentAcceleration()
     {
         W(tempByte1, 0);
@@ -232,10 +233,11 @@ public sealed partial class ScrCar
         trackCoordinatesX = 0x1BD8E, distanceLookupTable = 0x1EF4A, interpolationBlendFactor = 0x5A54E,
         perpendicularOffsetY = 0x1BB2A;
 
-    /// <summary>setupTrackGeometryForFrame ($5A186): the opponent's place on its piece - $40 back from where it is along -
-    /// as the four corners of its footprint in the view's grid (trackCoordinatesX, +$20 the other axis: front left and
-    /// right, rear left and right, from the piece's edge points at its way along and its lane less / plus its width), and
-    /// the road's height under its two front wheels and its rear (boundsMinX / MaxX / MinY).</summary>
+    /// <summary>setupTrackGeometryForFrame ($5A186): the opponent's place on its piece - its rear axle $40 back from where it
+    /// is along - as the four corners of its footprint in the view's grid (trackCoordinatesX, +$20 the other axis: rear left
+    /// and right at $0A / $0E, from the piece's edge points at its way along and its lane less / plus its width; front left
+    /// and right at $10 / $14), and the road's height under its two rear wheels and its front one, half a strip on
+    /// (boundsMinX / MaxX / MinY).</summary>
     public void OpponentGeometry()
     {
         void Tables() { a4 = GeometryAt(W(primaryGeometryOffset)); a5 = GeometryAt(W(alternateGeometryOffset)); }
@@ -289,8 +291,8 @@ public sealed partial class ScrCar
         SW(ref d2, 0x0E); SW(ref d1, 8); SW(ref d0, W(adjustedDistanceValue)); Pair();
         void Curve() { if (Math.Abs((short)(W(splineControlPoint1) - W(splineControlPoint3))) >= 0x14) B(curveSmoothingFlag, 0x80); }
         Curve();
-        // calculateRoadEdgeControlPoints: the rear corners, one and a half times the front's width back along the car; the
-        // rear's height half a point further along, at its lane
+        // calculateRoadEdgeControlPoints: the front corners, one and a half times the rear axle's width on along the car; the
+        // front wheel's height half a strip further along, at its lane
         const int X = trackCoordinatesX;
         var dx = (short)(W(X + 0x0E) - W(X + 0x0A));
         W(tempAttenuatedValue, dx + (dx >> 1));

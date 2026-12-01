@@ -114,15 +114,18 @@ public sealed partial class ScrCar
         B(damageAccumulationActive, 0x80);
     }
 
-    /// <summary>applyOpponentCollisionForces (in the suspension step): the touch's kicks to the roll, pitch and yaw springs,
-    /// once, with the crunch (sample 2, then 5 passes quiet).</summary>
+    /// <summary>applyOpponentCollisionForces ($63E2E, in the suspension step): the touch's kicks, once - the along kick off
+    /// the opponent's speed (a word: past $7FFF it is 0), the up kick / 16 off its three wheels' speeds, all three to the
+    /// roll, pitch and yaw springs - with the crunch (sample 2, then 5 passes quiet).</summary>
     void ApplyCollision()
     {
         if (B(collisionSoundCooldown) != 0) B(collisionSoundCooldown, B(collisionSoundCooldown) - 1);
         if (B(collisionActiveFlag) == 0) return;
         B(collisionActiveFlag, 0);
-        var s = W(aiCurrentSpeed) - W(forwardOpponentCollisionForce);
+        var s = (short)(W(aiCurrentSpeed) - W(forwardOpponentCollisionForce));
         W(aiCurrentSpeed, s < 0 ? 0 : s);
+        var up = W(verticalOpponentCollisionForce) >> 4;
+        for (var k = 0; k < 6; k += 2) W(opponentWheelVelocities + k, W(opponentWheelVelocities + k) - up);
         OpponentPush = W(forwardOpponentCollisionForce);
         W(rollSpringAngle, W(rollSpringAngle) + W(lateralOpponentCollisionForce));
         W(pitchSpringAngle, W(pitchSpringAngle) + W(verticalOpponentCollisionForce));

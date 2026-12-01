@@ -120,7 +120,7 @@ public sealed partial class ScrCar
         W(visibilityAccumulator, (ushort)d3);
     }
 
-    /// <summary>calculateCameraTransform ($600F4) with convertCameraToGridSpace.</summary>
+    /// <summary>calculateCameraTransform ($60190) with convertCameraToGridSpace ($600A6).</summary>
     void CameraTransform()
     {
         SW(ref d0, (W(cameraAngleY) + 0x2000) & 0xC000);
@@ -171,7 +171,7 @@ public sealed partial class ScrCar
         else { L(rotatedCameraZ, 0x08000000 - x); L(rotatedCameraX, z); d0 = (uint)(0x08000000 - x); }
     }
 
-    /// <summary>getSegmentAtGridCoordinate ($5FDDA): false (carry) off the 16 x 16 grid; d0 the piece ($FF none), d1 the cell.</summary>
+    /// <summary>getSegmentAtGridCoordinate ($5FE04): false (carry) off the 16 x 16 grid; d0 the piece ($FF none), d1 the cell.</summary>
     bool SegmentAtGrid()
     {
         SB(ref d0, B(trackViewOffsetY) + B(gridLookupY));
@@ -186,7 +186,7 @@ public sealed partial class ScrCar
         return true;
     }
 
-    /// <summary>findSegmentBySubGridAdjustment ($5FF14): the neighbour cell the car's place inside its cell leans to.</summary>
+    /// <summary>findSegmentBySubGridAdjustment ($6001C): the neighbour cell the car's place inside its cell leans to.</summary>
     void SubGridAdjust()
     {
         B(tempByte4, (byte)d0); B(tempByte3, (byte)d2);
@@ -441,7 +441,7 @@ public sealed partial class ScrCar
     void Advance() { SB(ref d1, B(currentSegmentIndex) + 1); if (Bs(d1) >= (sbyte)B(numTrackSegments)) SB(ref d1, 0); B(currentSegmentIndex, (byte)d1); }
     void Retreat() { SB(ref d1, B(currentSegmentIndex) - 1); if (Bs(d1) < 0) SB(ref d1, B(numTrackSegments) - 1); B(currentSegmentIndex, (byte)d1); }
 
-    /// <summary>checkRoadBoundaries ($5FFFE + ...): 192 from the middle the side flag (the grind), 256 off the track (the
+    /// <summary>checkRoadBoundaries ($60246): 192 from the middle the side flag (the grind), 256 off the track (the
     /// restart timer $10 processed frames).</summary>
     void RoadBoundaries()
     {
