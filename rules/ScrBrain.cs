@@ -12,9 +12,7 @@ namespace Hunter.Rules;
 ///   overtake ($20) pulls out to the other side when behind it.
 /// - STICK: steered toward the road's way a strip ahead plus a share of the lane error, feathered (on for a share of the
 ///   passes in proportion to the want) - the original's corners need it: centred they turn too little, held too much.
-/// - REAL-CAR SENSE the original's fake needed none of: corners two speed steps slower; a gap kept to a car just ahead
-///   (longer the faster it closes), a lane clear of a car alongside (into a corner, tucked in behind it); closing on a car
-///   in its path it pulls out to pass (in a corner holds back to that car's speed); lined up in the middle before a crest,
+/// - REAL-CAR SENSE the original's fake needed none of: corners two speed steps slower; lined up in the middle before a crest,
 ///   straight at a jump and over a crest (but back in off an edge, and never on a corner); a run of jumps at the run's
 ///   highest speed, the boost there (wheels down, pointing down the road) while under it; off the throttle running wide in
 ///   a corner; a lane change turns it at most LaneTurn off the road's way, gentler the faster (off a corner's approach).
@@ -34,17 +32,6 @@ public sealed class ScrBrain
     readonly Dictionary<int, int> _shape = [];
     readonly HashSet<int> _inRun = [];                                       // pieces of a run of jumps (and the 3 before)
     int _pass;
-    /// <summary>A car this many strips ahead or fewer, and closer across than InPath (lanes, 0-255: the car is about 54 wide on
-    /// the 384-wide road), is in the way.</summary>
-    const int ClosingStrips = 8, InPath = 0x48;
-    /// <summary>A gap kept to a car ahead: two car lengths along the road (the car is 121 ground units long, 181 world), and
-    /// across within a car's width and a bit (81 wide, 122 world).</summary>
-    const int KeepBack = 360, SideBy = 150;
-    /// <summary>The gap grows by this (world units) per speed byte the car is faster than the one ahead: room to slow.</summary>
-    const int KeepPerSpeed = 40;
-    /// <summary>A car within this far along the road (world units, a car's length) is alongside; a lane Apart (lanes: a car's
-    /// width, 54, and a half) from it is kept.</summary>
-    const int Alongside = 180, Apart = 0x50;
     /// <summary>Near a jump, a heading off the road's way by more than this (a turn is $10000: about 3.3 degrees) is steered.</summary>
     const int JumpDeadZone = 600;
     /// <summary>Near a jump, a car closer to an edge than this lane (0-255; the car is about 54 wide) steers back in.</summary>
@@ -555,41 +542,14 @@ public sealed class ScrBrain
         var cornerNear = false;
         for (var k = 0; k <= 2; k++)
             if ((road.Steer[(piece + k) % road.Steer.Count].Flags & 0x80) != 0) { cornerNear = true; break; }
-        int? keepOff = null;                                                 // a lane clear of a car alongside
-        foreach (var o in others)
+        foreach (var o in others)                                            // the traits' lane choices near another car
         {
             var os = surface.StripAt(o.UW(0x4A), o.UW(0x4E), o.W(0x4C), ScrDrive.Reach);
             if (os < 0) continue;
             var ahead = (os - strip + n) % n;                                // strips the other car is ahead (wrapped)
             var behind = (strip - os + n) % n;
             var otherLane = Lane(o, os);
-            var otherSpeed = o.W(0x3E);                                      // ScrDrive's speed (carLocalVelocityZ >> 8, unsigned)
-            // NOT INTO THE CAR AHEAD (the original's opponent was a fake that drove through the player; this one is a real car):
-            // closing on a car just ahead in its path (lanes closer than a car's width and a bit), whatever its traits, it pulls
-            // out to pass on the other side - in a corner it holds back to that car's speed instead (near a jump it keeps both
-            // its speed and its line, below)
-            var closing = ahead > 0 && ahead <= ClosingStrips && Math.Abs(otherLane - myLane) < InPath && speed > otherSpeed;
-            // A GAP: a car less than KeepBack ahead along the road (and KeepPerSpeed more a speed byte it is slower) and less than
-            // SideBy across (world units), however fast: it eases off under that car's speed (touching cars take damage every pass)
-            var wa = surface.Way(strip) / 65536.0 * 2 * Math.PI;
-            double odx = o.UW(0x4A) - x, odz = o.UW(0x4E) - z;
-            double along = odx * Math.Sin(wa) + odz * Math.Cos(wa), across = odx * Math.Cos(wa) - odz * Math.Sin(wa);
-            if (along > 0 && along < KeepBack + Math.Max(0, speed - otherSpeed) * KeepPerSpeed && Math.Abs(across) < SideBy)
-            {
-                limit = Math.Min(limit, otherSpeed - 2); up = speed < limit; down = speed > limit + 2;
-                continue;
-            }
-            // ALONGSIDE (within a car's length along, two widths across): a lane Apart from it on its own side; into a corner
-            // with it a little ahead, it eases off and tucks in behind (side by side into a corner, the inside car slid out
-            // into the outside one and pushed it off)
-            if (Math.Abs(along) < Alongside && Math.Abs(across) < 2 * SideBy)
-            {
-                keepOff = myLane < otherLane ? Math.Max(EdgeLane, otherLane - Apart) : Math.Min(255 - EdgeLane, otherLane + Apart);
-                if (cornerNear && along > 0) { limit = Math.Min(limit, otherSpeed - 4); up = speed < limit; down = speed > limit + 2; }
-            }
-            if (closing && cornerNear) { limit = Math.Min(limit, otherSpeed); up = speed < limit; down = speed > limit + 2; }
-            else if (closing) target = otherLane < 128 ? 255 - EdgeLane : EdgeLane;
-            else if (ahead > 0 && ahead <= 6)                                // just ahead of me
+            if (ahead > 0 && ahead <= 6)                                     // just ahead of me
             {
                 if ((Traits & Overtake) != 0) target = otherLane < 128 ? 255 - EdgeLane : EdgeLane;   // pull out past it
                 else if ((Traits & Follow) != 0) target = otherLane;          // tuck in behind (not closing on it)
@@ -600,7 +560,6 @@ public sealed class ScrBrain
         if (cornerNear) target = 0x80;                                       // a corner within the next 2 pieces: the middle
         for (var k = 1; k <= LineUp; k++)                                    // LINED UP FOR A JUMP: a crest within LineUp strips: the
             if (Crests(road)[(strip + k) % n]) { target = 0x80; break; }     // middle, while it may still move (at the lip it may not)
-        if (keepOff is { } clear) target = clear;
         // RUNNING WIDE: on a corner, in the outer quarter of the road it comes off the throttle, past SafeLane it brakes (at the
         // grip's edge a car slides out a little each strip, and a long corner adds it up past the edge)
         if ((road.Steer[piece].Flags & 0x80) != 0)
