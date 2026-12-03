@@ -8,7 +8,7 @@ namespace Hunter;
 // HUNTER_LIVE's commands (Live.cs): read and change the running game. Numbers: decimal, or 0x hex.
 public partial class GameView
 {
-    readonly Live? live = System.Environment.GetEnvironmentVariable("HUNTER_LIVE") is { } port ? new Live(int.Parse(port)) : null;
+    readonly Live? live = OS.HasFeature("editor") && System.Environment.GetEnvironmentVariable("HUNTER_LIVE") is { } port ? new Live(int.Parse(port)) : null;   // never in an exported game
     FreeCamera? liveCam = HeldCamera();                    // cam: held over every other camera until "cam off"
 
     /// <summary>Recording only (HUNTER_CAM=x,y,z,yaw,pitch[,zoom], set by run_game --cam): the 3D camera held there for the whole
