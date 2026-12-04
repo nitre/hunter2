@@ -25,7 +25,44 @@ public static class ScrLeagueRun
     public static (ScrLeagueScreen.RaceReport? Race, int Round)? Played { get; set; }
     static ScrLeagueScreen.RaceReport? _report;
 
-    static string FilePath => ProjectSettings.GlobalizePath(System.Environment.GetEnvironmentVariable("HUNTER_SCR_LEAGUE") is { Length: > 0 } p ? p : "user://scr_league.json");
+    /// <summary>Checks: HUNTER_SCR_LEAGUE_AUTO runs the league without a player at the screens - the car picked, each round's
+    /// race started (or sat out), no pictures or results screens (the race itself is the autopilot's: HUNTER_SCR_AUTO).</summary>
+    public static readonly bool Auto = System.Environment.GetEnvironmentVariable("HUNTER_SCR_LEAGUE_AUTO") is { Length: > 0 };
+    /// <summary>Checks: HUNTER_SCR_LEAGUE_LOG names a file each round is appended to as one JSON line (the round's races, the
+    /// table and points, the player's race and its hits / restarts / wrecks, the season's moves).</summary>
+    static readonly string? LogPath = System.Environment.GetEnvironmentVariable("HUNTER_SCR_LEAGUE_LOG") is { Length: > 0 } lp ? lp : null;
+
+    static void LogRound(ScrLeague l, int season, int round, bool super, ScrLeagueScreen.RaceReport? race, int fromDivision)
+    {
+        if (LogPath is null) return;
+        var names = Names();
+        object Driver(int id) => new { id, name = names[id], points = l.Points(id), wins = l.Wins[id], races = l.Races[id], player = id == ScrLeague.Player };
+        var line = new
+        {
+            time = System.DateTime.Now.ToString("HH:mm:ss"), season, round = round + 1, super, division = ScrLeague.DivisionNames[fromDivision],
+            playerDivisionNow = ScrLeague.DivisionNames[l.PlayerDivision], news = News, champion = l.Champion,
+            seasonEnded = l.Round == 0 && l.Season > season, endedFrom = l.EndedFrom >= 0 ? ScrLeague.DivisionNames[l.EndedFrom] : null,
+            endedTo = l.EndedTo >= 0 ? ScrLeague.DivisionNames[l.EndedTo] : null,
+            race = race is { } r ? new
+            {
+                track = ScrIsland.Tracks[r.Track], opponent = names[r.Opponent],
+                me = new { finishedAt = r.Me.FinishedAt, bestLap = r.Me.BestLap, restarts = r.Me.Restarts, wrecked = r.Me.Wrecked, damage = r.Me.Damage },
+                them = new { finishedAt = r.Them.FinishedAt, bestLap = r.Them.BestLap, restarts = r.Them.Restarts, wrecked = r.Them.Wrecked, damage = r.Them.Damage },
+                events = ScrDrive.Events.ToArray(),
+            } : null,
+            results = l.Last.Select(x => new { division = ScrLeague.DivisionNames[x[0]], track = ScrIsland.Tracks[ScrLeague.DivisionTracks[x[0]][round & 1]], winner = names[x[1]], loser = names[x[2]], point = names[x[3]] }).ToArray(),
+            divisions = Enumerable.Range(0, ScrLeague.Divisions).Reverse().Select(d => new
+            {
+                name = ScrLeague.DivisionNames[d],
+                drivers = Enumerable.Range(0, 3).Select(i => Driver((l.Round == 0 ? l.Table : l.Standing)[ScrLeague.DivisionBase[d] + i])).ToArray(),
+            }).ToArray(),
+        };
+        try { System.IO.File.AppendAllText(LogPath, System.Text.Json.JsonSerializer.Serialize(line) + "\n"); }
+        catch (System.IO.IOException e) { GD.PrintErr($"HUNTER: the league log could not be written: {e.Message}"); }
+        ScrDrive.Events.Clear();
+    }
+
+    static string FilePath =>ProjectSettings.GlobalizePath(System.Environment.GetEnvironmentVariable("HUNTER_SCR_LEAGUE") is { Length: > 0 } p ? p : "user://scr_league.json");
 
     /// <summary>The league: the saved one, else a new one with fresh dice.</summary>
     public static ScrLeague League
@@ -89,9 +126,11 @@ public static class ScrLeagueRun
         if (Race is null) return false;
         var l = League;
         var before = l.PlayerDivision;
+        int season = l.Season, round = l.Round; var super = l.Super;
         Played = (_result is null ? null : _report, l.Round);
         l.Play(_result);
         News = ScrLeagueScreen.News(l, Names(), before);
+        LogRound(l, season, round, super, _result is null ? null : _report, before);
         Race = null; _result = null; _report = null; _after = 0;
         Save();
         return true;
@@ -102,9 +141,11 @@ public static class ScrLeagueRun
     {
         var l = League;
         var before = l.PlayerDivision;
+        int season = l.Season, round = l.Round; var super = l.Super;
         Played = (null, l.Round);
         l.Play(null);
         News = ScrLeagueScreen.News(l, Names(), before);
+        LogRound(l, season, round, super, null, before);
         Save();
     }
 

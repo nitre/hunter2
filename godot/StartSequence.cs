@@ -383,6 +383,7 @@ public partial class StartSequence : Node2D
         while (true)
         {
             var l = ScrLeagueRun.League;
+            if (l.Car == 0 && ScrLeagueRun.Auto) { l.Car = ScrRace.Car; ScrLeagueRun.Save(); }   // checks: the car without asking
             if (l.Car == 0)                                                      // a new league: its car first, kept for the whole league
             {
                 var chosen = false;
@@ -396,6 +397,8 @@ public partial class StartSequence : Node2D
                 foreach (var f in RacePicture(shown0, shown0 switch { ScrResultScene.Kind.Won => "You beat Road Hog", ScrResultScene.Kind.Lost => "Road Hog beat you",
                     ScrResultScene.Kind.Promoted => "Up to Division III", _ => "Your car is out of the race" })) yield return f;
             }
+            if (ScrLeagueRun.Played is not null && ScrLeagueRun.Auto) ScrLeagueRun.Played = null;   // checks: no pictures or results screens
+            if (l.Champion && ScrLeagueRun.Auto) { GD.Print("HUNTER: league auto - champion, stopped"); yield break; }
             if (ScrLeagueRun.Played is { } played)                               // the round just played: its picture, its results
             {
                 ScrLeagueRun.Played = null;
@@ -418,6 +421,15 @@ public partial class StartSequence : Node2D
             faces = shown.Select(f => (FaceImage(f.Id), f.X, f.Y)).Where(f => f.Item1 is not null).Select(f => (f.Item1!, f.X, f.Y)).ToList();
             picture = art.Pixels;
             var handler = 0;
+            if (ScrLeagueRun.Auto)                                               // checks: the round's race, or sat out, without asking
+            {
+                faces = null; picture = null;
+                if (l.PlayerRace is null) { ScrLeagueRun.SitOut(); continue; }
+                if (ScrLeagueRun.Next(data.Directory) is not { } auto) { GD.Print("HUNTER: league auto - no race set up, stopped"); yield break; }
+                ScrLeagueRun.Race = auto.Opponent;
+                ScrTrack = auto.Track;
+                yield break;
+            }
             foreach (var f in Menu(buttons, "scr_league", h => handler = h)) yield return f;
             faces = null;
             picture = null;
