@@ -72,13 +72,16 @@ public sealed class ScrBrain
     /// (Hump Back's: ~13500 against ~16000 needed; High Jump's spike wants the corner's whole run-up) and lands on the far lip.</summary>
     const int JumpCornerLift = 0x0B, IntoJumpStrips = 25;
     readonly HashSet<int> _jumpCorners = [];
-    static bool IntoJump(ScrRoad road, int piece) => JumpAfter(road, piece) >= 0;
+    bool IntoJump(ScrRoad road, int piece) => JumpAfter(road, piece) >= 0;
     /// <summary>Corners into a jump over a spike: no running wide there - the jump needs all the speed the corner gives
     /// (SpikeJumps; High Jump's car stays on the road through its corner flat out).</summary>
     readonly HashSet<int> _spikeCorners = [];
-    /// <summary>The jump a corner leads straight into (IntoJump), or -1.</summary>
-    static int JumpAfter(ScrRoad road, int piece)
+    /// <summary>The jump a corner leads straight into (IntoJump) - a listed one, or a trench's lip (a gap a car must fly
+    /// too: Draw Bridge's at piece 12, right after a corner, wants ~$4C at its lip and the corner speed gave $46) - its
+    /// piece, or -1.</summary>
+    int JumpAfter(ScrRoad road, int piece)
     {
+        var trench = Trenches(road);
         int n = road.Sections.Count, pieces = road.Steer.Count, last = piece;
         while ((road.Steer[(last + 1) % pieces].Flags & 0x80) != 0 && (last + 1) % pieces != piece) last = (last + 1) % pieces;
         var end = road.Piece.ToList().LastIndexOf(last);                    // the end of the whole corner (its pieces in a row)
@@ -86,7 +89,7 @@ public sealed class ScrBrain
         {
             int s0 = (end + k) % n, p = road.Piece[s0];
             if (p == last) continue;
-            if (road.Obstacles.Any(o => o.Piece == p)) return p;
+            if (road.Obstacles.Any(o => o.Piece == p) || trench[s0]) return p;
             if ((road.Steer[p].Flags & 0x80) != 0) return -1;
         }
         return -1;
@@ -130,7 +133,8 @@ public sealed class ScrBrain
     /// plateau, boosted to 17700) came down on the lip nose first. Before the run-in the limit falls to it a step a strip over
     /// TrenchEaseIn strips, so the car is at TrenchSpeed when the run-in starts (braking only inside it, one arriving at
     /// $51 was still at $42 off that ramp and came down on the trench's kicker); not over a listed jump before the run-in
-    /// (that jump keeps its own speed). Null: no trench ahead.</summary>
+    /// (that jump keeps its own speed). Only with a crest between the car and the lip's boost (a car that cannot fly in
+    /// needs no run-in: out of Draw Bridge's corner at piece 10 it only cost the speed the trench wants). Null: none.</summary>
     int? TrenchLimit(ScrRoad road, int strip)
     {
         var n = road.Sections.Count;
@@ -141,10 +145,16 @@ public sealed class ScrBrain
             int s0 = (strip + k) % n, p = road.Piece[s0], q = road.Piece[(s0 - 1 + n) % n];
             if (p != q && road.Obstacles.Any(o => o.Piece == p)) firstJump = k;
         }
+        var crests = Crests(road);
         for (var k = BoostBefore + 1; k <= TrenchRunFrom + TrenchEaseIn; k++)
-            if (trench[(strip + k) % n])
-                return k <= TrenchRunFrom ? TrenchSpeed
-                     : firstJump > k - TrenchRunFrom ? TrenchSpeed + k - TrenchRunFrom : null;
+        {
+            if (!trench[(strip + k) % n]) continue;
+            var flyIn = false;                                               // a crest before the boost to the lip: the car may
+            for (var j = 1; j <= k - BoostBefore && !flyIn; j++) flyIn = crests[(strip + j) % n];   // fly in
+            if (!flyIn) return null;
+            return k <= TrenchRunFrom ? TrenchSpeed
+                 : firstJump > k - TrenchRunFrom ? TrenchSpeed + k - TrenchRunFrom : null;
+        }
         return null;
     }
     const int TrenchRunFrom = 25, TrenchSpeed = 0x37, TrenchEaseIn = 40;
