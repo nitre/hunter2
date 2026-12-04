@@ -76,12 +76,12 @@ public sealed class ScrBrain
     /// <summary>Corners into a jump over a spike: no running wide there - the jump needs all the speed the corner gives
     /// (SpikeJumps; High Jump's car stays on the road through its corner flat out).</summary>
     readonly HashSet<int> _spikeCorners = [];
-    /// <summary>The jump a corner leads straight into (IntoJump) - a listed one, or a trench's lip (a gap a car must fly
+    /// <summary>The jump a corner leads straight into (IntoJump) - a listed one, or a gap's lip (one a car must fly
     /// too: Draw Bridge's at piece 12, right after a corner, wants ~$4C at its lip and the corner speed gave $46) - its
     /// piece, or -1.</summary>
     int JumpAfter(ScrRoad road, int piece)
     {
-        var trench = Trenches(road);
+        var gaps = Gaps(road);
         int n = road.Sections.Count, pieces = road.Steer.Count, last = piece;
         while ((road.Steer[(last + 1) % pieces].Flags & 0x80) != 0 && (last + 1) % pieces != piece) last = (last + 1) % pieces;
         var end = road.Piece.ToList().LastIndexOf(last);                    // the end of the whole corner (its pieces in a row)
@@ -89,7 +89,7 @@ public sealed class ScrBrain
         {
             int s0 = (end + k) % n, p = road.Piece[s0];
             if (p == last) continue;
-            if (road.Obstacles.Any(o => o.Piece == p) || trench[s0]) return p;
+            if (road.Obstacles.Any(o => o.Piece == p) || gaps[s0]) return p;
             if ((road.Steer[p].Flags & 0x80) != 0) return -1;
         }
         return -1;
@@ -97,67 +97,67 @@ public sealed class ScrBrain
     bool JumpAhead(ScrRoad road, int strip)
     {
         var n = road.Sections.Count;
-        var trench = Trenches(road);
+        var gaps = Gaps(road);
         for (var k = 1; k <= BoostBefore; k++)
         {
             int s0 = (strip + k) % n, p = road.Piece[s0], q = road.Piece[(s0 - 1 + n) % n];
-            if (p != q && road.Obstacles.Any(o => o.Piece == p) || trench[s0]) return true;
+            if (p != q && road.Obstacles.Any(o => o.Piece == p) || gaps[s0]) return true;
         }
         return false;
     }
-    bool[]? _trenches;
+    bool[]? _gaps;
 
-    /// <summary>A TRENCH (a gap the track's list of jumps leaves out): the road drops more than TrenchDepth below a strip and
-    /// climbs back to within TrenchBack of it no more than TrenchLong strips on, no listed jump within a piece - a car must
+    /// <summary>A GAP (one the track's list of jumps leaves out): the road drops more than GapDepth below a strip and
+    /// climbs back to within GapBack of it no more than GapLong strips on, no listed jump within a piece - a car must
     /// fly it. Per strip: the lip.</summary>
-    bool[] Trenches(ScrRoad road)
+    bool[] Gaps(ScrRoad road)
     {
-        if (_trenches is not null) return _trenches;
+        if (_gaps is not null) return _gaps;
         var n = road.Sections.Count;
         double H(int i) { var c = road.Sections[(i % n + n) % n]; return (c.LY + c.RY) / 2; }
         var lip = new bool[n];
         for (var i = 0; i < n; i++)
         {
-            if (H(i + 1) > H(i) - TrenchDepth) continue;
+            if (H(i + 1) > H(i) - GapDepth) continue;
             var p = road.Piece[i];                                           // a listed jump's own gap is not one
             if (road.Obstacles.Any(o => Math.Abs((o.Piece - p + road.Steer.Count + road.Steer.Count / 2) % road.Steer.Count - road.Steer.Count / 2) <= 1)) continue;
-            for (var m = 2; m <= TrenchLong; m++)
-                if (H(i + m) >= H(i) - TrenchBack) { lip[i] = true; break; }
+            for (var m = 2; m <= GapLong; m++)
+                if (H(i + m) >= H(i) - GapBack) { lip[i] = true; break; }
         }
-        return _trenches = lip;
+        return _gaps = lip;
     }
-    const int TrenchDepth = 400, TrenchBack = 200, TrenchLong = 12;
+    const int GapDepth = 400, GapBack = 200, GapLong = 12;
 
-    /// <summary>THE RUN-IN TO A TRENCH: from TrenchRunFrom to BoostBefore strips before its lip the car keeps under
-    /// TrenchSpeed - a car must be on the road at the lip; one flying in off a jump before it (Stepping Stones' ramp onto the
+    /// <summary>THE RUN-IN TO A GAP: from GapRunFrom to BoostBefore strips before its lip the car keeps under
+    /// GapSpeed - a car must be on the road at the lip; one flying in off a jump before it (Stepping Stones' ramp onto the
     /// plateau, boosted to 17700) came down on the lip nose first. Before the run-in the limit falls to it a step a strip over
-    /// TrenchEaseIn strips, so the car is at TrenchSpeed when the run-in starts (braking only inside it, one arriving at
-    /// $51 was still at $42 off that ramp and came down on the trench's kicker); not over a listed jump before the run-in
+    /// GapEaseIn strips, so the car is at GapSpeed when the run-in starts (braking only inside it, one arriving at
+    /// $51 was still at $42 off that ramp and came down on the gap's kicker); not over a listed jump before the run-in
     /// (that jump keeps its own speed). Only with a crest between the car and the lip's boost (a car that cannot fly in
-    /// needs no run-in: out of Draw Bridge's corner at piece 10 it only cost the speed the trench wants). Null: none.</summary>
-    int? TrenchLimit(ScrRoad road, int strip)
+    /// needs no run-in: out of Draw Bridge's corner at piece 10 it only cost the speed the gap wants). Null: none.</summary>
+    int? GapLimit(ScrRoad road, int strip)
     {
         var n = road.Sections.Count;
-        var trench = Trenches(road);
+        var gaps = Gaps(road);
         var firstJump = int.MaxValue;                                        // strips to the next listed jump's first strip
-        for (var k = 1; k <= TrenchRunFrom + TrenchEaseIn && firstJump == int.MaxValue; k++)
+        for (var k = 1; k <= GapRunFrom + GapEaseIn && firstJump == int.MaxValue; k++)
         {
             int s0 = (strip + k) % n, p = road.Piece[s0], q = road.Piece[(s0 - 1 + n) % n];
             if (p != q && road.Obstacles.Any(o => o.Piece == p)) firstJump = k;
         }
         var crests = Crests(road);
-        for (var k = BoostBefore + 1; k <= TrenchRunFrom + TrenchEaseIn; k++)
+        for (var k = BoostBefore + 1; k <= GapRunFrom + GapEaseIn; k++)
         {
-            if (!trench[(strip + k) % n]) continue;
+            if (!gaps[(strip + k) % n]) continue;
             var flyIn = false;                                               // a crest before the boost to the lip: the car may
             for (var j = 1; j <= k - BoostBefore && !flyIn; j++) flyIn = crests[(strip + j) % n];   // fly in
             if (!flyIn) return null;
-            return k <= TrenchRunFrom ? TrenchSpeed
-                 : firstJump > k - TrenchRunFrom ? TrenchSpeed + k - TrenchRunFrom : null;
+            return k <= GapRunFrom ? GapSpeed
+                 : firstJump > k - GapRunFrom ? GapSpeed + k - GapRunFrom : null;
         }
         return null;
     }
-    const int TrenchRunFrom = 25, TrenchSpeed = 0x37, TrenchEaseIn = 40;
+    const int GapRunFrom = 25, GapSpeed = 0x37, GapEaseIn = 40;
 
     /// <summary>A CLIMB'S TOP BEFORE A CORNER: a long steep climb (TopClimbLong strips each climbing TopClimb or more, ending
     /// within 6 strips of the top) that levels off (TopFlat or less a strip) with a corner starting within TopCorner strips
@@ -548,7 +548,7 @@ public sealed class ScrBrain
         var piece = road.Piece[strip];
         if (opponent && drive.Passes != _lastPass) { _lastPass = drive.Passes; SlipPass(s, drive, road, piece); }
         var limit = Math.Min(lim[piece] & 0x7F, lim[(piece + 1) % lim.Length] & 0x7F);
-        if (TrenchLimit(road, strip) is { } trenchLimit) limit = Math.Min(limit, trenchLimit);
+        if (GapLimit(road, strip) is { } gapLimit) limit = Math.Min(limit, gapLimit);
         if (TopRunIns(road)[strip]) limit = Math.Min(limit, TopSpeed);
         if (_slip > 0) limit = Math.Max(0, Math.Min(limit, _slipSpeed - SlipSlower));   // slipping: $19 under its racing speed (the
                                                                                         // original's base speed; a straight's limit is none)
