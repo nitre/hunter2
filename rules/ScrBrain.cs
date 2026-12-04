@@ -127,16 +127,27 @@ public sealed class ScrBrain
 
     /// <summary>THE RUN-IN TO A TRENCH: from TrenchRunFrom to BoostBefore strips before its lip the car keeps under
     /// TrenchSpeed - a car must be on the road at the lip; one flying in off a jump before it (Stepping Stones' ramp onto the
-    /// plateau, boosted to 17700) came down on the lip nose first.</summary>
-    bool TrenchRunIn(ScrRoad road, int strip)
+    /// plateau, boosted to 17700) came down on the lip nose first. Before the run-in the limit falls to it a step a strip over
+    /// TrenchEaseIn strips, so the car is at TrenchSpeed when the run-in starts (braking only inside it, one arriving at
+    /// $51 was still at $42 off that ramp and came down on the trench's kicker); not over a listed jump before the run-in
+    /// (that jump keeps its own speed). Null: no trench ahead.</summary>
+    int? TrenchLimit(ScrRoad road, int strip)
     {
         var n = road.Sections.Count;
         var trench = Trenches(road);
-        for (var k = BoostBefore + 1; k <= TrenchRunFrom; k++)
-            if (trench[(strip + k) % n]) return true;
-        return false;
+        var firstJump = int.MaxValue;                                        // strips to the next listed jump's first strip
+        for (var k = 1; k <= TrenchRunFrom + TrenchEaseIn && firstJump == int.MaxValue; k++)
+        {
+            int s0 = (strip + k) % n, p = road.Piece[s0], q = road.Piece[(s0 - 1 + n) % n];
+            if (p != q && road.Obstacles.Any(o => o.Piece == p)) firstJump = k;
+        }
+        for (var k = BoostBefore + 1; k <= TrenchRunFrom + TrenchEaseIn; k++)
+            if (trench[(strip + k) % n])
+                return k <= TrenchRunFrom ? TrenchSpeed
+                     : firstJump > k - TrenchRunFrom ? TrenchSpeed + k - TrenchRunFrom : null;
+        return null;
     }
-    const int TrenchRunFrom = 25, TrenchSpeed = 0x37;
+    const int TrenchRunFrom = 25, TrenchSpeed = 0x37, TrenchEaseIn = 40;
 
     /// <summary>A CLIMB'S TOP BEFORE A CORNER: a long steep climb (TopClimbLong strips each climbing TopClimb or more, ending
     /// within 6 strips of the top) that levels off (TopFlat or less a strip) with a corner starting within TopCorner strips
@@ -527,7 +538,7 @@ public sealed class ScrBrain
         var piece = road.Piece[strip];
         if (opponent && drive.Passes != _lastPass) { _lastPass = drive.Passes; SlipPass(s, drive, road, piece); }
         var limit = Math.Min(lim[piece] & 0x7F, lim[(piece + 1) % lim.Length] & 0x7F);
-        if (TrenchRunIn(road, strip)) limit = Math.Min(limit, TrenchSpeed);
+        if (TrenchLimit(road, strip) is { } trenchLimit) limit = Math.Min(limit, trenchLimit);
         if (TopRunIns(road)[strip]) limit = Math.Min(limit, TopSpeed);
         if (_slip > 0) limit = Math.Max(0, Math.Min(limit, _slipSpeed - SlipSlower));   // slipping: $19 under its racing speed (the
                                                                                         // original's base speed; a straight's limit is none)
