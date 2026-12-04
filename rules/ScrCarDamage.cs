@@ -14,6 +14,9 @@ public sealed partial class ScrCar
 
     /// <summary>The bar's rows (colour 0-15 a pixel, 320 a row): rows -2..15 (the cracks' marks reach two rows up).</summary>
     readonly byte[] _bar = new byte[18 * 320];
+    /// <summary>The bar's rows themselves, for a search that branches the car (its memory and its bar go together: a crack on
+    /// an empty pixel adds damage).</summary>
+    public byte[] BarRows => _bar;
     (int W, int H, int X, int Y, ushort[] Data)[] _segments = [];
     int Px(int row, int x) => (row + 2) * 320 + x;
 
