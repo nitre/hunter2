@@ -54,12 +54,16 @@ public sealed class ScrRoadSurface
         Road.SetHeight(i, y);
     }
 
+    /// <summary>A cross-section closer than this to the next (world units) is on it: its strip has no way of its own.</summary>
+    const double OnNext = 8;
+
     /// <summary>The way round the lap along strip i (from cross-section i to the next), as a heading word.</summary>
     public ushort Way(int i)
     {
         var k = (i + 1) % _l.Length;
         double dx = (_l[k].X + _r[k].X - _l[i].X - _r[i].X) / 2, dz = (_l[k].Z + _r[k].Z - _l[i].Z - _r[i].Z) / 2;
-        if (dx == 0 && dz == 0 && k != i) return Way(k);                    // a section on the next one (the lap's closing one)
+        if (dx * dx + dz * dz < OnNext * OnNext && k != i) return Way(k);  // a section on the next one (the lap's closing one;
+                                                                             // Ski Jump's diagonal start rounds 2 units off)
         return (ushort)(int)Math.Round(Math.Atan2(dx, dz) / (2 * Math.PI) * 65536);
     }
 
