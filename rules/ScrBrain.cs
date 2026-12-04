@@ -69,7 +69,12 @@ public sealed class ScrBrain
     /// (Hump Back's: ~13500 against ~16000 needed; High Jump's spike wants the corner's whole run-up) and lands on the far lip.</summary>
     const int JumpCornerLift = 0x0B, IntoJumpStrips = 25;
     readonly HashSet<int> _jumpCorners = [];
-    static bool IntoJump(ScrRoad road, int piece)
+    static bool IntoJump(ScrRoad road, int piece) => JumpAfter(road, piece) >= 0;
+    /// <summary>Corners into a jump over a spike: no running wide there - the jump needs all the speed the corner gives
+    /// (SpikeJumps; High Jump's car stays on the road through its corner flat out).</summary>
+    readonly HashSet<int> _spikeCorners = [];
+    /// <summary>The jump a corner leads straight into (IntoJump), or -1.</summary>
+    static int JumpAfter(ScrRoad road, int piece)
     {
         int n = road.Sections.Count, pieces = road.Steer.Count, last = piece;
         while ((road.Steer[(last + 1) % pieces].Flags & 0x80) != 0 && (last + 1) % pieces != piece) last = (last + 1) % pieces;
@@ -78,10 +83,10 @@ public sealed class ScrBrain
         {
             int s0 = (end + k) % n, p = road.Piece[s0];
             if (p == last) continue;
-            if (road.Obstacles.Any(o => o.Piece == p)) return true;
-            if ((road.Steer[p].Flags & 0x80) != 0) return false;
+            if (road.Obstacles.Any(o => o.Piece == p)) return p;
+            if ((road.Steer[p].Flags & 0x80) != 0) return -1;
         }
-        return false;
+        return -1;
     }
     bool JumpAhead(ScrRoad road, int strip)
     {
@@ -425,6 +430,7 @@ public sealed class ScrBrain
                     var skill = CorneringSkill - CornerDrop + (into ? JumpCornerLift : 0);
                     carry = (skill - 0x0A) & 0xFF; d0 = into ? 0x7F : skill;
                     if (into) _jumpCorners.Add(p);
+                    if (into && SpikeJumps(road).Contains(JumpAfter(road, p))) _spikeCorners.Add(p);
                 }
                 else { if (((carry + 0x0A) & 0x80) == 0) carry += 0x0A; d0 = carry; }
                 if (repeat > 0) { repeat--; d0 |= 0x80; }
@@ -561,8 +567,9 @@ public sealed class ScrBrain
         for (var k = 1; k <= LineUp; k++)                                    // LINED UP FOR A JUMP: a crest within LineUp strips: the
             if (Crests(road)[(strip + k) % n]) { target = 0x80; break; }     // middle, while it may still move (at the lip it may not)
         // RUNNING WIDE: on a corner, in the outer quarter of the road it comes off the throttle, past SafeLane it brakes (at the
-        // grip's edge a car slides out a little each strip, and a long corner adds it up past the edge)
-        if ((road.Steer[piece].Flags & 0x80) != 0)
+        // grip's edge a car slides out a little each strip, and a long corner adds it up past the edge); not on a corner into
+        // a spike jump
+        if ((road.Steer[piece].Flags & 0x80) != 0 && !_spikeCorners.Contains(piece))
         {
             var turn = (short)(surface.Way((strip + 2) % n) - surface.Way(strip));
             var outer = turn > 0 ? myLane : 255 - myLane;                    // lanes from the outside edge (the way turning up: the left)
