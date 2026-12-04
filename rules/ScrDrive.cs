@@ -193,14 +193,24 @@ public sealed class ScrDrive
 
     /// <summary>THE TRACE: laps, restarts and wrecks always; each pass's state when HUNTER_TRACE is from:to:who (frames,
     /// who P the player, A the AI, B both).</summary>
-    void Log(WorldState s, string what) => Console.WriteLine($"SCRTRACE {s.BlankCount} {Who(s)} {what}");
+    void Log(WorldState s, string what)
+    {
+        Console.WriteLine($"SCRTRACE {s.BlankCount} {Who(s)} {what}");
+        if (what.StartsWith("hit ") || what.StartsWith("restart ") || what.StartsWith("wreck")) Events.Add($"{Who(s)} {what}");
+    }
+    /// <summary>The race's hits, restarts and wrecks so far, both cars ("P ..." the player's, "A ..." the other's): the
+    /// league log's (cleared after each round).</summary>
+    public static readonly List<string> Events = [];
     string Who(WorldState s) => this == s.ScrDrive ? "P" : "A";
     static readonly string[]? TraceSpan = Environment.GetEnvironmentVariable("HUNTER_TRACE")?.Split(':');
     /// <summary>Checks: HUNTER_SCR_DUMP=tick|file writes the player's car memory (ScrCar.Ram) before its first pass at or
     /// after that tick; HUNTER_SCR_DUMP=from-to|folder before every pass in that span, as folder/pass_BLANK.bin (with the
-    /// pass's stick in pass_BLANK.txt).</summary>
+    /// pass's stick in pass_BLANK.txt); HUNTER_SCR_DUMP=from-to/every|folder only the first pass at or after each step.</summary>
     static readonly string[]? Dump = Environment.GetEnvironmentVariable("HUNTER_SCR_DUMP")?.Split('|');
+    /// <summary>Checks: HUNTER_SCR_NORAIL leaves ScrRail off (which tracks the autopilot makes without it).</summary>
+    static readonly bool NoRail = Environment.GetEnvironmentVariable("HUNTER_SCR_NORAIL") is not null;
     bool _dumped;
+    int _nextDump;
     bool Tracing(WorldState s) => TraceSpan is [var a, var b, var w] && int.TryParse(a, out var from) && int.TryParse(b, out var to)
         && s.BlankCount >= from && s.BlankCount <= to && (w == "B" || w == Who(s));
 
@@ -381,11 +391,26 @@ public sealed class ScrDrive
         var me = s.ScrDrive!;
         if (s.ScrAutopilot is { } pilot)
         {
-            var (d6, fire) = pilot.Decide(s, e, me, ScrRace.Others(s, e));
+            var (d6, fire) = ScrNet.Driver is { } net && !me.Hanging && me.NetDecide(s, net) is { } byNet ? byNet
+                           : pilot.Decide(s, e, me, ScrRace.Others(s, e));   // on the crane (or off any strip) the rule driver
             me.Pass(s, e, d6, fire);
         }
         else me.Pass(s, e, s.StickD6, (s.StickD4 & 1) != 0, s.AnalogLean);   // STICK STEERING: the pad's lean (0 off)
     }
+
+    /// <summary>The trained driver's stick for this car (ScrNet): its input flags turned into the stick's ($D6: down 1, up 2,
+    /// right 4, left 8 - the pass turns them back: up = accelerate, down = brake, left = steer 4, right = steer 8). Null when
+    /// no strip is under the car.</summary>
+    (byte D6, bool Fire)? NetDecide(WorldState s, ScrNet net)
+    {
+        var road = s.Ground.Road!;
+        _netStrip = ScrNet.StripOf(Car, road, _netStrip);
+        if (_netStrip < 0) return null;
+        var f = net.Act(Car, road, _netStrip, Passes);
+        var d6 = ((f & 1) != 0 ? 2 : (f & 2) != 0 ? 1 : 0) | ((f & 4) != 0 ? 8 : (f & 8) != 0 ? 4 : 0);
+        return ((byte)d6, (f & 0x10) != 0);
+    }
+    int _netStrip = -1;
 
     static double ToGround(double world) => (world - ScrRoad.Offset) / ScrRoad.Scale;
     static double ToWorld(double ground) => ScrRoad.Offset + ground * ScrRoad.Scale;
@@ -557,9 +582,11 @@ public sealed class ScrDrive
                 File.WriteAllBytes(path, c.Ram);
                 Log(s, $"dump {path}");
             }
-            if (Dump is [var span, var folder] && span.Split('-') is [var f0, var t0] && int.TryParse(f0, out var spanFrom) && int.TryParse(t0, out var spanTo)
-                && this == s.ScrDrive && s.BlankCount >= spanFrom && s.BlankCount <= spanTo)
-            {                                                                   // checks: every pass's memory and stick
+            if (Dump is [var span, var folder] && span.Split('/') is var stepped && stepped[0].Split('-') is [var f0, var t0]
+                && int.TryParse(f0, out var spanFrom) && int.TryParse(t0, out var spanTo)
+                && this == s.ScrDrive && s.BlankCount >= spanFrom && s.BlankCount <= spanTo
+                && (stepped.Length < 2 || !int.TryParse(stepped[1], out var every) || s.BlankCount >= _nextDump && (_nextDump = Math.Max(_nextDump, spanFrom) + every) > 0))
+            {                                                                   // checks: every pass's memory and stick (from-to/every: the first pass at or after each step)
                 Directory.CreateDirectory(folder);
                 File.WriteAllBytes(Path.Combine(folder, $"pass_{s.BlankCount}.bin"), c.Ram);
                 File.WriteAllText(Path.Combine(folder, $"pass_{s.BlankCount}.txt"), $"{flags}");
@@ -577,7 +604,7 @@ public sealed class ScrDrive
             var yaw = (ushort)c.W(ScrCar.cameraAngleY);
             var strip = road.StripAt((int)ToWorld(gx), (int)ToWorld(gz), y, Reach);   // our road's strip (the AI, the trace)
             Passes++;
-            if (this != s.ScrDrive || s.ScrAutopilot is not null) _rail.Pass(road.Road, c, road.StripAt((int)ToWorld(gx), (int)ToWorld(gz), y, int.MaxValue / 2), ToWorld(gx), ToWorld(gz), _now.Y);   // a computer-driven car over a big gap (ScrRail)
+            if ((this != s.ScrDrive || s.ScrAutopilot is not null) && !NoRail) _rail.Pass(road.Road, c, road.StripAt((int)ToWorld(gx), (int)ToWorld(gz), y, int.MaxValue / 2), ToWorld(gx), ToWorld(gz), _now.Y);   // a computer-driven car over a big gap (ScrRail)
             // the original's pass: the road's height under the wheels from the piece it is on (updateWheelHeightsFromTrack), the
             // physics, then the piece, place across and steering target where it is now (processGameFrame)
             c.Physics(car => LastHeights = car.WheelsOnCrane());
