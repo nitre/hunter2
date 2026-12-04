@@ -39,6 +39,9 @@ public sealed class ScrBrain
     /// <summary>The lanes a car aims for (0-255): no target nearer an edge than EdgeLane - a car (about 54 wide) aimed at
     /// $20 had 5 lanes left, and slid the rest off in a corner.</summary>
     const int EdgeLane = 0x40;
+    /// <summary>A straight piece whose road falls more than this from one edge to the other (world units; a corner's full bank
+    /// is ~910 across 576) is a banked straight: steering down it, a car slides off its low edge.</summary>
+    const int BankedStraight = 800;
     /// <summary>Outside EdgeLane the pull back is full and may turn the car up to EdgeTurn off the road's way.</summary>
     const int EdgeTurn = 3 * LaneTurn;
     /// <summary>Running wide brakes only above this speed: braking still is reverse (a car held on the brake at the edge
@@ -564,6 +567,9 @@ public sealed class ScrBrain
                 target = otherLane;                                          // block the one behind
         }
         if (cornerNear) target = 0x80;                                       // a corner within the next 2 pieces: the middle
+        else if ((road.Steer[piece].Flags & 0x80) == 0 && Math.Abs(road.Sections[strip].LY - road.Sections[strip].RY) > BankedStraight)
+            target = road.Sections[strip].LY < road.Sections[strip].RY       // A BANKED STRAIGHT: the lane on its high side (no
+                ? Math.Max(target, 255 - target) : Math.Min(target, 255 - target);   // turn holds the car up the slope)
         for (var k = 1; k <= LineUp; k++)                                    // LINED UP FOR A JUMP: a crest within LineUp strips: the
             if (Crests(road)[(strip + k) % n]) { target = 0x80; break; }     // middle, while it may still move (at the lip it may not)
         // RUNNING WIDE: on a corner, in the outer quarter of the road it comes off the throttle, past SafeLane it brakes (at the
