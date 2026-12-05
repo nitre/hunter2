@@ -88,6 +88,8 @@ public sealed class ScrDrive
     ScrDrive? Other(WorldState s) => ScrRace.Drives(s).Where(o => o != this && !o.Wrecked && !o.Hanging).FirstOrDefault();
     /// <summary>The car's place round the lap at its last two passes (ScrCar.LapPlace).</summary>
     int _lapWas, _lapNow;
+    /// <summary>The piece this car, and the rail opponent, were last traced on.</summary>
+    int _pieceWas = -1, _oppPieceWas = -1;
 
     /// <summary>The bodies met on the last pass beat (ScrRace.Touch), for this car's next original touch (Opponent).</summary>
     public bool Contact;
@@ -613,12 +615,16 @@ public sealed class ScrDrive
             c.OpponentPush = 0;
             var onGrid = c.RoadFrame();
             (_lapWas, _lapNow) = (_lapNow, c.LapPlace);
+            if (c.B(ScrCar.playerSegmentIndex) != _pieceWas)                    // the trace: each new piece, with the speed onto it
+                Log(s, $"piece {_pieceWas = c.B(ScrCar.playerSegmentIndex)} vz {c.W(ScrCar.carLocalVelocityZ)}");
             var rail = ScrRace.RailOpponent && this == s.ScrDrive && s.ScrAi.Count > 0;
             if (rail)
             {                                                                   // the original's opponent, in its order (processGameFrame)
                 c.OpponentLogic();
                 if (onGrid) { c.PlayerDistance(); c.OpponentPositioning(); }
                 c.OpponentGeometry();
+                if (c.B(ScrCar.opponentSegmentIndex) != _oppPieceWas)
+                    Console.WriteLine($"SCRTRACE {s.BlankCount} A piece {_oppPieceWas = c.B(ScrCar.opponentSegmentIndex)} speed {c.W(ScrCar.aiCurrentSpeed)}");
                 (_oppWas, _oppNow) = (_oppNow, OpponentPlace());
                 foreach (var a in s.ScrAi.Values) a.Drive.CountLap(s, c.B(ScrCar.opponentSegmentIndex), c.B(0x1CA1D), c.B(0x1CA32), (ushort)c.W(ScrCar.opponentSubSegmentProgress));
             }
