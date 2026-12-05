@@ -54,6 +54,10 @@ public sealed class ScrBrain
     /// <summary>The corners' speed one of the original's steps ($0A) under the cornering skill: there a real car laps in the
     /// original opponent's time (at the skill itself it laps quicker).</summary>
     const int CornerDrop = 0x0A;
+    /// <summary>A car this near ahead (world units along the road; two cars touch at about 142) and within FollowLanes
+    /// of my lane (a car is about 63 lanes wide) is followed at its speed.</summary>
+    const int FollowGap = 280, FollowLanes = 0x48, FollowSlower = 256;
+    bool _following;
     /// <summary>A crest: within CrestAhead strips the road's climb a strip falls by more than CrestDrop (world units) - a car
     /// carried by the climb leaves the ground there, so it is driven as a jump.</summary>
     const int CrestAhead = 6, CrestDrop = 80;
@@ -572,6 +576,7 @@ public sealed class ScrBrain
         var cornerNear = false;
         for (var k = 0; k <= 2; k++)
             if ((road.Steer[(piece + k) % road.Steer.Count].Flags & 0x80) != 0) { cornerNear = true; break; }
+        var following = false;
         foreach (var o in others)                                            // the traits' lane choices near another car
         {
             var os = surface.StripAt(o.UW(0x4A), o.UW(0x4E), o.W(0x4C), ScrDrive.Reach);
@@ -579,7 +584,19 @@ public sealed class ScrBrain
             var ahead = (os - strip + n) % n;                                // strips the other car is ahead (wrapped)
             var behind = (strip - os + n) % n;
             var otherLane = Lane(o, os);
-            if (ahead > 0 && ahead <= 6)                                     // just ahead of me
+            // THE CAR RIGHT AHEAD IN MY LANE (within FollowGap along the road, the lanes overlapping, at my height): no
+            // faster than it - the lane rules alone leave two cars nose to tail where both take the middle
+            var fwd = surface.Way(strip) / 65536.0 * 2 * Math.PI;
+            var along = (o.UW(0x4A) - x) * Math.Sin(fwd) + (o.UW(0x4E) - z) * Math.Cos(fwd);
+            if (along > 0 && along < FollowGap && Math.Abs(otherLane - myLane) < FollowLanes && Math.Abs(o.W(0x4C) - me.W(0x4C)) < FollowGap
+                && ScrRace.Drives(s).FirstOrDefault(d => d.Entity == o) is { } its)
+            {
+                int mine = car.W(ScrCar.carLocalVelocityZ), itsSpeed = its.Car.W(ScrCar.carLocalVelocityZ);
+                up &= mine < itsSpeed - FollowSlower;                        // a little slower than it: the gap opens again
+                down |= mine > itsSpeed && speed > BrakeAbove;
+                following = true;
+            }
+            if (ahead > 0 && ahead <= 6)                                  // just ahead of me
             {
                 if ((Traits & Overtake) != 0) target = otherLane < 128 ? 255 - EdgeLane : EdgeLane;   // pull out past it
                 else if ((Traits & Follow) != 0) target = otherLane;          // tuck in behind (not closing on it)
@@ -587,6 +604,8 @@ public sealed class ScrBrain
             else if (behind > 0 && behind <= 6 && (Traits & Aggressive) != 0)
                 target = otherLane;                                          // block the one behind
         }
+        if (following != _following)                                         // the trace: following starts and ends
+            Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} follow {((_following = following) ? "starts" : "ends")} piece {piece} lane {myLane} vz {car.W(ScrCar.carLocalVelocityZ)}");
         if (cornerNear) target = 0x80;                                       // a corner within the next 2 pieces: the middle
         else if ((road.Steer[piece].Flags & 0x80) == 0 && Math.Abs(road.Sections[strip].LY - road.Sections[strip].RY) > BankedStraight)
             target = road.Sections[strip].LY < road.Sections[strip].RY       // A BANKED STRAIGHT: the lane on its high side (no
