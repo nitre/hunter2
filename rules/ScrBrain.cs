@@ -58,6 +58,7 @@ public sealed class ScrBrain
     /// of my lane (a car is about 63 lanes wide) is followed at its speed.</summary>
     const int FollowGap = 280, FollowLanes = 0x48, FollowSlower = 256;
     bool _following;
+    int _limitPiece = -1;
     /// <summary>A crest: within CrestAhead strips the road's climb a strip falls by more than CrestDrop (world units) - a car
     /// carried by the climb leaves the ground there, so it is driven as a jump.</summary>
     const int CrestAhead = 6, CrestDrop = 80;
@@ -552,11 +553,14 @@ public sealed class ScrBrain
         var piece = road.Piece[strip];
         if (opponent && drive.Passes != _lastPass) { _lastPass = drive.Passes; SlipPass(s, drive, road, piece); }
         var limit = Math.Min(lim[piece] & 0x7F, lim[(piece + 1) % lim.Length] & 0x7F);
-        if (GapLimit(road, strip) is { } gapLimit) limit = Math.Min(limit, gapLimit);
-        if (TopRunIns(road)[strip]) limit = Math.Min(limit, TopSpeed);
-        if (_slip > 0) limit = Math.Max(0, Math.Min(limit, _slipSpeed - SlipSlower));   // slipping: $19 under its racing speed (the
+        var why = "piece";
+        if (GapLimit(road, strip) is { } gapLimit && gapLimit < limit) (limit, why) = (gapLimit, "gap run-in");
+        if (TopRunIns(road)[strip] && TopSpeed < limit) (limit, why) = (TopSpeed, "climb top");
+        if (_slip > 0) (limit, why) = (Math.Max(0, Math.Min(limit, _slipSpeed - SlipSlower)), "slip");   // slipping: $19 under its racing speed (the
                                                                                         // original's base speed; a straight's limit is none)
-        if (surface.Bridge is { } bridge && BridgeWait(road, bridge, strip, piece, speed, limit) is { } wait) limit = Math.Min(limit, wait);
+        if (surface.Bridge is { } bridge && BridgeWait(road, bridge, strip, piece, speed, limit) is { } wait && wait < limit) (limit, why) = (wait, "bridge");
+        if (piece != _limitPiece)                                            // the trace: each new piece's limit and the rule it is from
+            Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} limit piece {_limitPiece = piece} {limit:X2} {why} at {speed:X2}");
         bool up = speed < limit, down = speed > limit + 2;
 
         // the lane
