@@ -51,9 +51,9 @@ public sealed class ScrBrain
     const int LaneTurn = 1200;
     /// <summary>The lane's pull on the heading (a turn per lane off it), full below speed LanePullBelow, less above.</summary>
     const int LanePull = 24, LanePullBelow = 30;
-    /// <summary>The corners' speed two of the original's steps ($0A each) under the cornering skill: the original's limit was
-    /// set for a fake car that could not slide.</summary>
-    const int CornerDrop = 0x14;
+    /// <summary>The corners' speed one of the original's steps ($0A) under the cornering skill: there a real car laps in the
+    /// original opponent's time (at the skill itself it laps quicker).</summary>
+    const int CornerDrop = 0x0A;
     /// <summary>A crest: within CrestAhead strips the road's climb a strip falls by more than CrestDrop (world units) - a car
     /// carried by the climb leaves the ground there, so it is driven as a jump.</summary>
     const int CrestAhead = 6, CrestDrop = 80;
