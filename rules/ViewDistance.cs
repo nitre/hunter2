@@ -83,8 +83,13 @@ public static class ViewDistance
     public static bool AroundCamera(Camera c, int x, int z, int half6E, int half72)
     {
         int cx = 2 * x - c.G1548, cz = 2 * z - c.G1544;
-        return cz - half72 < 0 && cz + half72 >= 0 && Math.Abs(cx) <= half6E;
+        return cz - half72 < 0 && cz + half72 >= -EyeBack && Math.Abs(cx) <= half6E;
     }
+
+    /// <summary>The picture's eye stands this far behind the camera point $1544 (Persp's $100, doubled units: 128 world units -
+    /// godot Real3DView). A thing whose far edge is behind $1544 but in front of the eye still has the eye inside it: the Allied
+    /// HQ filled the view from just behind the camera (2026-12-08), so AroundCamera counts from the eye.</summary>
+    public const int EyeBack = 0x100;
 
     /// <summary>A thing at world (x, z) with near edge +$72 in view at this distance: Place's box (Objects.SeenBox) with
     /// the depth grown a cell ($400) a row past 7 and the sides a cell a column past the original's 3.</summary>
