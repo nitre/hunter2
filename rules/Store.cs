@@ -39,12 +39,14 @@ public static class Store
     public static void Open(WorldState s, int k)
     {
         MoveColumn(s, k * 2 + 6, 4);
+        Refinery.Opened(s);                                                                // ENHANCEMENT (Refinery): nothing bought this visit yet
         s.StorePicture = new StorePicture(s);
     }
 
     public static void Close(WorldState s, int k)
     {
         MoveColumn(s, 4, k * 2 + 6);
+        Refinery.Deliver(s);                                                               // ENHANCEMENT (Refinery): the machines bought stand outside
         s.StorePicture = null;
     }
 
@@ -89,6 +91,7 @@ public static class Store
     // (+0), unless that would pass the most carried (+2)
     static void Take(WorldState s, int d0)
     {
+        if (Refinery.Here(s)) { Refinery.Buy(s, d0 >> 5); s.StorePicture?.Redraw(); return; }   // ENHANCEMENT (Refinery): the sand island's shelf is our own goods, paid for
         var o = Item(d0 >> 5);
         if (W(s, o + 4) <= 0) return;                                                      // $9B62 ble
         var n = W(s, o) + 1;
@@ -111,6 +114,7 @@ public static class Store
             var dy = (short)(gy - d1);
             if (dy >= 0) continue;                                                         // $9B96 bpl
             if (dx <= -0x20 || dy <= -0x10) continue;                                      // $9B98 ble, $9B9E bgt
+            if (Refinery.Here(s)) { Refinery.PutBack(s, k); s.StorePicture?.Redraw(); return; }   // ENHANCEMENT (Refinery): one of this visit's back, its price repaid
             var o = Item(k);
             if (W(s, o) <= 0) return;                                                      // $9BBC ble
             Set(s, o, W(s, o) - 1);
@@ -123,6 +127,12 @@ public static class Store
     // $9BCE: every carried count of the 10 items on show back into the offer
     static void ClearCounts(WorldState s)
     {
+        if (Refinery.Here(s))                                                              // ENHANCEMENT (Refinery): this visit's buys back, each for its price
+        {
+            for (var i = 0; i < Refinery.Goods.Length; i++)
+                while (s.SpiceBought[i] > 0) Refinery.PutBack(s, i);
+            return;
+        }
         for (var i = 0; i < 10; i++)
         {
             var o = Item(i);
@@ -134,6 +144,7 @@ public static class Store
     // $9BF0: clear, then of each item the most carried (+2) or what the offer holds, if less
     static void Auto(WorldState s)
     {
+        if (Refinery.Here(s)) return;                                                      // ENHANCEMENT (Refinery): AUTO buys nothing on the sand island (a click each)
         ClearCounts(s);
         for (var i = 0; i < 10; i++)
         {
@@ -162,8 +173,45 @@ public static class Store
 public sealed class StorePicture
 {
     readonly WorldState _s;
-    readonly Text _text;
+    readonly Text _text, _label;
     public readonly IndexedScreen Screen = new(320, 200);
+
+    /// <summary>ENHANCEMENT (Refinery): a word at byte column col, pixel row row, in the main font (plane 0).</summary>
+    void Label(int col, int row, string text)
+    {
+        _label.Window(col, row, 40 - col, 1, 10, 0);
+        _label.X = 0; _label.Line = 0;
+        _label.Print(System.Text.Encoding.ASCII.GetBytes(text + "*"));
+    }
+
+    /// <summary>ENHANCEMENT (Refinery): the sand island's bottom row - each good's four letters where the item's icon is, and
+    /// over it how many were bought this visit (the knocker: how many he carries).</summary>
+    void GoodsLines()
+    {
+        for (var i = 0; i < Refinery.Goods.Length; i++)
+        {
+            for (var row = 172; row < 188; row++) Array.Clear(Screen.Pixels, row * 320 + i * 32, 32);
+            Label(i * 4, 176, Refinery.Goods[i].Tag);
+            Number(i * 4, 163, Refinery.Goods[i].Type < 0 ? _s.SpiceKnockers : _s.SpiceBought[i], 3);
+        }
+    }
+
+    /// <summary>ENHANCEMENT (Refinery): the sand island's grid - the credits on the first line, then each good in its cell: its
+    /// name, under it its price and how many the shelf has left.</summary>
+    void GoodsGrid()
+    {
+        _clearText = false;
+        Array.Clear(Screen.Pixels, 22 * 320, 140 * 320);
+        Label(0, 22, $"Credits {_s.SpiceBank}   Powdey aboard {_s.Spice}");
+        Label(0, 34, "Price and how many are left:");
+        for (var k = 0; k < Refinery.Goods.Length; k++)
+        {
+            int col = Cells[k * 2], row = Cells[k * 2 + 1];
+            Label(col, row, Refinery.Goods[k].Name);
+            Number(col, row + 12, Refinery.Goods[k].Price, 2);
+            Number(col + 5, row + 12, _s.ShelfStock[k], 3);
+        }
+    }
     bool _select = true, _grid, _clearText, _info;
     int _infoItem;
 
@@ -178,6 +226,12 @@ public sealed class StorePicture
             Frames = new Dictionary<int, Frame>(),
         }, s.Data.Main);
         _text.Window(0, 22, 40, 14, 10, 0);                      // mode 4's window ($610C $6036: the table at $5F50 +$24)
+        _label = new Text(Screen, new Ui                           // ENHANCEMENT (Refinery): the same font for the sand island's own goods
+        {
+            Glyphs = f.RootElement.GetProperty("main_hex").EnumerateArray().Select(g => Convert.FromHexString(g.GetString()!)).ToArray(),
+            Widths = f.RootElement.GetProperty("widths").EnumerateArray().Select(w => w.GetInt32()).ToArray(),
+            Frames = new Dictionary<int, Frame>(),
+        }, s.Data.Main);
         var pan = s.Data.Picture("panfile").Pixels;
         for (var y = 0; y < 22; y++) Array.Copy(pan, (60 + y) * 320, Screen.Pixels, y * 320, 320);           // $9DB8: 22 rows
         for (var y = 0; y < 38; y++) Array.Copy(pan, (82 + y) * 320, Screen.Pixels, (162 + y) * 320, 320);   // $9DC2: 38 rows
@@ -226,6 +280,7 @@ public sealed class StorePicture
 
     void Lines()
     {
+        if (Refinery.Here(_s)) { GoodsLines(); return; }
         for (var i = 0; i < 10; i++)
         {
             Icon(i, i * 32, 172);                                                          // $9C68 DrawItemCell
@@ -237,6 +292,7 @@ public sealed class StorePicture
 
     void Grid()
     {
+        if (Refinery.Here(_s)) { GoodsGrid(); return; }
         if (_clearText)                                                                    // $9CA0 bclr #4: ClearStoreText $9D7C
         {
             _clearText = false;

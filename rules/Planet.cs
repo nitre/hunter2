@@ -91,7 +91,7 @@ public sealed partial class Planet
                                                       : SandZone.Stones(Fill.Plan(seed, terrain.Map, face.Grid, Math.Min(fullerWorld, 3), table, [], ground), table))   // sand: stones only
                     StartState.StoreRecord(face.Grid, face.Overflow, rec);  // (no starts to keep clear; never the wild)
             if (face.Sand is { } sand)                                      // THE SAND ZONE's harvest: spice fields and a harvester (Spice)
-                foreach (var rec in Spice.Plant(sand, ground, seed, Spice.EdgeTo(i, WorldFace)))
+                foreach (var rec in Spice.Plant(sand, ground, seed, Spice.EdgeTo(i, WorldFace), d.Main))
                     StartState.StoreRecord(face.Grid, face.Overflow, rec);
             p.Faces[i] = face;
         }
@@ -228,7 +228,7 @@ public sealed partial class Planet
         var p = _s.Entities.All[0];
         if (_s.Players > 1 || !p.Alive) return false;
         int nx = _px + (short)(p.UW(0x4A) - _px), nz = _pz + (short)(p.UW(0x4E) - _pz);
-        if ((uint)nx < Rules.Faces.Width && (uint)nz < Rules.Faces.Width) { (_px, _pz) = (nx, nz); WormPass(); return false; }
+        if ((uint)nx < Rules.Faces.Width && (uint)nz < Rules.Faces.Width) { (_px, _pz) = (nx, nz); Refinery.Pass(_s); WormPass(); return false; }
         var (g, lx, lz, turn) = Rules.Faces.Cross(Current, nx, nz);
         p.SetW(0x4A, _px); p.SetW(0x4E, _pz);                               // back inside: the old frame's anchor for the write-backs
         if (!Open.Contains(g))
@@ -255,6 +255,10 @@ public sealed partial class Planet
     public const int WormRises = 12 * 512, WormReturns = 3000;
     int _wormAway;
     readonly Dictionary<int, (int X, int Z)> _was = [];
+    /// <summary>Refinery: the knockers planted in the sand (world units), thumping till the worm takes them. Not in a save.</summary>
+    public readonly List<(int X, int Z)> Knockers = [];
+    /// <summary>A knocker's prey number: past every record's (the picture's victim test stops at the records' count).</summary>
+    public const int KnockerId = 100000;
 
     /// <summary>Once a pass on the sand face: a worm rises on sand away from the player, hunts as Dune II's (Sandworm) over
     /// the live things of this face - a thing's speed is how far it moved since the last pass - and what it comes up under is
@@ -293,11 +297,21 @@ public sealed partial class Planet
             var weight = Sandworm.WeightOf(e.W(4));
             var speed = _was.TryGetValue(n, out var was) ? Sandworm.Units(was.X, was.Z, x, z) : 0;
             _was[n] = (x, z);
+            if (n >= s.Players && speed == 0 && ExtraKinds.IsVehicle(e.W(4))) continue;   // a vehicle standing empty makes no shake: the worm leaves it (a parked harvester by the start was gone in minutes, 2026-12-07)
             if (weight > 0) prey.Add(new(n, x, z, weight, speed));
         }
+        for (var k = 0; k < Knockers.Count; k++)                              // Refinery: a planted knocker thumps - the loudest thing on the sand
+            prey.Add(new(KnockerId + k, Knockers[k].X, Knockers[k].Z, Refinery.KnockerWeight, Refinery.KnockerSpeed));
         if (Worm.Step(prey, zone) is not { } taken) return;
         WormMeals++;
+        if (taken >= KnockerId)                                             // it took the knocker: a meal like any other
+        {
+            Knockers.RemoveAt(taken - KnockerId);
+            Refinery.Say(s, "Wormie took the knocker");
+            return;
+        }
         var victim = all[taken];
+        if (victim.W(4) == ExtraKinds.Harvester) s.Spice = 0;               // Refinery: its load goes down with it
         if (taken < s.Players) victim.SetW(0x2A, -1);                       // the player: no energy left, the game's own end
         else
         {

@@ -8,6 +8,8 @@ namespace Hunter.Rules;
 ///   distance in map cells and doubled inside two cells, as Dune II does with its movement scores (on foot 100, tracked
 ///   1000, wheeled 5000, times 4 when moving - which were game balance, not weight). The best wins, the later of two equals
 ///   (the loop's &gt;=); 0 is no target. So it comes for the heaviest, fastest thing on the sand nearest it: tanks first.
+///   Two of ours on top (2026-12-07, Planet.WormPass): a vehicle standing still with nobody in it makes no shake and is
+///   not scored; a planted knocker (Refinery) is scored above a moving tank, so it goes for that first.
 /// - WHERE IT GOES (table/landscapeinfo.c, the slither column): sand, dunes and the harvest fields at the same speed; ROCK
 ///   OF EVERY KIND AT 0 - partial rock too - and mountains, slabs, walls: it cannot enter them. A thing on rock is never
 ///   scored and never reached.
@@ -61,13 +63,13 @@ public sealed class Sandworm
     /// taken. The harvester (ExtraKinds) on tracks.</summary>
     public static int WeightOf(int kind) => kind switch
     {
-        0x03 or 0x04 => 40000,          // the tanks
+        0x03 or 0x04 or ExtraKinds.Bruiser or ExtraKinds.Mauler or ExtraKinds.Lobber or ExtraKinds.Rocketeer => 40000,   // the tanks, and ours
         ExtraKinds.Harvester => 30000,  // the harvester: on tracks, loaded (ExtraKinds)
         0x0F => 10000,                  // armoured car
         0x00 => 8000,                   // truck
         0x02 or 0x0B => 3000,           // ambulance, scanner van
         0x12 => 2000,                   // the amphibious car
-        0x0D => 1500,                   // jeep
+        0x0D or ExtraKinds.Runner or ExtraKinds.Tripod => 1500,   // jeep, and our runner (ExtraKinds)
         0x01 => 1200,                   // car
         0x11 => 90,                     // bicycle and rider
         >= 0x1E and <= 0x2F => 80,      // a person

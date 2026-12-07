@@ -39,6 +39,7 @@ public static class PlayInput
             "map marks on / off", "Items"),
         (Key.F,      0x23, "flare ($A79C, item 16)", "light a flare", "Items"),
         (Key.A,      0x20, "drone ($A776, item 17)", "drone (opens the map 100 blanks later)", "Items"),
+        (Key.K,      0x27, "knocker (ours: rules Refinery.Plant, the sand island only)", "plant a knocker (Wormie's lure)", "Items"),
         (Key.Quoteleft, 0x5F, "the hover ($A714, item 9; the original's key '~')",
             "hover: level off, hold speed", "Vehicles"),
     ];

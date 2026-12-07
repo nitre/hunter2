@@ -127,6 +127,8 @@ public partial class GameView
         state [NAME [OFF N]]      the game's state (rules WorldState): no NAME lists every name; a byte array prints N bytes hex from OFF
                                   (e.g. state Items 0 64 = what is carried, rules Games.cs Unmet reads it)
         text                      the last 200 lines of text drawn anywhere (messages, log book, map, store, menus), oldest first
+        savecheck [restore]       the sand island: the game written as a save block (no file), its planet block read back
+                                  (load, bank, the refinery's words); restore: put back over the running planet
         mission                   the mission record ($9072 + $20A, 16 bytes hex), day, hour, objectives still open (Games.Unmet)
         """;
 
@@ -772,6 +774,20 @@ public partial class GameView
             {
                 var p = ents[0];
                 return $"frame {liveSteps} clock {play.State.Hour:00}:{play.State.Minute:00} player {p.UW(0x4A)} {p.W(0x4C)} {p.UW(0x4E)} inside {play.State.InsideView}";
+            }
+            case "savecheck":   // Refinery: the game written as a save block (no file) and its planet block read back - and, with "restore", put back over the running planet
+            {
+                if (play.State.Planet is not { } pl0) return "ERROR no planet";
+                var sp = Hunter.Rules.SaveGame.ParsePlanet(play.SaveInPlay());
+                if (sp is null) return "ERROR no planet block";
+                var words = $"load {sp.Spice & 0xFFFF} bank {sp.Spice >> 16} shelf {(sp.Shelf is null ? "none" : string.Join(' ', sp.Shelf))}";
+                if (a.Length > 1 && a[1] == "restore")
+                {
+                    play.State.SpiceBank = play.State.SpiceKnockers = 0; System.Array.Clear(play.State.ShelfStock); pl0.Knockers.Clear();
+                    pl0.Restore(sp);
+                    words += $" | restored: bank {play.State.SpiceBank} knockers {play.State.SpiceKnockers} stock {string.Join(' ', play.State.ShelfStock)} planted {pl0.Knockers.Count}";
+                }
+                return words;
             }
             case "planet":   // PLANET: planet N - he goes to face N (the sand zone is 2) at its land point nearest the middle; no N = where he is
             {

@@ -52,6 +52,7 @@ An unofficial remake of Hunter (Activision, 1991, Amiga), written in C# with God
 - Esc: options screen (resume, re-brief, save/load, quit)
 - P: pause
 - C, R, L, M, F, A, ` (left of 1): clock, radar, log book, map marks, flare, drone, hover (when carried)
+- K: plant a knocker (Wormie mode, when carried)
 - Page Up / Page Down: zoom the camera
 - Q / E: turn the 3D view
 - F2: change key bindings

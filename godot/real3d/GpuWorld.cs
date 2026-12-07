@@ -81,6 +81,7 @@ public sealed partial class GpuWorld : Node3D
         if (HarvesterModel < 0) return;
         var type = (int)entFloats[at + 4] << 8 | (int)entFloats[at + 5];
         if (type == Hunter.Rules.ExtraKinds.Harvester) entFloats[at + 0x25] = HarvesterModel;
+        else if (Hunter.Rules.ExtraKinds.OwnIndex(type) is >= 0 and var own) entFloats[at + 0x25] = OwnModel + own;   // our own machines (DuneModels.Own's order)
         else if (type == Hunter.Rules.ExtraKinds.SpiceFlower) entFloats[at + 0x25] = SpiceModel;
     }
 
@@ -90,6 +91,7 @@ public sealed partial class GpuWorld : Node3D
         if (HarvesterModel < 0) return;
         var type = b[at + 4] << 8 | b[at + 5];
         if (type == Hunter.Rules.ExtraKinds.Harvester) b[at + 0x25] = (byte)HarvesterModel;
+        else if (Hunter.Rules.ExtraKinds.OwnIndex(type) is >= 0 and var own) b[at + 0x25] = (byte)(OwnModel + own);
         else if (type == Hunter.Rules.ExtraKinds.SpiceFlower) b[at + 0x25] = (byte)SpiceModel;
     }
 
@@ -102,6 +104,9 @@ public sealed partial class GpuWorld : Node3D
     /// <summary>STUNTIN': per live row under 16, four values (place.gdshaderinc racer_parts): the right hand's way to the boost
     /// button (0 on the wheel, 255 on the button), then the springs' squash front left, front right, rear (the physics' words).</summary>
     public readonly float[] RacerParts = new float[64];
+    /// <summary>OUR OWN sand machines past the crawler (DuneModels.Own, in its order from this number), -1 without the planet.
+    /// A record of one of our own types is drawn as its model (ExtraModel, rules ExtraKinds.OwnIndex); the rest only by the live "pose".</summary>
+    public int OwnModel { get; }
     /// <summary>PLANET: a segment of the worm's body (DuneModels.PutWormSegment), -1 without the planet.</summary>
     public int WormSegmentModel { get; }
     /// <summary>PLANET: the sand funnel where the worm strikes (DuneModels.PutWormFunnel), -1 without the planet.</summary>
@@ -519,6 +524,7 @@ public sealed partial class GpuWorld : Node3D
         SpiceModel = worm ? Store.Models.Length - 5 : -1;
         RacerModel = worm && interiors ? Store.Models.Length - 8 : -1;
         JeepRacerModel = worm && interiors ? Store.Models.Length - 7 : -1;
+        OwnModel = worm ? Store.Models.Length - 6 - (interiors ? 2 : 0) - DuneModels.Own.Length : -1;
         WormSegmentModel = worm ? Store.Models.Length - 3 : -1;
         WormFunnelModel = worm ? Store.Models.Length - 2 : -1;
         WormSignModel = worm ? Store.Models.Length - 1 : -1;
@@ -780,6 +786,7 @@ public sealed partial class GpuWorld : Node3D
         if (seaBodies) SeaBodies.Make(store, origins);                  // SHARKS AND SUBS: WHOLE - the shark's and the submarine's bodies
         if (interiors) CarInside.Make(store, null, origins);
         if (interiors) Fireball.Make(store, origins);                   // BETTER EXPLOSIONS: the blasts' fireball cores (shown with PIECES)
+        if (worm) DuneModels.PutOwn(store, origins);                    // OUR OWN sand machines: the runner, the wing, the flapper (before the racers and the worm's, which are counted from the end)
         if (worm && interiors && origins is not null) { RacingKit.Make(store, origins); JeepKit.Make(store, origins); }   // STUNTIN': the racers (before the worm's six, which stay last)
         if (dune) DuneModels.Make(store, null, origins);                // DUNE II's vehicles as models of their own, after the objfile's (nothing draws them yet)
         if (worm)                                                       // PLANET: the sand zone's worm and its wormsign, models of their own after the objfile's

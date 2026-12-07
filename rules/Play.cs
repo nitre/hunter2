@@ -515,6 +515,7 @@ public sealed partial class Play
     {
         Taping?.Key(raw, shift, ctrl, d7);                                   // ENHANCEMENT (the bot's TAPES, rules/Tape.cs)
         if (State.DemoMode) Keys.QuitKey(State);
+        else if (raw == Refinery.KnockerKey && Mode == PlayMode.Play && Refinery.Here(State)) Refinery.Plant(State);   // ENHANCEMENT (Refinery): K plants a knocker
         else Keys.Down(this, raw, shift, ctrl, d7);
     }
     int _demoMapWait;

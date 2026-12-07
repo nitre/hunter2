@@ -5,11 +5,19 @@ namespace Hunter.Rules;
 /// the port keeps its own copy of the table (GameData.Kinds): the original's 175 records byte for byte, then ours. Every
 /// kind read goes through it (Arms.Kind, LivingWorld, Games, Pregame, Hunt, StartState's builder).
 /// - THE HARVESTER ($AF): a vehicle you drive. Its record starts as the truck's ($00) - flags (a road vehicle you can get
-///   in, burns fuel), its sound, fuel, boarding and box (the rules keep the truck's objfile models; the card draws the Dune
-///   II harvester, DuneModels) - then slower (top speed 4, the truck's 6) and tougher (energy 40, the truck's 20).
+///   in, burns fuel), its sound, fuel, boarding and box (the rules keep the truck's objfile models; the card draws our
+///   own crawler, DuneModels.Own.cs) - then slower (top speed 4, the truck's 6) and tougher (energy 40, the truck's 20).
 /// - THE SPICE FLOWER ($B0): the red flower's ($77) record with its ghost bit (21) off, so a touch registers: a harvester
 ///   that touches one takes it (Spice.Touch), anything else goes straight through as through any flower. Only on the sand
 ///   face (Spice.Plant). The card draws it blue-black.
+/// - THE RUNNER ($B1): OUR OWN scout buggy (the card draws DuneModels.Own.cs's runner), a vehicle you drive. Its record is
+///   the jeep's ($0D) as it is - flags, sound, fuel, speed, boarding and box (the rules keep the jeep's objfile models). One
+///   stands by the Shai Hulud start (Spice.Plant).
+/// - THE FLAPPER ($B2): OUR OWN dragonfly (DuneModels.Own.cs's flapper), flown as the helicopter ($05) whose record it has
+///   whole. One stands by the start, west of him. Its wings do not beat yet (no channel drives them).
+/// - THE TRIPOD ($B3, the jeep's record), THE BRUISER, THE LOBBER and THE ROCKETEER ($B4, $B6, $B7: the tank's, $03) and THE
+///   MAULER ($B5: the other tank's, $04, with twice the energy): OUR OWN, bought at the refinery (Refinery.Goods) and
+///   delivered beside it. They drive and shoot as the Hunter vehicle whose record they have.
 /// The kind word of an extra type carries on the type table's last class (11, from $AE): (type - $AE) &lt;&lt; 8 | 11, so a
 /// map record's rec[0] + Types[rec[1]] gives the type back as for any original one; past 256 of them the classes go on,
 /// 12, 13, ... each 256 types on (TypeBase). Nothing reads the class byte. NO CEILING: types are full words everywhere the port reads them
@@ -17,9 +25,10 @@ namespace Hunter.Rules;
 public static class ExtraKinds
 {
     public const int Original = 0xAF;            // the program's own types: $00-$AE
-    public const int Harvester = 0xAF, SpiceFlower = 0xB0;
+    public const int Harvester = 0xAF, SpiceFlower = 0xB0, Runner = 0xB1, Flapper = 0xB2,
+        Tripod = 0xB3, Bruiser = 0xB4, Mauler = 0xB5, Lobber = 0xB6, Rocketeer = 0xB7;
     /// <summary>One past the last type.</summary>
-    public const int End = 0xB1;
+    public const int End = 0xB8;
     public const int At = 0xD45E, Size = 0x34;
     const int LastClass = 11, ClassBase = 0xAE;
 
@@ -28,10 +37,10 @@ public static class ExtraKinds
     /// <summary>A record of this type is a vehicle a driver sits in - the original's test (type below $1E: "not in a vehicle"
     /// at $2FE8, "boarded a X" at $2EA0, a fall at $2C92) and the harvester. The original's tests that read "past the
     /// people and items: an end" ($2EC4 type >= $35) skip it the same way (IsEnd).</summary>
-    public static bool IsVehicle(int type) => type < 0x1E || type == Harvester;
+    public static bool IsVehicle(int type) => type < 0x1E || (Is(type) && type != SpiceFlower);
 
     /// <summary>The player's record became an end - an explosion, a grave ($2EC4: type $35 or more) - not the harvester.</summary>
-    public static bool IsEnd(int type) => type >= 0x35 && type != Harvester;
+    public static bool IsEnd(int type) => type >= 0x35 && !(Is(type) && type != SpiceFlower);
 
     /// <summary>The kind word of an extra type (KindForType's carry-on): index &lt;&lt; 8 | class.</summary>
     public static int KindWord(int type) { var (i, c) = RecordKind(type); return i << 8 | c; }
@@ -48,7 +57,15 @@ public static class ExtraKinds
     public static int Slots => Math.Max(256, End);
 
     /// <summary>The type's name as the game prints it (the names list, Text table 1), for the extra types.</summary>
-    public static string? Name(int type) => type switch { Harvester => "harvester", SpiceFlower => "spice flower", _ => null };
+    public static string? Name(int type) => type switch { Harvester => "harvester", SpiceFlower => "specimen", Runner => "runner", Flapper => "flapper",
+        Tripod => "tripod", Bruiser => "bruiser", Mauler => "mauler", Lobber => "lobber", Rocketeer => "rocketeer", _ => null };
+
+    /// <summary>OUR OWN machines' place in the card's list of them (godot DuneModels.Own, the order PutOwn appends them: runner,
+    /// wing, flapper, bruiser, mauler, lobber, rocketeer, hummer, builder, tripod, lander, knocker), -1 for any other type: the
+    /// card draws a record of the type as that model (GpuWorld.ExtraModel).</summary>
+    public static int OwnIndex(int type) => type switch { Runner => 0, Flapper => 2, Bruiser => 3, Mauler => 4, Lobber => 5, Rocketeer => 6, Tripod => 9, _ => -1 };
+    /// <summary>The knocker's place in that list (Refinery: the planted lure, no record of its own).</summary>
+    public const int KnockerIndex = 11;
 
     /// <summary>The whole table: the program's 175 records, then the extra ones.</summary>
     public static byte[] Table(byte[] main)
@@ -66,6 +83,13 @@ public static class ExtraKinds
             var flags = (r[0] << 24 | r[1] << 16 | r[2] << 8 | r[3]) & ~(1 << 21);   // not a ghost: its touch counts
             r[0] = (byte)(flags >> 24); r[1] = (byte)(flags >> 16); r[2] = (byte)(flags >> 8); r[3] = (byte)flags;
         });
+        Make(t, Runner, from: 0x0D, _ => { });   // the jeep's, whole
+        Make(t, Flapper, from: 0x05, _ => { });  // the helicopter's, whole
+        Make(t, Tripod, from: 0x0D, _ => { });   // the jeep's
+        Make(t, Bruiser, from: 0x03, _ => { });  // the tanks' ($03, $04): they drive and fire as Hunter's
+        Make(t, Mauler, from: 0x04, r => Word(r, 0x0A, 2 * (r[0x0A] << 8 | r[0x0B])));   // twice its tank's energy
+        Make(t, Lobber, from: 0x03, _ => { });
+        Make(t, Rocketeer, from: 0x03, _ => { });
         return t;
     }
 

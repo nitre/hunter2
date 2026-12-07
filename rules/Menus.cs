@@ -122,7 +122,7 @@ public sealed class Menus
     /// <summary>The zones' buttons (no original address): Shai Hulud, the sand island (ShaiHulud), and Stuntin', the
     /// Stunt Car Racer island (ScrIsland).</summary>
     public const int ScrHandler = 0x5C00, SandHandler = 0x5C10;
-    public static readonly (string Text, int Handler)[] Zones = [("Shai Hulud", SandHandler), ("Stuntin'", ScrHandler)];
+    public static readonly (string Text, int Handler)[] Zones = [("Wormie", SandHandler), ("Stuntin'", ScrHandler)];
     /// <summary>The plane the zones' text is drawn in: above the menu's 4, shown cyan by the start screen.</summary>
     public const int ScrTextPlane = 7;
 

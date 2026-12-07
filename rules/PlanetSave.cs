@@ -3,7 +3,12 @@ namespace Hunter.Rules;
 /// <summary>What a save carries of the planet (PlanetSave): which face the game is on, the grown faces' records (the
 /// played world's ride the original's block), the harvest and the worms.</summary>
 public sealed record SavedPlanet(int Current, int Spice, int WormMeals, int WormAway, byte[]? Worm, byte[]? Departing,
-    List<SavedFace> Faces);
+    List<SavedFace> Faces)
+{
+    /// <summary>Refinery's words (null in a save from before them): the knockers carried, the machines delivered, the shelf's
+    /// ten stocks, how many knockers are planted, then each one's x and z.</summary>
+    public int[]? Shelf { get; init; }
+}
 
 /// <summary>A grown face's records: its grid's used slots (offset, 16 bytes) and its roomy extras.</summary>
 public sealed record SavedFace(int Index, List<(int At, byte[] Rec)> Slots, Dictionary<int, byte> FuelLow, Dictionary<int, List<byte[]>> Overflow);
@@ -12,10 +17,12 @@ public sealed record SavedFace(int Index, List<(int At, byte[] Rec)> Slots, Dict
 /// the roomy extension when there is one), laid out as that one: tag "HUNTPLN1", 4 payload length, the payload, a 2-byte
 /// word sum. The payload:
 ///   1  the face the game is on (the player's record in the original's block is in that face's frame)
-///   4  the spice taken (WorldState.Spice), 4 the worms' meals, 2 the passes till the next worm
+///   4  the spice: low word the load aboard (WorldState.Spice), high word the refinery's credits (SpiceBank), 4 the worms' meals, 2 the passes till the next worm
 ///   4  W, then W bytes of the worm (Sandworm.Save; W = 0 none); the same for the departing worm
 ///   1  F, then F faces of (1 index, 2 S, S x (2 grid offset, 16 record bytes) - every slot with any byte set, emptied ones too, 2 fuel-low entries x (2 offset, 1 byte),
 ///      2 overflow cells x (2 cell offset, 1 count, count x 17 bytes)) - every grown face, all of its records
+///   then Refinery's trailer (absent before 2026-12-07): 2 knockers carried, 2 machines delivered, 10 x 2 the shelf's stock,
+///      2 K, K x (2 x, 2 z) the knockers planted
 /// The played world's grid, fuel lows and overflow ride the original's block and the roomy extension as without the
 /// planet - when the game is on another face they are the played world's, never the current face's (SaveGame.Write).
 /// A load with this block builds the planet (whatever the setting says now: the save is a planet game), puts every
@@ -31,7 +38,7 @@ public static class PlanetSave
         void Four(int v) { Two(v >> 16); Two(v); }
         void Bytes(byte[]? b) { Four(b?.Length ?? 0); if (b is not null) p.AddRange(b); }
         p.Add((byte)planet.Current);
-        Four(s.Spice); Four(planet.WormMeals); Two(planet.WormAway);
+        Four(s.SpiceBank << 16 | s.Spice & 0xFFFF); Four(planet.WormMeals); Two(planet.WormAway);   // Refinery: the bank rides the high word (0 in an older save)
         Bytes(planet.Worm?.Save()); Bytes(planet.Departing?.Save());
         var grown = Enumerable.Range(0, Faces.Count).Where(i => i != Planet.WorldFace).ToList();
         p.Add((byte)grown.Count);
@@ -47,6 +54,10 @@ public static class PlanetSave
             Two(f.Overflow.Count);
             foreach (var (k, list) in f.Overflow.OrderBy(kv => kv.Key)) { Two(k); p.Add((byte)list.Count); foreach (var r in list) p.AddRange(r); }
         }
+        Two(s.SpiceKnockers); Two(s.ShelfDelivered);                         // Refinery's trailer (after the faces: an older reader stops before it)
+        foreach (var n in s.ShelfStock) Two(n);
+        Two(planet.Knockers.Count);
+        foreach (var (x, z) in planet.Knockers) { Two(x); Two(z); }
         return SaveGame.Tagged(Tag, p);
     }
 
@@ -76,7 +87,16 @@ public static class PlanetSave
             }
             faces.Add(new SavedFace(index, slots, fuel, over));
         }
-        return new SavedPlanet(current, spice, meals, away, worm, departing, faces);
+        int[]? shelf = null;                                               // Refinery's trailer: absent in a save from before it
+        var end = 12 + (seg[8] << 24 | seg[9] << 16 | seg[10] << 8 | seg[11]);
+        if (p + 26 <= end)
+        {
+            var words = new List<int>();
+            for (var k = 0; k < 13; k++) words.Add(Two());                  // knockers, delivered, 10 of stock, planted count
+            for (var k = words[12] * 2; k > 0 && p + 2 <= end; k--) words.Add(Two());
+            shelf = [.. words];
+        }
+        return new SavedPlanet(current, spice, meals, away, worm, departing, faces) { Shelf = shelf };
     }
 }
 
@@ -98,7 +118,17 @@ public sealed partial class Planet
             face.FuelLow.Clear(); foreach (var (k, v) in f.FuelLow) face.FuelLow[k] = v;
             face.Overflow.Clear(); foreach (var (k, v) in f.Overflow) face.Overflow[k] = v;
         }
-        _s.Spice = saved.Spice;
+        _s.Spice = saved.Spice & 0xFFFF;
+        _s.SpiceBank = saved.Spice >> 16 & 0x7FFF;
+        Knockers.Clear();
+        if (saved.Shelf is { } sh)                                           // Refinery: what he carries, the shelf, the planted knockers
+        {
+            (_s.SpiceKnockers, _s.ShelfDelivered) = (sh[0], sh[1]);
+            for (var k = 0; k < 10; k++) _s.ShelfStock[k] = sh[2 + k];
+            for (var k = 13; k + 1 < sh.Length; k += 2) Knockers.Add((sh[k], sh[k + 1]));
+        }
+        else                                                                 // a save from before the shelf: a full one
+            for (var k = 0; k < Refinery.Goods.Length; k++) _s.ShelfStock[k] = Refinery.Goods[k].Stock;
         WormMeals = saved.WormMeals;
         _wormAway = saved.WormAway;
         Worm = saved.Worm is { } w ? Sandworm.Load(w) : null;

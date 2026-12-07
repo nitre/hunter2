@@ -27,7 +27,7 @@ namespace Hunter;
 /// no automatic back walls (ModelCaps), and EXPLOSIONS: PIECES throws whole panels. Colours are the play palette's (bank 2):
 /// Green uses the greens Hunter's vehicles use; Desert bank 2's browns and greys (on a desert island they need
 /// not be green); the Arrakis sand bank the Python proposes is a palette change, not made here. The worm's hide is grey (8).</summary>
-public static class DuneModels
+public static partial class DuneModels
 {
     public const int Harvester = 0x12, Tank = 0x15, Quad = 0x22, Trike = 0x24;
 
@@ -77,11 +77,12 @@ public static class DuneModels
     }
 
     /// <summary>THE HARVESTER as the game's own vehicle (rules ExtraKinds.Harvester): the
-    /// Dune II harvester appended alone (from the truck, $12 - its header and animation set), plain paint. Returns its number.</summary>
+    /// crawler, OUR OWN (DuneModels.Own.cs CrawlerShape; till 2026-12-07 the Dune II harvester of Make), appended alone (from the
+    /// truck, $12 - its header and animation set), plain paint. Returns its number.</summary>
     public static int PutHarvester(CardModels store, Dictionary<int, int[]>? origins = null)
     {
         var model = store.AppendCopy(Harvester);
-        HarvesterShape(Schemes[Scheme.Green]).Into(store.Models[model], true);
+        CrawlerShape(OwnPaint).Into(store.Models[model], true);   // OUR OWN crawler (DuneModels.Own.cs); the Dune II port stays in Make
         if (origins is not null) origins[model] = new int[store.Models[model].Faces.Length];
         return model;
     }
@@ -335,6 +336,38 @@ public static class DuneModels
             Face(side, [a[3], a[0], b[0], b[3]]);                                            // left
             Face(front ?? side, [a[2], a[3], b[3], b[2]]);                                   // front (+z)
             Face(back ?? side, [a[0], a[1], b[1], b[0]]);                                    // back (-z)
+        }
+
+        /// <summary>A box with its eight corners anywhere: lo and hi are the bottom and the top, each in Box's order (left back, right
+        /// back, right front, left front), the faces wound as Box's.</summary>
+        public void Hull((double X, double Y, double Z)[] lo, (double X, double Y, double Z)[] hi, int top, int side, int? bottom = null, int? front = null, int? back = null)
+        {
+            var a = lo.Select(p => P(p.X, p.Y, p.Z)).ToArray();
+            var b = hi.Select(p => P(p.X, p.Y, p.Z)).ToArray();
+            Face(top, b);
+            Face(bottom ?? underside, [a[3], a[2], a[1], a[0]]);
+            Face(side, [a[1], a[2], b[2], b[1]]);
+            Face(side, [a[3], a[0], b[0], b[3]]);
+            Face(front ?? side, [a[2], a[3], b[3], b[2]]);
+            Face(back ?? side, [a[0], a[1], b[1], b[0]]);
+        }
+
+        /// <summary>A tapered box: the bottom rectangle x0..x1, z0..z1 at y0, the top one u0..u1, w0..w1 at y1.</summary>
+        public void Taper(double x0, double x1, double z0, double z1, double y0, double u0, double u1, double w0, double w1, double y1, int top, int side, int? bottom = null, int? front = null, int? back = null) =>
+            Hull([(x0, y0, z0), (x1, y0, z0), (x1, y0, z1), (x0, y0, z1)], [(u0, y1, w0), (u1, y1, w0), (u1, y1, w1), (u0, y1, w1)], top, side, bottom, front, back);
+
+        /// <summary>An upright round thing about (cx, cz): a ring at each step (radius, height), walls between them, a cap on the
+        /// last and a bottom under the first. Wound as Box's walls.</summary>
+        public void Drum(double cx, double cz, (double R, double Y)[] steps, int sides, int wall, int cap, int? bottom = null)
+        {
+            var rings = steps.Select(st => Enumerable.Range(0, sides).Select(k =>
+            {
+                var a = -2 * Math.PI * (k + 0.5) / sides;
+                return P(cx + st.R * Math.Sin(a), st.Y, cz + st.R * Math.Cos(a));
+            }).ToArray()).ToArray();
+            Tube(rings, wall);
+            Face(cap, rings[^1]);
+            Face(bottom ?? underside, rings[0].Reverse().ToArray());
         }
 
         /// <summary>A pivot corner with a part flag (kind &lt;&lt; 4 | axis &lt;&lt; 2 | channel): everything built after it, up to the

@@ -14,9 +14,10 @@ public static class ShaiHulud
     }
 
     /// <summary>The middle of the rock map point nearest the face's middle (the face's middle itself when it has no rock).</summary>
-    public static (int X, int Z) StartSpot(Planet.Face f)
+    public static (int X, int Z) StartSpot(Planet.Face f) => StartSpot(f.Sand!);
+
+    public static (int X, int Z) StartSpot(SandZone sand)
     {
-        var sand = f.Sand!;
         int best = int.MaxValue, bx = 32768, bz = 32768;
         for (var r = 0; r < Terrain.Size; r++)
             for (var c = 0; c < Terrain.Size; c++)

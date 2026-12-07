@@ -399,6 +399,16 @@ public sealed class WorldState
     public short Energy = 0x20;
     /// <summary>ENHANCEMENT, NOT THE ORIGINAL (Spice): the spice flowers the harvester has taken this game.</summary>
     public int Spice;
+    /// <summary>ENHANCEMENT (Refinery): Spice above is the load aboard the harvester; this is what the refinery has paid for
+    /// loads brought in (credits), spent on its shelf. A harvester is at the refinery (the "too little" line said once as it
+    /// comes in). What was bought of each store item this visit (only that can be put back for its price).</summary>
+    public int SpiceBank;
+    public bool SpiceAtRefinery, SpiceFullTold;
+    public readonly int[] SpiceBought = new int[10];
+    /// <summary>ENHANCEMENT (Refinery): the knockers he carries; what the refinery's shelf still holds of each of its goods;
+    /// how many machines it has delivered (where the next one stands). Not in a save yet.</summary>
+    public int SpiceKnockers, ShelfDelivered;
+    public readonly int[] ShelfStock = new int[10];
     /// <summary>$20A: the mission's offset in the table at $9072 (16 bytes a mission; $9134 picks the
     /// first of the game, NextMission $915A the next) - MissionNo by another name.</summary>
     public int Mission { get => MissionNo; set => MissionNo = (short)value; }
@@ -637,7 +647,7 @@ public static class StartState
                                                                    // own panel (ENHANCEMENT mp_panel)
         if (planet) s.Planet = Planet.Build(s, d, fixSpikes, fullerWorld, Math.Max(scrTrack, 0));
         if (planet) s.ScrDrive = ScrDrive.Load(d.Directory);              // STUNTIN': runs only on a ground with a road (ScrDrive.Takes)
-        if (sandIsland && saved is null) ShaiHulud.Start(s.Planet!);
+        if (sandIsland && saved is null) { ShaiHulud.Start(s.Planet!); Refinery.NewGame(s); }
         if (scrTrack >= 0 && saved is null) ScrIsland.Start(s.Planet!);
         if (s.Planet is { } built && saved?.Planet is { } sp) built.Restore(sp);   // PLANET (saves): every face as it was, then the face it was on   // ENHANCEMENT (PLANET): the five faces round this one,
         return s;                                                  // the folds stitched, the sampler routed (after the

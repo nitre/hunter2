@@ -13,7 +13,7 @@ public static class Spice
     public const int Fields = 10, PerField = 14, Spread = 1400;
 
     /// <summary>The sand face's harvest records: the spice fields and the harvester (16-byte map records, as Fill's).</summary>
-    public static List<byte[]> Plant(SandZone zone, Ground ground, int seed, int edgeToWorld)
+    public static List<byte[]> Plant(SandZone zone, Ground ground, int seed, int edgeToWorld, byte[] main)
     {
         var recs = new List<byte[]>();
         var rng = new Random(seed ^ 0x5B1CE);
@@ -22,8 +22,24 @@ public static class Spice
         bool Open(int x, int z) => (uint)x < Faces.Width && (uint)z < Faces.Width && zone.IsSand(x, z)
                                    && zone.IsSand(x + 512, z) && zone.IsSand(x - 512, z) && zone.IsSand(x, z + 512) && zone.IsSand(x, z - 512);
 
-        // the harvester first: on open sand, the nearest such point to the middle of the edge the played world joins
-        var (hx, hz) = NearEdge(edgeToWorld, Open);
+        // OUR OWN runner: parked on the rock beside the Shai Hulud start (ShaiHulud.StartSpot), a short walk east of him
+        var (sx, sz) = ShaiHulud.StartSpot(zone);
+        recs.Add(Record(ExtraKinds.Runner, sx + 200, ground.Height((ushort)(sx + 200), (ushort)sz), sz, energy: 15, fuel: 0x0C, heading: 0));
+        placed.Add((sx + 200, sz));
+        // THE REFINERY (Refinery): a stores building north of him, its door to the south as he walks up to it
+        var (fx, fz) = Refinery.Spot(zone);
+        recs.Add(Record(Refinery.StoreType, fx, ground.Height((ushort)fx, (ushort)fz), fz, energy: 100, fuel: 0, heading: 0, main));
+        placed.Add((fx, fz));
+        // and OUR OWN flapper, the same way west of him
+        recs.Add(Record(ExtraKinds.Flapper, sx - 260, ground.Height((ushort)(sx - 260), (ushort)sz), sz, energy: 15, fuel: 0x0C, heading: 0));
+        placed.Add((sx - 260, sz));
+        // the harvester: by the start (Refinery: its loads go to the refinery there) - on rock clear of the others when there
+        // is room (the start's rock is often one map cell), else on the nearest open sand, where the worm leaves it alone
+        // while it stands empty (Planet.WormPass: no shake). Till 2026-12-07 it stood by the edge the played world joins -
+        // NearEdge, the last fallback
+        var (hx, hz) = NearStartRock(zone, (x, z) => Free(x, z, 420));
+        if (hx < 0) (hx, hz) = NearStart(zone, Open);
+        if (hx < 0) (hx, hz) = NearEdge(edgeToWorld, Open);
         if (hx >= 0)
         {
             recs.Add(Record(ExtraKinds.Harvester, hx, ground.Height((ushort)hx, (ushort)hz), hz, energy: 40, fuel: 0x0C, heading: 0));
@@ -44,6 +60,39 @@ public static class Spice
             }
         }
         return recs;
+    }
+
+    /// <summary>The open sand point nearest the Shai Hulud start, searched outward in square rings of map cells (to 40); (-1, -1) none.</summary>
+    static (int X, int Z) NearStart(SandZone zone, Func<int, int, bool> open)
+    {
+        const int step = 512;
+        var (sx, sz) = ShaiHulud.StartSpot(zone);
+        int cx = sx / step * step, cz = sz / step * step;
+        for (var ring = 2; ring <= 40; ring++)
+            for (var a = -ring; a <= ring; a++)
+                foreach (var (dx, dz) in new[] { (a, -ring), (a, ring), (-ring, a), (ring, a) })
+                {
+                    int x = cx + dx * step, z = cz + dz * step;
+                    if (open(x, z)) return (x + step / 2, z + step / 2);
+                }
+        return (-1, -1);
+    }
+
+    /// <summary>A rock point near the Shai Hulud start that free allows (clear of what is placed), its neighbours 128 each way
+    /// rock too, searched outward in square rings 128 apart (to 3000 out); (-1, -1) none.</summary>
+    static (int X, int Z) NearStartRock(SandZone zone, Func<int, int, bool> free)
+    {
+        const int step = 128;
+        var (sx, sz) = ShaiHulud.StartSpot(zone);
+        bool Rock(int x, int z) => zone.IsRock(x, z) && zone.IsRock(x + step, z) && zone.IsRock(x - step, z) && zone.IsRock(x, z + step) && zone.IsRock(x, z - step);
+        for (var ring = 1; ring <= 3000 / step; ring++)
+            for (var a = -ring; a <= ring; a++)
+                foreach (var (dx, dz) in new[] { (a, -ring), (a, ring), (-ring, a), (ring, a) })
+                {
+                    int x = sx + dx * step, z = sz + dz * step;
+                    if (Rock(x, z) && free(x, z) && Math.Max(Math.Abs(x - sx), Math.Abs(z - sz)) >= 300) return (x, z);
+                }
+        return (-1, -1);
     }
 
     /// <summary>The open sand point nearest the middle of an edge (0 west x = 0, 1 east x = max, 2 north z = 0, 3 south
@@ -75,10 +124,16 @@ public static class Spice
     }
 
     /// <summary>A map record of an extra type (16 bytes, as Fill.Add writes one; +$0D the fuel's high byte).</summary>
-    public static byte[] Record(int type, int x, int y, int z, int energy, int fuel, int heading)
+    public static byte[] Record(int type, int x, int y, int z, int energy, int fuel, int heading, byte[]? main = null)
     {
         var rec = new byte[16];
         (rec[0], rec[1]) = ExtraKinds.RecordKind(type);
+        if (!ExtraKinds.Is(type))                                            // one of the game's own types: its class from the program's table
+            for (var cls = 0; cls <= 11; cls++)
+            {
+                var off = type - ExtraKinds.TypeBase(main!, cls);
+                if (off is >= 0 and < 256) (rec[0], rec[1]) = ((byte)off, (byte)cls);
+            }
         rec[4] = (byte)(energy >> 8); rec[5] = (byte)energy;
         rec[6] = (byte)(x >> 8); rec[7] = (byte)x;
         rec[8] = (byte)(y >> 8); rec[9] = (byte)y;
@@ -98,9 +153,15 @@ public static class Spice
         var (flower, other) = IsFlower(a) ? (a, b) : IsFlower(b) ? (b, a) : (null, null);
         if (flower is null) return false;
         if (other!.W(4) != ExtraKinds.Harvester) return true;                // through it, as through any flower
+        if (s.Spice >= Refinery.Capacity)                                    // Refinery: a full harvester takes no more (said once, till it has room again)
+        {
+            if (!s.SpiceFullTold) { s.SpiceFullTold = true; s.Panel.Text.Print(System.Text.Encoding.ASCII.GetBytes("]The harvester is full*")); }
+            return true;
+        }
+        s.SpiceFullTold = false;
         flower.B[0] = 0;
         s.Spice++;
-        s.Panel.Text.Print(System.Text.Encoding.ASCII.GetBytes($"]You have {s.Spice} spice*"));   // a new line, as the game's own ("]" is table 0's first)
+        s.Panel.Text.Print(System.Text.Encoding.ASCII.GetBytes($"]You have {s.Spice} {Refinery.Stuff}*"));   // a new line, as the game's own ("]" is table 0's first)
         return true;
     }
 }

@@ -217,6 +217,9 @@ public partial class GameView : Node2D
             play.State.Log.NoteObjectives(play.State, 0x9072 + play.State.Mission); play.State.Flags0A4 = 0;
             GD.Print($"HUNTER: mission {mi}");
         }
+        // Verification only: HUNTER_CREDITS=n starts a sand island game with n credits at the refinery (rules Refinery)
+        if (loaded is null && int.TryParse(System.Environment.GetEnvironmentVariable("HUNTER_CREDITS"), out var credits))
+            play.State.SpiceBank = credits;
         if (loaded is null && System.Environment.GetEnvironmentVariable("HUNTER_START") is { } start)
         {
             var f = start.Split(':');
@@ -1197,6 +1200,8 @@ public partial class GameView : Node2D
             b[0x7C] = (byte)pitch;                                      // nose down is positive
             return b;
         }
+        foreach (var (kx, kz) in planet.Knockers)                       // Refinery: the knockers planted in the sand, each bobbing as it thumps
+            list.Add(Rec(r3.Gpu.OwnModel + Hunter.Rules.ExtraKinds.KnockerIndex, kx, kz, -DuneModels.KnockerHeight / 2 + (int)(Engine.GetFramesDrawn() / 6 % 2) * 8, 0));
         sinking = (-1, 0);
         foreach (var w in new[] { planet.Worm, planet.Departing })
             if (w is not null) Draw(w);
