@@ -1621,7 +1621,10 @@ public partial class GameView : Node2D
         real3d!.Gpu.PiecesStay = Settings.CardPieces && Settings.PiecesStay;            // EXPLOSIONS: LASTING
         real3d.Gpu.FireTicks = play.Smooth ? play.LastTicks * (1f - play.AnimFraction) : 0f;   // the star's age runs every frame between passes
         real3d.Gpu.FineAngles = Settings.FineAngles;                                   // FINE ANGLES: the records' fine angles drawn
-        real3d.Gpu.RealShadows = Settings.RealShadows && play.OwnShadows;              // SHADOWS: REAL (a play without own shadows, e.g. a replay, never)
+        // SHADOWS: MORE or REAL - in the 3D view both are the sun's real shadows (MORE's flat
+        // pressed-down copy stood apart from the Allied HQ's wall like a foundation the building had slid off; a settings file
+        // from before REAL had it). MORE's pressed shadows stay the flat picture's. A play without own shadows (a replay): never.
+        real3d.Gpu.RealShadows = play.OwnShadows;
         play.WithInBetweenPoses(() => WithPose(() =>                                    // the card reads the records itself: at their in-between places, as the camera
             real3d!.Gpu.Update(play.State.Entities, play.State.Anim, inside, shell, play.State.Models.Buf, play.State.DebrisPos, real3d.Gpu is { Ready: true } ? WithWorm(play.StoredLooks()) : null,
                 play.State, Settings.SunShading, play.OwnShadows, Settings.ViewDistance, play.PictureCamera ?? play.State.Camera,
