@@ -461,6 +461,12 @@ public sealed partial class Play
             Screens.OpenStore();
             Fade.FadeInBank(_d.PaletteBanks[3], 0);
         }
+        // The store's loop ($9A7A) runs StoreButtons ($9A88) every turn once the fade-in is over, so the counts and the grid are
+        // drawn before any press. Till 2026-12-08 only a press ran it (Store.Click): the screen stood empty until the first click.
+        // Not while an item's message is up: $9D3A waits there for a press, and the grid drawn again would wipe it.
+        if (Mode == PlayMode.Screen && Screens.Routine == 0x9A78 && !_storeOpening && !_storeLeaving && !Fade.FadeActive
+            && State.StorePicture is { MessageUp: false } shelf)
+            shelf.Process();
         if (_storeLeaving && !Fade.FadeActive)                                // $9A84 FadeToBlack over: $473C LeaveStore
         {
             _storeLeaving = false;
