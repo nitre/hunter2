@@ -168,8 +168,11 @@ public sealed class ScrBrain
     /// within 6 strips of the top) that levels off (TopFlat or less a strip) with a corner starting within TopCorner strips
     /// past the top. A car carried up such a climb leaves the road at the top and flies on into the corner with no grip to
     /// turn (Ski Jump's ramp after its jump: over the top at 14000, down 16 strips on inside the banked corner, straight off
-    /// its outer edge). From TopRunIn strips before the top the car keeps under TopSpeed and goes over on its wheels. Per
-    /// strip: in such a run-in.</summary>
+    /// its outer edge). From TopRunIn strips before the top the car keeps under TopSpeed, braking as soon as it is on its
+    /// wheels. The run-in stops short of a listed jump's piece: the jump keeps the original's speed (Ski Jump's kicker on
+    /// the climb, $42 - the car flies most of the way up, lands near the top at about $36, brakes and goes over at $27-$31;
+    /// held at TopSpeed from before the kicker it crawled up at $1C, about 230 passes a lap lost). Per strip: in such a
+    /// run-in.</summary>
     bool[] TopRunIns(ScrRoad road)
     {
         if (_topRunIns is not null) return _topRunIns;
@@ -187,7 +190,12 @@ public sealed class ScrBrain
             var corner = false;
             for (var j = 1; j <= TopCorner && !corner; j++) corner = (road.Steer[road.Piece[(t + j) % n]].Flags & 0x80) != 0;
             if (!corner) continue;
-            for (var k = 0; k <= TopRunIn; k++) at[((t - k) % n + n) % n] = true;
+            for (var k = 0; k <= TopRunIn; k++)
+            {
+                var i = ((t - k) % n + n) % n;
+                if (road.Obstacles.Any(o => o.Piece == road.Piece[i])) break;   // back to a listed jump: the run-in starts past it
+                at[i] = true;
+            }
         }
         return _topRunIns = at;
     }
