@@ -52,9 +52,9 @@ CameraSpot _game_eye(out int eh) {
     return s;
 }
 
-vec3 view_rel(vec3 local) {
-    if (!cam_on) return local;
-    if (cam_free) return view_from(local, cam_free_eye.x, cam_free_eye.y, cam_free_eye.z, cam_free_yaw, cam_free_pitch);
+// The eye view_rel moves the world to: (x, height, z north) in world units, with its yaw and pitch. Only with cam_on.
+vec3 view_eye(out float yaw, out float pitch) {
+    if (cam_free) { yaw = cam_free_yaw; pitch = cam_free_pitch; return cam_free_eye; }
     int ih;
     CameraSpot s = _game_eye(ih);
     float eh = float(ih);
@@ -80,7 +80,15 @@ vec3 view_rel(vec3 local) {
         ez = qz + (ez - qz) * cam_near;
         eh = qy + (eh - qy) * cam_near;
     }
-    return view_from(local, ex, eh, ez, cam_yaw, 0.0);
+    yaw = cam_yaw; pitch = 0.0;
+    return vec3(ex, eh, ez);
+}
+
+vec3 view_rel(vec3 local) {
+    if (!cam_on) return local;
+    float yaw, pitch;
+    vec3 e = view_eye(yaw, pitch);
+    return view_from(local, e.x, e.y, e.z, yaw, pitch);
 }
 
 // divs.w's quotient: truncated toward zero (GLSL leaves negative int division loose); false on overflow (no pixel).

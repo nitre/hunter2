@@ -573,6 +573,7 @@ public sealed partial class GpuWorld : Node3D
         ground.SetShaderParameter("band_brown_h", GroundBands.Heights(terrainMap, true, fine));
         ground.SetShaderParameter("band_shore", Real3DView.CoastTexture(terrainMap));
         ground.SetShaderParameter("cuts", cuts);                 // GROUND: TRUE HEIGHT (pieces a triangle side)
+        shadows.SetShaderParameter("cuts", cuts);                // the shadow meets the ground as drawn (ground_drawn.gdshaderinc)
         pieces.SetShaderParameter("types", typesTex);
         shadows.SetShaderParameter("shadow_types", typesTex);     // lighter shadows on the sea
         foreach (var m in new[] { pieces, breakStars }) { m.SetShaderParameter("blast_tex", blastTex); m.SetShaderParameter("blast_info", blastInfoTex); m.SetShaderParameter("racer_parts_live", false); }
@@ -1017,7 +1018,7 @@ public sealed partial class GpuWorld : Node3D
             if (c1 >= 0) rect = (c0, r0, c1 - c0 + 1, r1 - r0 + 1);
         }
         var n = rect.Cols * rect.Rows == 128 * 128 ? Math.Min(wantCuts, 8) : wantCuts;
-        if (n != cuts) { cuts = n; ground.SetShaderParameter("cuts", cuts); }
+        if (n != cuts) { cuts = n; ground.SetShaderParameter("cuts", cuts); shadows.SetShaderParameter("cuts", cuts); }
         if (rect != win)
         {
             win = rect;

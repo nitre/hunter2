@@ -26,19 +26,7 @@ varying flat float shadow_on;                     // 1 = this triangle takes sha
 uniform sampler2D map : filter_nearest;      // 128 x 128 Rf: the height bytes
 uniform sampler2D types : filter_nearest;    // 128 x 128 Rf: the cell type bytes
 
-// GROUND: TRUE HEIGHT (Ground.Height $36AA): every drawn triangle cut into cuts x cuts small triangles whose
-// corners take ground_height at their own (x, z) - the card's ground follows the game's smooth bilinear height
-// inside the cell. 1 = the flat triangle below, bit for bit. The mesh is 128*128*2*3*cuts*cuts (GpuWorld).
-uniform int cuts = 1;
-
-// The cut's lattice corners can sit exactly on the world's far edge (x = 65536), one column past ground_height's
-// texture; the game's memory walk carries that into the next row's first point (ground_point does the same walk),
-// which is ground_height at x = 0 one cell down (the x fraction is 0 there, so no other term survives).
-int cut_height(sampler2D hmap, int x, int z) {
-    if (z >= 65536) return 0;                                      // past the last row the memory walk is zero
-    if (x >= 65536) return z + 512 >= 65536 ? 0 : ground_height(hmap, 0, z + 512);
-    return ground_height(hmap, x, z);
-}
+#include "res://real3d/ground_drawn.gdshaderinc"   // cuts, cut_height (shared with gpushadow.gdshader's drawn_height)
 
 // 3D VIEW DISTANCE (rules/ViewDistance.cs): the cells to draw, one texel a cell (nonzero = drawn); win_all = every cell.
 uniform bool win_all = true;
