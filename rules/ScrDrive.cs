@@ -496,7 +496,7 @@ public sealed class ScrDrive
         var end = road.StripAt((int)ToWorld(g.L(ScrCar.cameraWorldX) / 4096.0), (int)ToWorld(g.L(ScrCar.cameraWorldZ) / 4096.0), (int)Math.Round(drawn), Reach);
         return new Rehearsal(g.B(ScrCar.accumulatedCarDamage) - damage, end < 0 || flew && landings == 0, air, end);
     }
-    const int RehearsePasses = 400, RehearseSettle = 6, RehearseMinAir = 3, RehearseChain = 90;
+    const int RehearsePasses = 900, RehearseSettle = 6, RehearseMinAir = 3, RehearseChain = 90;
 
     /// <summary>The road's height (wheel units) under the three contact points with the body at ground (gx, gz). The
     /// offsets are in the ROAD's frame: calculateTransformMatrices turns them by cameraAngleY - segmentTargetAngle, so X

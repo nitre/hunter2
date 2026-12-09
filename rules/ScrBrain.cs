@@ -541,10 +541,14 @@ public sealed class ScrBrain
     // whose neighbour is hard is a knife-edge). A speed under the listed one - or any, in a run of jumps - is then the limit
     // from there until the car has flown and come down (the table's limit stays where it is lower, and the caps stay). None
     // soft: the piece limits drive it. Not within BridgeAway pieces of the draw bridge (the copy leaves its leaves still) nor at a
-    // spike jump. A trial is run a few speeds a pass (RehearsePerPass), from the car as it was at the trigger, from the top down.
+    // spike jump. A trial is run a few speeds a pass (RehearsePerPass), from the car as it was at the trigger, from the top down,
+    // down to RehearseLow. A crest that is no listed jump is rehearsed from CrestFrom strips (a car leaves the road over it, and
+    // a long descent costs a hard landing at any speed above a crawl); the table's limit there is the top speed tried.
     int _plan = -1, _planListed, _planPiece = -1, _planAir;
     /// <summary>Checks: HUNTER_SCR_REHEARSE=0 leaves the rehearsed run-up off (the piece limits alone).</summary>
     static readonly bool NoRehearse = Environment.GetEnvironmentVariable("HUNTER_SCR_REHEARSE") == "0";
+    /// <summary>Checks: HUNTER_SCR_CRESTS=0 rehearses the listed jumps only, not the crests between them.</summary>
+    static readonly int CrestFrom = Environment.GetEnvironmentVariable("HUNTER_SCR_CRESTS") == "0" ? 0 : 60;
     void PlanPass(WorldState s, ScrDrive drive, ScrRoad road, int strip, bool grounded, bool bridge)
     {
         if (NoRehearse) return;
@@ -555,18 +559,21 @@ public sealed class ScrBrain
             else if (_planAir >= 2) { _plan = -1; _planAir = 0; }
         }
         if (_trial is not null) { TrialPass(s, drive, road); return; }
-        var ahead = -1;
+        var ahead = -1; var crest = false;
         for (var k = 1; k <= RehearseFrom && ahead < 0; k++)
         {
             var p = road.Piece[(strip + k) % n];
             if (p != road.Piece[(strip + k - 1) % n] && road.Obstacles.Any(o => o.Piece == p)) ahead = p;
         }
+        var crests = Crests(road);                                           // else a crest, far enough ahead to brake for (a car leaves the road
+        for (var k = 1; k <= CrestFrom && ahead < 0; k++)                    // over it, and a long descent costs a hard landing at any speed)
+            if (crests[(strip + k) % n] && !crests[(strip + k - 1) % n]) (ahead, crest) = (road.Piece[(strip + k) % n], true);
         if (ahead < 0) { if (_plan < 0) _planPiece = -1; return; }
         // the draw bridge's leaves move (the copy leaves them still): not near them
         var nearBridge = bridge && ahead >= ScrBridge.First - BridgeAway && ahead <= ScrBridge.Last + BridgeAway;
         if (_plan >= 0 || !grounded || ahead == _planPiece || nearBridge || drive.Hanging || SpikeJumps(road).Contains(ahead)) return;
         _planPiece = ahead;
-        var listed = road.Obstacles.First(o => o.Piece == ahead).Speed & 0x7F;
+        var listed = crest ? Math.Min(Limits(road, bridge)[ahead] & 0x7F, 0x70) : road.Obstacles.First(o => o.Piece == ahead).Speed & 0x7F;
         _trial = new Trial { Ahead = ahead, Listed = listed, Strip = strip, Lap = drive.Lap, From = drive.Snapshot(), Next = listed };
     }
 
@@ -591,7 +598,7 @@ public sealed class ScrBrain
         int Along(ScrDrive.Rehearsal r) => (r.End - strip + n) % n;
         bool Soft(int v)
         {
-            if (v < ShapeLow || v > listed) return true;
+            if (v < RehearseLow || v > listed) return true;
             var flights = results.Values.Where(r => r is { Off: false, Air: > 0 }).ToList();
             var reach = flights.Count == 0 ? int.MinValue : (results[listed] is { Off: false, Air: > 0 } top ? Along(top) : flights.Max(Along)) - LandShort;
             return results[v] is { Off: false } r && (flights.Count == 0 || r.Air > 0) && r.Damage <= SoftDamage && Along(r) >= reach;
@@ -599,14 +606,14 @@ public sealed class ScrBrain
         // From the top down; a speed is taken once it and the speeds either side are soft, so most trials end after two or three
         // runs (the lower ones are only tried when the higher ones are hard).
         int? chosen = null; var over = false;
-        for (var i = 0; i < RehearsePerPass && t.Next >= ShapeLow && chosen is null; i++, t.Next -= RehearseStep)
+        for (var i = 0; i < RehearsePerPass && t.Next >= RehearseLow && chosen is null; i++, t.Next -= RehearseStep)
         {
             var probe = Probe(t.Next, t.Listed);                             // the copy driven by this driver, set to the plan's speed
             results[t.Next] = drive.Rehearse(s, (c, x, y, z) => probe.Decide(s, x, y, z, c, false, t.Lap, [], false, null), t.From, RehearseLandings);
             var v = t.Next + RehearseStep;                                   // the speed above is now known with both neighbours
             if (v <= listed && Soft(v) && Soft(v + RehearseStep) && Soft(v - RehearseStep)) chosen = v;
         }
-        if (chosen is null && t.Next < ShapeLow)
+        if (chosen is null && t.Next < RehearseLow)
         {                                                                    // the lowest speed tried: its neighbour below is out of range
             var v = t.Next + RehearseStep;
             if (Soft(v) && Soft(v + RehearseStep)) chosen = v;
@@ -633,7 +640,7 @@ public sealed class ScrBrain
         return run.Count;
     }
     const int RunBrake = 3, BridgeAway = 3;
-    const int RehearsePerPass = 8, RehearseFrom = 26, RehearseStep = 2, SoftDamage = 8, LandShort = 8, RehearseLandings = 1;
+    const int RehearseLow = 0x14, RehearsePerPass = 4, RehearseFrom = 26, RehearseStep = 2, SoftDamage = 8, LandShort = 8, RehearseLandings = 1;
 
     /// <summary>The car's place across the road at the last pass on the crane (Decide's release).</summary>
     int _craneAcross = int.MinValue / 2;
