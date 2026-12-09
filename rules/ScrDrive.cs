@@ -457,26 +457,23 @@ public sealed class ScrDrive
     public readonly record struct Rehearsal(int Damage, bool Off, int Air, int End);
 
     /// <summary>THE LOOK-AHEAD: a copy of the car (ScrCar.Clone) run on by one pass's own steps - the input, the computer car's
-    /// rail with the height Pass gives it, the physics, the road frame, the damage, the throttle - under a plain run-up: gas
-    /// while the speed byte is under v, brake over v + 2; the stick (bits 4 and 8 steer, 0x80 the boost - gas with it, a wheel on
-    /// the road) is the caller's rule. It runs until it has flown, come down and settled. The same passes the real car would make at those controls (checked pass for pass).</summary>
-    public Rehearsal Rehearse(WorldState s, int v, Func<ScrCar, int, int, byte>? stick = null)
+    /// rail with the height Pass gives it, the physics, the road frame, the damage, the throttle - driven by
+    /// the caller's driver (the stick and the boost for the copy's place each pass). It runs until it has flown, come down and
+    /// settled. The same passes the real car would make at those controls (checked pass for pass).</summary>
+    public Rehearsal Rehearse(WorldState s, Func<ScrCar, int, int, int, (byte D6, bool Fire)> driver, int want = 1)
     {
         var g = Car.Clone();
         var road = s.Ground.Road!;
         var rail = new ScrRail();
         var drawn = _now.Y;                                                     // the rail's height: the drawn car's, as in Pass
         var damage = g.B(ScrCar.accumulatedCarDamage);
-        int air = 0, settle = 0; var flew = false; var landed = false;
+        int air = 0, run = 0, landings = 0, since = 0, settle = 0; var flew = false;
         for (var p = 0; p < RehearsePasses; p++)
         {
-            var speed = g.W(ScrCar.carLocalVelocityZ) >> 8;
-            bool gas = speed < v, brake = speed > v + 2;
-            var grounded = g.L(ScrCar.suspensionTravelFrontLeft) >= 0 || g.L(ScrCar.suspensionTravelFrontRight) >= 0 || g.L(ScrCar.suspensionTravelRear) >= 0;
             double gx = g.L(ScrCar.cameraWorldX) / 4096.0, gz = g.L(ScrCar.cameraWorldZ) / 4096.0;
             var y = (int)Math.Round(drawn);
-            var d6 = stick?.Invoke(g, road.StripAt((int)ToWorld(gx), (int)ToWorld(gz), y, Reach), p) ?? 0;   // the stick: the original's input bits, as Pass makes them
-            g.Input((gas ? 1 : brake ? 2 : 0) | ((d6 & 8) != 0 ? 4 : (d6 & 4) != 0 ? 8 : 0) | (gas && (d6 & 0x80) != 0 && grounded ? 0x10 : 0));
+            var (d6, fire) = driver(g, (int)Math.Round(ToWorld(gx)), y, (int)Math.Round(ToWorld(gz)));   // the driver's stick and boost for the copy's place
+            g.Input(((d6 & 2) != 0 ? 1 : (d6 & 1) != 0 ? 2 : 0) | ((d6 & 8) != 0 ? 4 : (d6 & 4) != 0 ? 8 : 0) | (fire ? 0x10 : 0));   // as Pass makes the input flags
             if (!NoRail) rail.Pass(road.Road, g, road.StripAt((int)ToWorld(gx), (int)ToWorld(gz), y, int.MaxValue / 2), ToWorld(gx), ToWorld(gz), drawn);
             g.Physics(car => car.WheelsOnCrane());
             g.RoadFrame();
@@ -487,14 +484,15 @@ public sealed class ScrDrive
             var stretch = (g.L(ScrCar.cameraWorldY) >> 8) + g.L(ScrCar.trackOffsetAdjustment);
             drawn = Math.Max(under, stretch) * ScrRoad.Rise / 32;
             var up = g.L(ScrCar.suspensionTravelFrontLeft) < 0 && g.L(ScrCar.suspensionTravelFrontRight) < 0 && g.L(ScrCar.suspensionTravelRear) < 0;
-            if (up) { air++; flew = air >= RehearseMinAir; }
-            else if (flew) landed = true;
-            if (landed && ++settle > RehearseSettle) break;
+            if (up) { air++; run++; flew |= run >= RehearseMinAir; }
+            else { if (run >= RehearseMinAir) landings++; run = 0; }
+            if (landings > 0 && landings < want && ++since > RehearseChain) break;   // no next flight in a chain's reach: the first landing is the last
+            if (landings >= want && ++settle > RehearseSettle) break;
         }
         var end = road.StripAt((int)ToWorld(g.L(ScrCar.cameraWorldX) / 4096.0), (int)ToWorld(g.L(ScrCar.cameraWorldZ) / 4096.0), (int)Math.Round(drawn), Reach);
-        return new Rehearsal(g.B(ScrCar.accumulatedCarDamage) - damage, flew && (!landed || end < 0), air, end);
+        return new Rehearsal(g.B(ScrCar.accumulatedCarDamage) - damage, end < 0 || flew && landings == 0, air, end);
     }
-    const int RehearsePasses = 400, RehearseSettle = 6, RehearseMinAir = 3;
+    const int RehearsePasses = 400, RehearseSettle = 6, RehearseMinAir = 3, RehearseChain = 90;
 
     /// <summary>The road's height (wheel units) under the three contact points with the body at ground (gx, gz). The
     /// offsets are in the ROAD's frame: calculateTransformMatrices turns them by cameraAngleY - segmentTargetAngle, so X

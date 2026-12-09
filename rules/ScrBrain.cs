@@ -534,15 +534,19 @@ public sealed class ScrBrain
     const int BridgeLook = 6, BridgeLow = 3;
     const double WorldPerPassAt = 46, BridgeStopIn = 12;
 
-    // THE REHEARSED RUN-UP: RehearseFrom strips before a listed jump (the car on the road, no plan running) the driver runs the
-    // car's copy (ScrDrive.Rehearse) through the jump at each speed from the listed one down in RehearseStep, and takes the
-    // highest speed that lands soft (damage at most SoftDamage, on the road) with its neighbours soft too (a speed whose
-    // neighbour is hard is a knife-edge). Then it drives that speed with the copy's controls (gas and boost to it) until it
-    // has flown and come down. None soft: the piece limits drive it. Not on a draw bridge track (the copy leaves the leaves
-    // still) nor at a spike jump (flat out).
-    int _plan = -1, _planPiece = -1, _planAir;
+    // THE REHEARSED RUN-UP: RehearseFrom strips before a listed piece (the car on the road, no plan running) the driver runs
+    // the car's copy (ScrDrive.Rehearse) through it at each speed from the listed one down in RehearseStep, the copy DRIVEN BY
+    // THIS DRIVER (Probe: its lane, steering and boost, set to that speed), and takes the highest speed that lands soft (damage
+    // at most SoftDamage, on the road, no shorter than the listed speed's own landing) with its neighbours soft too (a speed
+    // whose neighbour is hard is a knife-edge). A speed under the listed one - or any, in a run of jumps - is then the limit
+    // from there until the car has flown and come down (the table's limit stays where it is lower, and the caps stay). None
+    // soft: the piece limits drive it. Not on a draw bridge track (the copy leaves the leaves still) nor at a spike jump.
+    int _plan = -1, _planListed, _planPiece = -1, _planAir;
+    /// <summary>Checks: HUNTER_SCR_REHEARSE=0 leaves the rehearsed run-up off (the piece limits alone).</summary>
+    static readonly bool NoRehearse = Environment.GetEnvironmentVariable("HUNTER_SCR_REHEARSE") == "0";
     void PlanPass(WorldState s, ScrDrive drive, ScrRoad road, int strip, bool grounded, bool bridge)
     {
+        if (NoRehearse) return;
         var n = road.Sections.Count;
         if (_plan >= 0)
         {
@@ -560,30 +564,45 @@ public sealed class ScrBrain
         _planPiece = ahead;
         var listed = road.Obstacles.First(o => o.Piece == ahead).Speed & 0x7F;
         var results = new Dictionary<int, ScrDrive.Rehearsal>();
-        var surface = s.Ground.Road!;
-        byte Stick(ScrCar c, int st, int p)                                  // at a jump: the heading toward the road's way, outside a dead zone
+        ScrDrive.Rehearsal Try(int v)                                        // the copy driven by this driver, set to the plan's speed v
         {
-            if (st < 0) return 0;
-            var off = (short)(surface.Way((st + 1) % n) - (ushort)c.W(ScrCar.cameraAngleY));
-            var duty = Math.Abs((int)off) > JumpDeadZone ? Math.Clamp(off / 3000.0, -1, 1) : 0;
-            var on = Math.Abs(duty) > ((_pass + p + _phase) % 8) / 8.0;
-            var boost = (JumpAhead(road, st) || BigClimbs(road)[st]) && Math.Abs((int)off) < BoostAligned;   // the boost where the driver boosts at a jump
-            return (byte)((on && duty > 0 ? 4 : 0) | (on && duty < 0 ? 8 : 0) | (boost ? 0x80 : 0));
+            if (results.TryGetValue(v, out var r)) return r;
+            var probe = Probe(v, listed);
+            return results[v] = drive.Rehearse(s, (c, x, y, z) => probe.Decide(s, x, y, z, c, false, drive.Lap, [], false, null), RehearseLandings);
         }
-        ScrDrive.Rehearsal Try(int v) => results.TryGetValue(v, out var r) ? r : results[v] = drive.Rehearse(s, v, Stick);
-        if (Flight(road, ahead, listed) is not { } intended) return;         // where the jump is meant to land (the listed speed's flight over the road's shape)
-        var reach = (intended.Land - strip + n) % n - LandShort;            // a speed that hops short of the gap lands softly too
-        bool Soft(int v) => v > listed || v < ShapeLow || Try(v) is { Off: false, Air: > 0 } r && r.Damage <= SoftDamage && (r.End - strip + n) % n >= reach;
+        // A speed that hops short of the gap lands softly too, so a landing must be no shorter than the listed speed's own (the
+        // copy's): or, when that one goes off, the farthest soft landing of any speed. No flight at any speed: the piece is no jump
+        // and the car only has to stay on the road softly.
+        for (var v = listed; v >= ShapeLow; v -= RehearseStep) Try(v);
+        int Along(ScrDrive.Rehearsal r) => (r.End - strip + n) % n;
+        var flights = results.Values.Where(r => r is { Off: false, Air: > 0 }).ToList();
+        var reach = flights.Count == 0 ? int.MinValue : (Try(listed) is { Off: false, Air: > 0 } top ? Along(top) : flights.Max(Along)) - LandShort;
+        bool Soft(int v) => v < ShapeLow || v > listed || Try(v) is { Off: false } r && (flights.Count == 0 || r.Air > 0) && r.Damage <= SoftDamage && Along(r) >= reach;
         for (var v = listed; v >= ShapeLow; v -= RehearseStep)
             if (Soft(v) && Soft(v - RehearseStep) && Soft(v + RehearseStep))
             {
-                _plan = v; _planAir = 0;
+                if (v < listed || JumpsInRun(road, ahead) >= RunBrake) (_plan, _planListed, _planAir) = (v, listed, 0);   // the listed speed itself needs no plan, except in a long run of jumps: braked to early
                 break;
             }
         Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} rehearsed piece {ahead} listed {listed:X2} chose {(_plan >= 0 ? _plan.ToString("X2") : "none")}: "
-                          + string.Join(' ', results.OrderByDescending(r => r.Key).Select(r => $"{r.Key:X2}:{r.Value.Damage}{(r.Value.Off ? "off" : "")}")));
+                          + string.Join(' ', results.OrderByDescending(r => r.Key).Select(r => $"{r.Key:X2}:{r.Value.Damage}{(r.Value.Off ? "off" : "")}/{r.Value.Air}@{(r.Value.End - strip + n) % n}")) + $" reach {reach}");
     }
-    const int RehearseFrom = 26, RehearseStep = 2, SoftDamage = 8, LandShort = 8;
+    /// <summary>The listed jumps in the run the piece is in: each within 2 pieces of the one before (a run's pieces are linked the
+    /// way Limits links them).</summary>
+    static int JumpsInRun(ScrRoad road, int piece)
+    {
+        var m = road.Steer.Count;
+        var run = new HashSet<int> { piece };
+        for (var grew = true; grew;)
+        {
+            grew = false;
+            foreach (var o in road.Obstacles)
+                if (!run.Contains(o.Piece) && run.Any(r => Math.Abs((o.Piece - r + m + m / 2) % m - m / 2) <= 2)) { run.Add(o.Piece); grew = true; }
+        }
+        return run.Count;
+    }
+    const int RunBrake = 3;
+    const int RehearseFrom = 26,RehearseStep = 2, SoftDamage = 8, LandShort = 8, RehearseLandings = 1;
 
     /// <summary>The car's place across the road at the last pass on the crane (Decide's release).</summary>
     int _craneAcross = int.MinValue / 2;
@@ -591,20 +610,32 @@ public sealed class ScrBrain
     /// <summary>What the driver does this pass: the stick ($D6 bits: down 1, up 2, right 4, left 8) and the boost.
     /// others: the other cars on the road (for the lane); opponent: a computer car (it may slip when leading).</summary>
     public (byte D6, bool Fire) Decide(WorldState s, Entity me, ScrDrive drive, IEnumerable<Entity> others, bool opponent = false)
+        => Decide(s, me.UW(0x4A), me.W(0x4C), me.UW(0x4E), drive.Car, drive.Hanging, drive.Lap, others, opponent, drive);
+
+    /// <summary>The same driver on a copy of itself that makes no trace and plans nothing, set to drive speed v (a plan's):
+    /// the look-ahead's car is driven by it.</summary>
+    public ScrBrain Probe(int v, int listed)
+    {
+        var p = (ScrBrain)MemberwiseClone();
+        (p._probe, p._plan, p._planListed, p._slip, p._weave) = (true, v, listed, 0, 0);
+        return p;
+    }
+    bool _probe;
+
+    /// <summary>One pass of the driver for a car at (x, y, z) in world units - the place the road reads - with its memory car.</summary>
+    public (byte D6, bool Fire) Decide(WorldState s, int x, int y, int z, ScrCar car, bool hanging, int lap, IEnumerable<Entity> others, bool opponent, ScrDrive? drive)
     {
         _pass++;
         var surface = s.Ground.Road!;
         var road = surface.Road;
         var n = road.Sections.Count;
-        int x = me.UW(0x4A), z = me.UW(0x4E);
-        var strip = surface.StripAt(x, z, me.W(0x4C), ScrDrive.Reach);
-        var car = drive.Car;
+        var strip = surface.StripAt(x, z, y, ScrDrive.Reach);
         var speed = car.W(ScrCar.carLocalVelocityZ) >> 8;
         // ON THE CRANE once the race has started, the original holds the car - swinging across the road - until fire is
         // pressed (raceActiveFlag): pressed in the hold when it is over the road's middle half and at a turn of its swing
         // (hardly moving across), or once the hold has run out over the road
         int held = car.B(ScrCar.raceStartTimer), hungAt = car.W(ScrCar.offsetFromRoadCenter);
-        var holding = drive.Hanging && car.B(ScrCar.raceStartComplete) != 0 && held < 0xE4;
+        var holding = hanging && car.B(ScrCar.raceStartComplete) != 0 && held < 0xE4;
         var letDown = holding && (Math.Abs(hungAt) < 0x60 && Math.Abs(hungAt - _craneAcross) <= 1 || held == 1 && Math.Abs(hungAt) < 0xA0);
         _craneAcross = holding ? hungAt : int.MinValue / 2;
         if (strip < 0) return (2, letDown);                                   // off the road: on, straight (the restart is the game's)
@@ -612,30 +643,32 @@ public sealed class ScrBrain
         // speed: the piece's limit (and the next piece's, a look ahead the size of the original's progressive ramp)
         var lim = Limits(road, surface.Bridge is not null);
         var piece = road.Piece[strip];
-        if (opponent && drive.Passes != _lastPass) { _lastPass = drive.Passes; SlipPass(s, drive, road, piece); }
+        if (opponent && drive is not null && drive.Passes != _lastPass) { _lastPass = drive.Passes; SlipPass(s, drive, road, piece); }
         var limit = Math.Min(lim[piece] & 0x7F, lim[(piece + 1) % lim.Length] & 0x7F);
         var why = "piece";
         if (GapLimit(road, strip) is { } gapLimit && gapLimit < limit) (limit, why) = (gapLimit, "gap run-in");
         if (TopRunIns(road)[strip] && TopSpeed < limit) (limit, why) = (TopSpeed, "climb top");
-        var grounded = me.W(0x4C) - surface.Under(x, z, me.W(0x4C), -1000) <= GroundedBy;
-        PlanPass(s, drive, road, strip, grounded, surface.Bridge is not null);
-        if (_plan >= 0 && _plan < limit) (limit, why) = (_plan, "rehearsed");   // only ever lowers (the caps above stay)
+        var grounded = y - surface.Under(x, z, y, -1000) <= GroundedBy;
+        if (!_probe && drive is not null) PlanPass(s, drive, road, strip, grounded, surface.Bridge is not null);
+        if (_plan >= 0 && _plan < limit) (limit, why) = (_plan, "rehearsed");   // a rehearsed jump speed under the listed one, from
+                                                                                                        // the start of the run-up (never raised; the caps above stay)
         if (_slip > 0) (limit, why) = (Math.Max(0, Math.Min(limit, _slipSpeed - SlipSlower)), "slip");   // slipping: $19 under its racing speed (the
                                                                                         // original's base speed; a straight's limit is none)
         if (surface.Bridge is { } bridge && BridgeWait(road, bridge, strip, piece, speed, limit) is { } wait && wait < limit) (limit, why) = (wait, "bridge");
-        if (piece != _limitPiece)                                            // the trace: each new piece's limit and the rule it is from
+        if (piece != _limitPiece && !_probe)                                 // the trace: each new piece's limit and the rule it is from
             Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} limit piece {_limitPiece = piece} {limit:X2} {why} at {speed:X2}");
         bool up = speed < limit, down = speed > limit + 2;
 
         // the lane
-        int Lane(Entity e, int st)
+        int LaneAt(int px, int pz, int st)
         {
             var sec = road.Sections[st];
             double ax = sec.RX - sec.LX, az = sec.RZ - sec.LZ, w = Math.Sqrt(ax * ax + az * az);
-            var lat = ((e.UW(0x4A) - (sec.LX + sec.RX) / 2) * ax + (e.UW(0x4E) - (sec.LZ + sec.RZ) / 2) * az) / w;   // + right
+            var lat = ((px - (sec.LX + sec.RX) / 2) * ax + (pz - (sec.LZ + sec.RZ) / 2) * az) / w;   // + right
             return (int)Math.Round(128 + lat / w * 256);
         }
-        var myLane = Lane(me, strip);
+        int Lane(Entity e, int st) => LaneAt(e.UW(0x4A), e.UW(0x4E), st);
+        var myLane = LaneAt(x, z, strip);
         var target = ((Traits & Aggressive) != 0 ? 0x6E : 0x40) + LaneRoll;
         if ((Driver & 1) != 0) target = 255 - target;
         var jumpNear = (lim[piece] & 0x80) != 0                              // a jump here or within 3 pieces (the original's mark),
@@ -656,7 +689,7 @@ public sealed class ScrBrain
             // faster than it - the lane rules alone leave two cars nose to tail where both take the middle
             var fwd = surface.Way(strip) / 65536.0 * 2 * Math.PI;
             var along = (o.UW(0x4A) - x) * Math.Sin(fwd) + (o.UW(0x4E) - z) * Math.Cos(fwd);
-            if (along > 0 && along < FollowGap && Math.Abs(otherLane - myLane) < FollowLanes && Math.Abs(o.W(0x4C) - me.W(0x4C)) < FollowGap
+            if (along > 0 && along < FollowGap && Math.Abs(otherLane - myLane) < FollowLanes && Math.Abs(o.W(0x4C) - y) < FollowGap
                 && ScrRace.Drives(s).FirstOrDefault(d => d.Entity == o) is { } its)
             {
                 int mine = car.W(ScrCar.carLocalVelocityZ), itsSpeed = its.Car.W(ScrCar.carLocalVelocityZ);
@@ -672,7 +705,7 @@ public sealed class ScrBrain
             else if (behind > 0 && behind <= 6 && (Traits & Aggressive) != 0)
                 target = otherLane;                                          // block the one behind
         }
-        if (following != _following)                                         // the trace: following starts and ends
+        if (following != _following && !_probe)                                       // the trace: following starts and ends
             Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} follow {((_following = following) ? "starts" : "ends")} piece {piece} lane {myLane} vz {car.W(ScrCar.carLocalVelocityZ)}");
         if (cornerNear) target = 0x80;                                       // a corner within the next 2 pieces: the middle
         else if ((road.Steer[piece].Flags & 0x80) == 0 && Math.Abs(road.Sections[strip].LY - road.Sections[strip].RY) > BankedStraight)
@@ -716,7 +749,7 @@ public sealed class ScrBrain
         // passes): none in the air, where it pushes nothing and still burns; none pointing off the road's way (out of a
         // corner crooked, boosted, a car crossed the road and off it)
         // a single jump's boost keeps a reserve for the runs of jumps still to come (RunCost a lap left)
-        var lapsLeft = Math.Clamp(ScrRoad.Laps - drive.Lap + 1, 1, ScrRoad.Laps);
+        var lapsLeft = Math.Clamp(ScrRoad.Laps - lap + 1, 1, ScrRoad.Laps);
         // up the whole climb to a big jump (BigClimbs), while the tank holds ClimbCost a lap still to come after this one
         var climb = BigClimbs(road)[strip] && car.B(ScrCar.boostFuelLevel) > ClimbCost * (lapsLeft - 1);
         var single = (JumpAhead(road, strip) || climb) && (_inRun.Count == 0 || car.B(ScrCar.boostFuelLevel) > RunCost * lapsLeft);
