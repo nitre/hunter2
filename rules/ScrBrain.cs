@@ -42,7 +42,9 @@ public sealed class ScrBrain
     /// <summary>A straight piece whose road falls more than this from one edge to the other (world units; a corner's full bank
     /// is ~910 across 576) is a banked straight: steering down it, a car slides off its low edge.</summary>
     const int BankedStraight = 800;
-    /// <summary>Outside EdgeLane the pull back is full and may turn the car up to EdgeTurn off the road's way.</summary>
+    /// <summary>Outside EdgeLane the pull back may turn the car up to EdgeTurn off the road's way. Its pull eases with speed
+    /// as a lane change's does: at full pull a car off Ski Jump's jump 39 at $43, near the left edge, turned 5 degrees in, then
+    /// at EdgeLane the pull fell to the eased one, the stick went the other way and the car slid off the right edge.</summary>
     const int EdgeTurn = 3 * LaneTurn;
     /// <summary>Running wide brakes only above this speed: braking still is reverse (a car held on the brake at the edge
     /// stopped, then backed off the road).</summary>
@@ -646,8 +648,7 @@ public sealed class ScrBrain
         var pull = cornerNear ? LanePull                                     // into and on a corner the full pull (against the slide)
                  : Math.Min(LanePull, LanePull * LanePullBelow / Math.Max(1, Math.Abs(speed)));
         var nearEdge = myLane < EdgeLane || myLane > 255 - EdgeLane;
-        int Toward(int lane) => nearEdge ? Math.Clamp((lane - myLane) * LanePull, -EdgeTurn, EdgeTurn)
-                                         : Math.Clamp((lane - myLane) * pull, -LaneTurn, LaneTurn);
+        int Toward(int lane) => Math.Clamp((lane - myLane) * pull, nearEdge ? -EdgeTurn : -LaneTurn, nearEdge ? EdgeTurn : LaneTurn);
         var safe = Math.Clamp(myLane, SafeLane, 255 - SafeLane);
         var gap = !(jumpNear || lip) ? off + Toward(target)
                 : !lip && safe != myLane ? off + Toward(safe)
