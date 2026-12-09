@@ -456,16 +456,20 @@ public sealed class ScrDrive
     /// it flew (0: no flight), the strip it ended on (-1: none).</summary>
     public readonly record struct Rehearsal(int Damage, bool Off, int Air, int End);
 
+    /// <summary>The car as it is now and the height Pass would hand the rail: what a look-ahead starts from (taken once, so a trial
+    /// spread over passes judges every speed from the same place).</summary>
+    public (ScrCar Car, double Drawn) Snapshot() => (Car.Clone(), _now.Y);
+
     /// <summary>THE LOOK-AHEAD: a copy of the car (ScrCar.Clone) run on by one pass's own steps - the input, the computer car's
     /// rail with the height Pass gives it, the physics, the road frame, the damage, the throttle - driven by
     /// the caller's driver (the stick and the boost for the copy's place each pass). It runs until it has flown, come down and
     /// settled. The same passes the real car would make at those controls (checked pass for pass).</summary>
-    public Rehearsal Rehearse(WorldState s, Func<ScrCar, int, int, int, (byte D6, bool Fire)> driver, int want = 1)
+    public Rehearsal Rehearse(WorldState s, Func<ScrCar, int, int, int, (byte D6, bool Fire)> driver, (ScrCar Car, double Drawn) from, int want = 1)
     {
-        var g = Car.Clone();
+        var g = from.Car.Clone();
         var road = s.Ground.Road!;
         var rail = new ScrRail();
-        var drawn = _now.Y;                                                     // the rail's height: the drawn car's, as in Pass
+        var drawn = from.Drawn;                                                 // the rail's height: the drawn car's, as in Pass
         var damage = g.B(ScrCar.accumulatedCarDamage);
         int air = 0, run = 0, landings = 0, since = 0, settle = 0; var flew = false;
         for (var p = 0; p < RehearsePasses; p++)
