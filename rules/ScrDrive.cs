@@ -452,13 +452,57 @@ public sealed class ScrDrive
 
     static double Mean((int FL, int FR, int Rear) h) => ((h.FL + h.FR) / 2.0 + h.Rear) / 2;
 
+    /// <summary>What a run-up came to: the damage from the flight and landing, whether the car ended off the road, the passes
+    /// it flew (0: no flight), the strip it ended on (-1: none).</summary>
+    public readonly record struct Rehearsal(int Damage, bool Off, int Air, int End);
+
+    /// <summary>THE LOOK-AHEAD: a copy of the car (ScrCar.Clone) run on by one pass's own steps - the input, the computer car's
+    /// rail with the height Pass gives it, the physics, the road frame, the damage, the throttle - under a plain run-up: gas
+    /// while the speed byte is under v, brake over v + 2; the stick (bits 4 and 8 steer, 0x80 the boost - gas with it, a wheel on
+    /// the road) is the caller's rule. It runs until it has flown, come down and settled. The same passes the real car would make at those controls (checked pass for pass).</summary>
+    public Rehearsal Rehearse(WorldState s, int v, Func<ScrCar, int, int, byte>? stick = null)
+    {
+        var g = Car.Clone();
+        var road = s.Ground.Road!;
+        var rail = new ScrRail();
+        var drawn = _now.Y;                                                     // the rail's height: the drawn car's, as in Pass
+        var damage = g.B(ScrCar.accumulatedCarDamage);
+        int air = 0, settle = 0; var flew = false; var landed = false;
+        for (var p = 0; p < RehearsePasses; p++)
+        {
+            var speed = g.W(ScrCar.carLocalVelocityZ) >> 8;
+            bool gas = speed < v, brake = speed > v + 2;
+            var grounded = g.L(ScrCar.suspensionTravelFrontLeft) >= 0 || g.L(ScrCar.suspensionTravelFrontRight) >= 0 || g.L(ScrCar.suspensionTravelRear) >= 0;
+            double gx = g.L(ScrCar.cameraWorldX) / 4096.0, gz = g.L(ScrCar.cameraWorldZ) / 4096.0;
+            var y = (int)Math.Round(drawn);
+            var d6 = stick?.Invoke(g, road.StripAt((int)ToWorld(gx), (int)ToWorld(gz), y, Reach), p) ?? 0;   // the stick: the original's input bits, as Pass makes them
+            g.Input((gas ? 1 : brake ? 2 : 0) | ((d6 & 8) != 0 ? 4 : (d6 & 4) != 0 ? 8 : 0) | (gas && (d6 & 0x80) != 0 && grounded ? 0x10 : 0));
+            if (!NoRail) rail.Pass(road.Road, g, road.StripAt((int)ToWorld(gx), (int)ToWorld(gz), y, int.MaxValue / 2), ToWorld(gx), ToWorld(gz), drawn);
+            g.Physics(car => car.WheelsOnCrane());
+            g.RoadFrame();
+            g.DamageStep(); g.FrameThrottle();
+            gx = g.L(ScrCar.cameraWorldX) / 4096.0; gz = g.L(ScrCar.cameraWorldZ) / 4096.0;
+            var ignore = false;
+            var under = Mean(Contacts(s, gx, gz, y, ref ignore, g));
+            var stretch = (g.L(ScrCar.cameraWorldY) >> 8) + g.L(ScrCar.trackOffsetAdjustment);
+            drawn = Math.Max(under, stretch) * ScrRoad.Rise / 32;
+            var up = g.L(ScrCar.suspensionTravelFrontLeft) < 0 && g.L(ScrCar.suspensionTravelFrontRight) < 0 && g.L(ScrCar.suspensionTravelRear) < 0;
+            if (up) { air++; flew = air >= RehearseMinAir; }
+            else if (flew) landed = true;
+            if (landed && ++settle > RehearseSettle) break;
+        }
+        var end = road.StripAt((int)ToWorld(g.L(ScrCar.cameraWorldX) / 4096.0), (int)ToWorld(g.L(ScrCar.cameraWorldZ) / 4096.0), (int)Math.Round(drawn), Reach);
+        return new Rehearsal(g.B(ScrCar.accumulatedCarDamage) - damage, flew && (!landed || end < 0), air, end);
+    }
+    const int RehearsePasses = 400, RehearseSettle = 6, RehearseMinAir = 3;
+
     /// <summary>The road's height (wheel units) under the three contact points with the body at ground (gx, gz). The
     /// offsets are in the ROAD's frame: calculateTransformMatrices turns them by cameraAngleY - segmentTargetAngle, so X
     /// is across and Y along the target's direction (on a reversed piece half a turn round). edge: set when a point is
     /// off the road's strips.</summary>
-    (int FL, int FR, int Rear) Contacts(WorldState s, double gx, double gz, int y, ref bool edge)
+    (int FL, int FR, int Rear) Contacts(WorldState s, double gx, double gz, int y, ref bool edge, ScrCar? of = null)
     {
-        var c = Car;
+        var c = of ?? Car;
         var road = s.Ground.Road!;
         double a = (ushort)c.W(ScrCar.segmentTargetAngle) / 65536.0 * 2 * Math.PI, sn = Math.Sin(a), cs = Math.Cos(a);
         var off = false;
