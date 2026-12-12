@@ -14,3 +14,6 @@ obj/
 
 # Stuntin' data exported from the original disk stays local
 game_data/scr/
+
+# export presets name this PC's template folders - kept local
+godot/export_presets.cfg
