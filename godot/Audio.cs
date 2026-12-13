@@ -54,7 +54,21 @@ public partial class Audio : Node
     /// frame musicdb db | 0 smooth | 0 slowmo from to factor.</summary>
     static readonly System.IO.StreamWriter? SoundLog = System.Environment.GetEnvironmentVariable("HUNTER_SOUND_LOG") is { } sl
         ? new System.IO.StreamWriter(sl) { AutoFlush = true } : null;
-    public static int Frame;
+    /// <summary>The sound clock, one a game frame: the log's frame numbers and the voices' ages (a Stuntin' car or a
+    /// spare engine not heard for 3 frames is stopped). A scripted run (Main.Capture) sets it each frame it steps; in
+    /// live play it counts the 50 Hz physics ticks itself (_PhysicsProcess), the game's frames.</summary>
+    public static int Frame
+    {
+        get => _frame;
+        set { _frame = value; _clockSet = true; }
+    }
+    static int _frame;
+    static bool _clockSet;
+
+    public override void _PhysicsProcess(double delta)
+    {
+        if (!_clockSet) _frame++;
+    }
 
     public void Init(string gameData)
     {
