@@ -1,6 +1,7 @@
 using Godot;
 using Hunter.Rules;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Hunter;
 
@@ -55,6 +56,8 @@ public static class RoadMesh
         static Vector3 P(double x, double y, double z) => new((float)x, (float)y, (float)-z);
 
         var s = road.Sections;
+        var leftEdge = s.Select(c => (c.LX, c.LY, c.LZ)).ToList();               // the edges for the road's own height (ScrRoadSurface.Height)
+        var rightEdge = s.Select(c => (c.RX, c.RY, c.RZ)).ToList();
         // the finish line's strip: each cross-section's way along from the line (its middle), for the squares over the sections it spans
         var fromLine = new double[s.Count];
         for (int k = 1, i0 = road.StartLineSection; k < s.Count; k++)
@@ -79,10 +82,15 @@ public static class RoadMesh
             // the top: the two edge lines set into it (not laid over it - no fight for the same depth) and the road between;
             // a step of $280 (640 ground units) or more up or down to the next cross-section - a jump's face - is colour 0
             // (setupTrackGeometryForFrame2 sets bit 5, renderTrackSurface draws it black)
-            // THE STRIP'S SURFACE: smooth through its four corners (bilinear, u across from the left edge, v along) - the surface the
-            // game's road lookup reads (ScrRoadSurface.OnStrip) - drawn as a Grid x Grid of small quads; two flat triangles creased
-            // wherever a strip twists, and a car's wheels dropped into each crease
-            Vector3 Bi(double u, double v) => al * (float)((1 - u) * (1 - v)) + ar * (float)(u * (1 - v)) + br * (float)(u * v) + bl * (float)((1 - u) * v);
+            // THE STRIP'S SURFACE: the road's own height (ScrRoadSurface.Height - straight across, a smooth curve along through the
+            // cross-sections) over its four corners' place (bilinear, u across from the left edge, v along) - the surface every
+            // lookup reads and the physics rides - drawn as a Grid x Grid of small quads
+            var si = i;
+            Vector3 Bi(double u, double v)
+            {
+                var flat = al * (float)((1 - u) * (1 - v)) + ar * (float)(u * (1 - v)) + br * (float)(u * v) + bl * (float)((1 - u) * v);
+                return new Vector3(flat.X, (float)ScrRoadSurface.Height(leftEdge, rightEdge, si, u, v), flat.Z);
+            }
             double inA = System.Math.Min(0.25, Line / System.Math.Max(1e-3, (ar - al).Length())), inB = System.Math.Min(0.25, Line / System.Math.Max(1e-3, (br - bl).Length()));
             double U0(double v) => inA + (inB - inA) * v;                     // the edge line's inner side
             var edgeWord = oddSection ? EdgeYellow : EdgeRed;

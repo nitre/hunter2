@@ -287,6 +287,7 @@ public sealed class ScrDrive
         Car.RestartAt(Car.B(ScrCar.lastValidSegmentIndex));
         _now = _was = Place();
         (_prevX, _prevY, _prevZ) = (_now.X, _now.Y, _now.Z);
+        (_hangWas, _hangNow, _onRoadWas, _onRoadNow) = (0, 0, false, false);
         _nowEye = _wasEye = (Car.L(ScrCar.cameraWorldY) >> 8) * ScrRoad.Rise / 32;
         e.SetW(0x4A, (int)Math.Round(_now.X)); e.SetW(0x4C, (int)Math.Round(_now.Y)); e.SetW(0x4E, (int)Math.Round(_now.Z));
         e.SetW(0x7E, _now.Yaw); e.HeadingFine = e.UW(0x7E);
@@ -332,6 +333,7 @@ public sealed class ScrDrive
         else Car.CraneAt();
         _now = _was = Place();
         (_prevX, _prevY, _prevZ) = (_now.X, _now.Y, _now.Z);
+        (_hangWas, _hangNow, _onRoadWas, _onRoadNow) = (0, 0, false, false);
         _nowEye = _wasEye = (Car.L(ScrCar.cameraWorldY) >> 8) * ScrRoad.Rise / 32;
         _hungAt = (_now.X, _now.Y, _now.Z, _now.Yaw);
         _chainWas = _chainNow = -1;
@@ -348,6 +350,12 @@ public sealed class ScrDrive
     (double X, double Y, double Z, int Yaw, int Pitch, int Roll) _was, _now;
     /// <summary>The drawn place at the pass before _was (the curve's slope there: _was - _prev).</summary>
     double _prevX, _prevY, _prevZ;
+    /// <summary>ONE ROAD: the body's height over the road at the last two passes (0 on its wheels) and whether the car stood on
+    /// the road then (not in the air, off the edge, on the crane or wrecked).</summary>
+    double _hangWas, _hangNow;
+    /// <summary>Checks only (HUNTER_ONEROAD=0): the drawn height slid between the passes as before, to measure what standing on the road adds.</summary>
+    static bool OneRoadDrawn => Environment.GetEnvironmentVariable("HUNTER_ONEROAD") != "0";
+    bool _onRoadWas, _onRoadNow;
 
     /// <summary>The original's starting physics memory (game_data/scr/car_start.bin, from the original disk - the state the
     /// emulator proof began from); null when the file is not there.</summary>
@@ -432,6 +440,7 @@ public sealed class ScrDrive
             c.W(a, 0);
         _now = _was = Place();
         (_prevX, _prevY, _prevZ) = (_now.X, _now.Y, _now.Z);
+        (_hangWas, _hangNow, _onRoadWas, _onRoadNow) = (0, 0, false, false);
         _acc = 0;
         Car.RoadFrame();                                                     // the piece under it, for the first pass
     }
@@ -734,6 +743,9 @@ public sealed class ScrDrive
             (_prevX, _prevY, _prevZ) = (_was.X, _was.Y, _was.Z);
             _was = _now;
             _now = Place(Math.Max(under, stretch));
+            (_hangWas, _onRoadWas) = (_hangNow, _onRoadNow);
+            _hangNow = (Math.Max(under, stretch) - under) * ScrRoad.Rise / 32;  // the body over the road (0: on its wheels)
+            _onRoadNow = !edge && _wreck == 0 && c.B(ScrCar.raceStartTimer) < 0xE5 && _hangNow == 0;
             _wasEye = _nowEye;
             _nowEye = (c.L(ScrCar.cameraWorldY) >> 8) * ScrRoad.Rise / 32;   // the body: the original's own eye
             EnginePitch(flags);
@@ -787,8 +799,19 @@ public sealed class ScrDrive
             double C(double p, double a, double b) => (2 * f3 - 3 * f2 + 1) * a + (f3 - 2 * f2 + f) * (a - p) + (-2 * f3 + 3 * f2) * b + (f3 - f2) * (b - a);
             px = C(_prevX, _was.X, _now.X); py = C(_prevY, _was.Y, _now.Y); pz = C(_prevZ, _was.Z, _now.Z);
         }
+        // ONE ROAD: on its wheels at both passes, the drawn car stands on the same road the physics rides (the smooth road
+        // under its three contact points where it is now) - a height slid between the passes cut through every turn's banking
+        // and crest, the tyres sinking in or floating. In the air, off the edge, on the crane or wrecked: the slide as before.
+        if (_onRoadWas && _onRoadNow && SmoothRoad && OneRoadDrawn)
+        {
+            var off = false;
+            var road = Mean(Contacts(s, ToGround(px), ToGround(pz), (int)Math.Round(py), ref off));
+            if (!off) py = road * ScrRoad.Rise / 32 + L(_hangWas, _hangNow);
+        }
+        if (Tracing(s) && this == s.ScrDrive) Log(s, $"drawn {px:0.00} {py:0.00} {pz:0.00}");   // the trace: the place before it is rounded into the record
         e.SetW(0x50, e.W(0x4A)); e.SetW(0x52, e.W(0x4C)); e.SetW(0x54, e.W(0x4E));   // where it was (the game's own old place words)
         e.SetW(0x4A, (int)Math.Round(px)); e.SetW(0x4C, (int)Math.Round(py)); e.SetW(0x4E, (int)Math.Round(pz));
+        (e.ExactX, e.ExactY, e.ExactZ) = (px, py, pz);                           // the place unrounded: the 3D view and the in-car eye (whole units judder)
         e.SetW(0x7E, A(_was.Yaw, _now.Yaw)); e.HeadingFine = e.UW(0x7E);
         // the drawn steering every frame (Hunter's controls clear the player's): the passes' mean slid across the pass, then
         // eased, so the wheel and the hands on it turn on every frame instead of a step each pass

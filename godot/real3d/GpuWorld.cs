@@ -122,6 +122,13 @@ public sealed partial class GpuWorld : Node3D
     /// <summary>STUNTIN': per live row under 16, four values (place.gdshaderinc racer_parts): the right hand's way to the boost
     /// button (0 on the wheel, 255 on the button), then the springs' squash front left, front right, rear (the physics' words).</summary>
     public readonly float[] RacerParts = new float[64];
+    /// <summary>STUNTIN': per live row under 16, the racer's place before rounding (Entity.ExactX..Z), w 1 when it holds (place.gdshaderinc
+    /// racer_place: the car drawn there, not at the whole-unit words - they juddered a unit each frame).</summary>
+    public readonly Vector4[] RacerPlace = new Vector4[16];
+
+    /// <summary>A live slot's place as the card draws it: a racer's unrounded place, else its words (PlaceOf).</summary>
+    public (double X, double Y, double Z) ExactPlaceOf(int slot) =>
+        slot < RacerPlace.Length && RacerPlace[slot].W > 0.5f ? (RacerPlace[slot].X, RacerPlace[slot].Y, RacerPlace[slot].Z) : PlaceOf(slot);
     /// <summary>OUR OWN sand machines past the crawler (DuneModels.Own, in its order from this number), -1 without the planet.
     /// A record of one of our own types is drawn as its model (ExtraModel, rules ExtraKinds.OwnIndex); the rest only by the live "pose".</summary>
     public int OwnModel { get; }
@@ -2451,7 +2458,13 @@ public sealed partial class GpuWorld : Node3D
             else entFloats[r * 0xA0 + 0x1C] = Seen(entities.All[r].UW(0x4A), entities.All[r].UW(0x4E), entities.All[r].W(0x72)) ? 0xFF : 0;
         }
         if (HideDriver && entities.Count > 0) entFloats[6] = (int)entFloats[6] | 0x10;
-        if (RacerModel >= 0) foreach (var m in Materials) m.SetShaderParameter("racer_parts", RacerParts);
+        if (RacerModel >= 0)
+        {
+            for (var r = 0; r < RacerPlace.Length; r++)                         // the racers' unrounded places, as this upload's records hold them
+                RacerPlace[r] = r < entities.Count && RacerRows.Contains(r) && entities.All[r] is var re && re.ExactFits
+                    ? new Vector4((float)re.ExactX, (float)re.ExactY, (float)re.ExactZ, 1) : Vector4.Zero;
+            foreach (var m in Materials) { m.SetShaderParameter("racer_parts", RacerParts); m.SetShaderParameter("racer_place", RacerPlace); }
+        }
         // STUNTIN': the racing cars are drawn wherever they are. The box above is the Hunter camera's (facing north, turned only
         // by Q / E), not the chase or in-car camera's, which looks along the car: a car ahead on any other heading fell out of it.
         foreach (var r in RacerRows)

@@ -52,6 +52,10 @@ public sealed class Entity
     /// the picture does (the card, GpuWorld), and only while the byte still agrees (Frac): any code that writes the byte
     /// alone, or copies a record, leaves a fine value that no longer fits it, and the byte's own whole step is drawn. Not saved.</summary>
     public ushort PitchFine, HeadingFine, RollFine;
+    /// <summary>STUNTIN': the racer's place before it was rounded into +$4A / +$4C / +$4E (ScrDrive) - the 3D view draws it and the
+    /// in-car camera sits at it; read only while it still rounds to the words (anything else that moved the record wins).</summary>
+    public double ExactX, ExactY, ExactZ;
+    public bool ExactFits => Math.Round(ExactX) == UW(0x4A) && Math.Round(ExactY) == W(0x4C) && Math.Round(ExactZ) == UW(0x4E);
     /// <summary>ENHANCEMENT (VEHICLE HANDLING: WEIGHTY, Handling.cs): the driven vehicle's own speed. Not saved.</summary>
     public Movement.DriveBody? Drive;
 

@@ -111,11 +111,51 @@ public sealed class ScrRoadSurface
     double? OnStrip(int i, double px, double pz)
     {
         var j = (i + 1) % _l.Length;
-        return Patch(px, pz, _l[i], _r[i], _r[j], _l[j]);
+        if (PatchAt(px, pz, _l[i], _r[i], _r[j], _l[j]) is not var (u, v)) return null;
+        return Height(_l, _r, i, u, v);
     }
 
-    /// <summary>The height at (px, pz) on the bilinear patch a (u 0, v 0), b (1, 0), c (1, 1), d (0, 1); null off it.</summary>
-    public static double? Patch(double px, double pz, (double X, double Y, double Z) a, (double X, double Y, double Z) b, (double X, double Y, double Z) c, (double X, double Y, double Z) d)
+    /// <summary>THE ROAD'S HEIGHT on strip i at u across (0 the left edge) and v along (0 cross-section i, 1 the next): straight
+    /// across between the two edges, and along each edge a smooth curve through the cross-sections' heights (Edge) - the road
+    /// keeps its shape (bankings, crests, ramps) without bending sharply at every cross-section. The drawn road (RoadMesh)
+    /// and every lookup use this; with ROAD: SMOOTH so does the physics.</summary>
+    public static double Height(IReadOnlyList<(double X, double Y, double Z)> l, IReadOnlyList<(double X, double Y, double Z)> r, int i, double u, double v) =>
+        (1 - u) * Edge(l, i, v) + u * Edge(r, i, v);
+
+    /// <summary>A jump's face: a height step this big (world units) between two cross-sections is a drop or a gap, kept sharp -
+    /// RoadMesh.GapStep ($280 ground units) in world height.</summary>
+    const double Face = 0x280 * ScrRoad.Rise;
+
+    /// <summary>One edge's height between cross-section i and the next, at v: a monotone cubic through the cross-sections
+    /// (Fritsch-Carlson - it passes through every one, never overshoots, is flat where the road is flat and at a crest's or a
+    /// dip's own cross-section) by distance along the edge; a face stays a straight step, and the strips either side of a face
+    /// keep their own slope up to it (a kicker's lip launches as before).</summary>
+    public static double Edge(IReadOnlyList<(double X, double Y, double Z)> e, int i, double v)
+    {
+        var n = e.Count;
+        int P(int k) => ((k % n) + n) % n;
+        double Len(int k) { var a = e[P(k)]; var b = e[P(k + 1)]; return Math.Max(1e-3, Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Z - a.Z) * (b.Z - a.Z))); }
+        double Rise(int k) => e[P(k + 1)].Y - e[P(k)].Y;
+        bool IsFace(int k) => Math.Abs(Rise(k)) >= Face;
+        double y0 = e[P(i)].Y, y1 = e[P(i + 1)].Y;
+        if (IsFace(i)) return y0 + (y1 - y0) * v;
+        double Tangent(int k)                                                // the slope at cross-section k (height per unit along)
+        {
+            bool inFace = IsFace(k - 1), outFace = IsFace(k);
+            double hin = Len(k - 1), hout = Len(k), din = Rise(k - 1) / hin, dout = Rise(k) / hout;
+            if (inFace && outFace) return 0;
+            if (inFace) return dout;
+            if (outFace) return din;
+            if (din * dout <= 0) return 0;
+            double w1 = 2 * hout + hin, w2 = hout + 2 * hin;
+            return (w1 + w2) / (w1 / din + w2 / dout);
+        }
+        double h = Len(i), m0 = Tangent(i) * h, m1 = Tangent(i + 1) * h, v2 = v * v, v3 = v2 * v;
+        return (2 * v3 - 3 * v2 + 1) * y0 + (v3 - 2 * v2 + v) * m0 + (-2 * v3 + 3 * v2) * y1 + (v3 - v2) * m1;
+    }
+
+    /// <summary>Where (px, pz) lies on the patch a (u 0, v 0), b (1, 0), c (1, 1), d (0, 1) (its corners' bilinear map); null off it.</summary>
+    public static (double U, double V)? PatchAt(double px, double pz, (double X, double Y, double Z) a, (double X, double Y, double Z) b, (double X, double Y, double Z) c, (double X, double Y, double Z) d)
     {
         double ex = b.X - a.X, ez = b.Z - a.Z, fx = d.X - a.X, fz = d.Z - a.Z, gx = a.X - b.X + c.X - d.X, gz = a.Z - b.Z + c.Z - d.Z, hx = px - a.X, hz = pz - a.Z;
         static double Cross(double ax, double az, double bx, double bz) => ax * bz - az * bx;
@@ -128,8 +168,7 @@ public sealed class ScrRoadSurface
         }
         const double e = 1e-6;
         static bool In(double t) => t >= -e && t <= 1 + e;
-        double? At(double v) => In(v) && U(v) is { } u && In(u)
-            ? (1 - u) * (1 - v) * a.Y + u * (1 - v) * b.Y + u * v * c.Y + (1 - u) * v * d.Y : null;
+        (double, double)? At(double v) => In(v) && U(v) is { } u && In(u) ? (Math.Clamp(u, 0, 1), Math.Clamp(v, 0, 1)) : null;
         if (Math.Abs(k2) < 1e-9) return Math.Abs(k1) < 1e-12 ? null : At(-k0 / k1);
         var w = k1 * k1 - 4 * k0 * k2;
         if (w < 0) return null;

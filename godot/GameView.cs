@@ -482,8 +482,8 @@ public partial class GameView : Node2D
     void InCarStep(Entity me, ScrDrive drive)
     {
         chasing = true;
-        var (x, y, z) = real3d!.Gpu.PlaceOf(0);                      // as the card was just given it (Real3DFrame, after the upload)
-        y = (short)(y + racerLift[0]);                               // lifted with the drawn car (WheelCheck)
+        var (x, y, z) = real3d!.Gpu.ExactPlaceOf(0);                 // as the card was just given it (Real3DFrame, after the upload), unrounded
+        y += racerLift[0];                               // lifted with the drawn car (WheelCheck)
         var turn = -me.UW(0x7E) / 65536f * Mathf.Tau;
         // the camera turned exactly as the card turns his car's model (+$7C pitch, nose down positive - the free camera's tilt is
         // down too; +$80 roll; with FINE ANGLES the fine words ScrDrive writes, else the bytes), so the inside stays put round the eye
@@ -525,7 +525,7 @@ public partial class GameView : Node2D
         // rides its car's body
         var drop = real3d.Gpu.RacerModel >= 0 ? racerBodyDrawn[0] * sz : 0;   // the body as the shader draws it this frame (WheelCheck)
         real3d.Free = new FreeCamera((ex, y - lowest + py - drop, ez), turn, tilt, InCarZoom);
-        if (wheelCheck) GD.Print($"EYECHECK {play.State.BlankCount} {y - lowest + py - drop:0.00} old {y - lowest + py - BodyDrop(0):0.00}");
+        if (wheelCheck) GD.Print($"EYECHECK {play.State.BlankCount} {y - lowest + py - drop:0.00} old {y - lowest + py - BodyDrop(0):0.00} at {ex:0.00} {ez:0.00}");
         real3d.Roll = -(float)(rollA / 256 * Math.Tau);
         real3d.NearScale = 0.25f;                                    // the steering wheel and the hands on it, 15 world units and less from the eye
         real3d.Gpu.NearCamera = (ex, ez, 120);
@@ -1185,7 +1185,7 @@ public partial class GameView : Node2D
         if (!chasing) chaseTurn = want;
         chasing = true;
         chaseTurn = Mathf.Wrap(chaseTurn + Mathf.Wrap(want - chaseTurn, -Mathf.Pi, Mathf.Pi) * FollowEase, -Mathf.Pi, Mathf.Pi);
-        var (x, y, z) = real3d!.Gpu.PlaceOf(0);                      // as the card was just given it (Real3DFrame, after the upload)
+        var (x, y, z) = real3d!.Gpu.ExactPlaceOf(0);                 // as the card was just given it (Real3DFrame, after the upload), unrounded
         var (back, lift, side) = behindCam ? (260.0, 30.0, 0.0) : cornerCam ? (CornerBack, CornerLift, CornerSide) : (ChaseBack, ChaseLift, 0.0);
         double ex = x + Math.Sin(chaseTurn) * back + Math.Cos(chaseTurn) * side, ez = z - Math.Cos(chaseTurn) * back + Math.Sin(chaseTurn) * side;
         var under = play.State.Ground.Surface((ushort)Math.Clamp((int)ex, 0, 65535), (ushort)Math.Clamp((int)ez, 0, 65535), short.MaxValue);

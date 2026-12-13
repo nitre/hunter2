@@ -50,6 +50,7 @@ uniform int steer_models[16];   // + the Stuntin racers (GpuWorld.RacerModel, Je
 uniform float racer_parts[64];  // the Stuntin racers, per live row under 16 (GpuWorld.RacerParts): the right hand's way to the boost button 0-255, the springs FL, FR, rear
 // A racer's lift this frame (GameView.WheelCheck: the body where its tilt puts it, the wheels on the road), + 64 in 131072s over its hand / flames / tilt
 // (at most 127 x 131072 + 131071 = 2^24 - 1: whole in a float)
+uniform vec4 racer_place[16];     // the Stuntin racers' unrounded places (GpuWorld.RacerPlace), w 1 when set
 uniform bool racer_parts_live = true;   // false on the pieces' materials: their rows are blasts, not live rows (racer_parts is the live rows')
 bool racer_row(int row) { return racer_parts_live && row < 16; }
 float racer_lift(int row) { return racer_row(row) ? float(((int(racer_parts[row * 4] + 0.5) >> 17) & 127) - 64) : 0.0; }
@@ -174,6 +175,10 @@ vec3 entity_corner_rot_thick(sampler2D trig, sampler2D ent, sampler2D pent, samp
 // A turned corner (entity_corner_rot) put at the record's place: world units, x and z halved back, y with the lift.
 // ground = +$74, y = +$4C, position = +$4A / +$4E.
 vec3 entity_place(sampler2D ent, int row, vec3 rot, int low) {
+    if (racer_row(row) && racer_place[row].w > 0.5) {                     // a Stuntin' racer at its unrounded place (GpuWorld.RacerPlace)
+        vec3 p = racer_place[row].xyz;
+        return vec3((2.0 * p.x + rot.x) * 0.5, p.y + float(lift_to_ground(_ew(ent, row, 0x74), low)) + rot.y, (2.0 * p.z + rot.z) * 0.5);
+    }
     int x = _euw(ent, row, 0x4A), y = _ew(ent, row, 0x4C), z = _euw(ent, row, 0x4E);
     return vec3((float(2 * x) + rot.x) * 0.5, float(y + lift_to_ground(_ew(ent, row, 0x74), low)) + rot.y, (float(2 * z) + rot.z) * 0.5);
 }
