@@ -854,6 +854,45 @@ public partial class GameView : Node2D
     MeshInstance3D? scrFlames;
     readonly System.Collections.Generic.List<(Entity E, int R)> flaming = [];
     readonly int[] boostSince = [.. Enumerable.Repeat(-1, 16)];
+    /// <summary>The race log: another car left undrawn while it stands in front of the camera (within 40 degrees of where
+    /// it looks) - the blank it began, why (GpuWorld.HiddenBy: the view's box or round the chase camera), how far and at
+    /// what angle then; one line when it is drawn again or leaves the camera's front.</summary>
+    readonly (int Since, int Why, int Far, int Angle)[] undrawn = [.. Enumerable.Repeat((-1, 0, 0, 0), 16)];
+    readonly (int In, int Undrawn)[] front = new (int, int)[16];
+    readonly int[] frontBlank = new int[16], frontPart = new int[16];
+
+    void UndrawnTrace(int r)
+    {
+        if (real3d!.Free is not { } cam || r >= undrawn.Length) return;
+        var (x, _, z) = real3d.Gpu.PlaceOf(r);
+        double dx = x - cam.Eye.X, dz = z - cam.Eye.Z;
+        double along = -Math.Sin(cam.Yaw) * dx + Math.Cos(cam.Yaw) * dz, across = Math.Cos(cam.Yaw) * dx + Math.Sin(cam.Yaw) * dz;
+        var angle = (int)Math.Round(Math.Atan2(Math.Abs(across), along) * 180 / Math.PI);
+        var why = real3d.Gpu.HiddenBy[r];
+        var blank = play.State.BlankCount;
+        if (angle <= 40 && blank != frontBlank[r])                   // the tally: blanks in front of the camera, and undrawn of them
+        {
+            frontBlank[r] = blank;
+            front[r].In++;
+            if (why != 0) front[r].Undrawn++;
+        }
+        if (blank / 500 != frontPart[r])
+        {
+            if (front[r].In > 0) GD.Print($"SCRTRACE {blank} A in front of the camera {front[r].In} blanks of the last 500, not drawn {front[r].Undrawn}");
+            frontPart[r] = blank / 500;
+            front[r] = (0, 0);
+        }
+        if (why != 0 && angle <= 40)
+        {
+            if (undrawn[r].Since < 0) undrawn[r] = (blank, why, (int)Math.Sqrt(dx * dx + dz * dz), angle);
+        }
+        else if (undrawn[r].Since >= 0)
+        {
+            var u = undrawn[r];
+            GD.Print($"SCRTRACE {u.Since} A not drawn in front of the camera for {blank - u.Since} blanks ({(u.Why == 1 ? "the view's box" : "round the chase camera")}), {u.Far} away at {u.Angle} degrees");
+            undrawn[r].Since = -1;
+        }
+    }
     readonly Random flameDice = new(11);
     readonly System.Collections.Generic.Dictionary<int, double> modelLow = [];
     const int FlameSides = 6;
@@ -1683,6 +1722,7 @@ public partial class GameView : Node2D
                     if (drive.Boosting) { boostSince[r] = blank; GD.Print($"SCRTRACE {blank} {who} boost lap {drive.Lap} fuel {drive.Car.B(ScrCar.boostFuelLevel)}"); }
                     else { GD.Print($"SCRTRACE {blank} {who} boost ends after {blank - boostSince[r]} blanks, fuel {drive.Car.B(ScrCar.boostFuelLevel)}"); boostSince[r] = -1; }
                 }
+                if (r != 0) UndrawnTrace(r);
             }
             CraneStep();
             SparkStep();

@@ -116,6 +116,9 @@ public sealed partial class GpuWorld : Node3D
     public int JeepRacerModel { get; }
     /// <summary>STUNTIN': the live rows driven by Stunt Car Racer's physics this frame (GameView): their cars draw as the racer.</summary>
     public readonly HashSet<int> RacerRows = [];
+    /// <summary>STUNTIN': why each racer row was left undrawn at the last Update - 0 drawn, 1 the view's box (the game's
+    /// in-view mark or ViewDistance), 2 standing round the chase camera (NearCamera). The race log reads it (GameView).</summary>
+    public readonly byte[] HiddenBy = new byte[LiveRows];
     /// <summary>STUNTIN': per live row under 16, four values (place.gdshaderinc racer_parts): the right hand's way to the boost
     /// button (0 on the wheel, 255 on the button), then the springs' squash front left, front right, rear (the physics' words).</summary>
     public readonly float[] RacerParts = new float[64];
@@ -2449,12 +2452,22 @@ public sealed partial class GpuWorld : Node3D
         }
         if (HideDriver && entities.Count > 0) entFloats[6] = (int)entFloats[6] | 0x10;
         if (RacerModel >= 0) foreach (var m in Materials) m.SetShaderParameter("racer_parts", RacerParts);
+        // STUNTIN': the racing cars are drawn wherever they are. The box above is the Hunter camera's (facing north, turned only
+        // by Q / E), not the chase or in-car camera's, which looks along the car: a car ahead on any other heading fell out of it.
+        foreach (var r in RacerRows)
+            if (r < entities.Count && r < LiveRows && entities.All[r].B is var rb && rb[0] != 0 && rb[0x20] == 0 && (sbyte)rb[0x24] >= 0 && !insideView)
+                entFloats[r * 0xA0 + 0x1C] = 0xFF;
+        foreach (var r in RacerRows) if (r < LiveRows) HiddenBy[r] = (byte)(entFloats[r * 0xA0 + 0x1C] == 0 ? 1 : 0);
         if (NearCamera is { } near)                                  // STUNTIN's chase camera: a thing round the camera is not drawn
             for (var r = HideSelf ? 0 : 1; r < entities.Count && r < LiveRows; r++)   // (a car right behind his would fill the picture from inside)
             {
                 var e = entities.All[r];
                 double dx = e.UW(0x4A) - near.X, dz = e.UW(0x4E) - near.Z;
-                if (e.B[0] != 0 && dx * dx + dz * dz < near.R * near.R) entFloats[r * 0xA0 + 0x1C] = 0;
+                if (e.B[0] != 0 && dx * dx + dz * dz < near.R * near.R)
+                {
+                    if (entFloats[r * 0xA0 + 0x1C] != 0) HiddenBy[r] = 2;
+                    entFloats[r * 0xA0 + 0x1C] = 0;
+                }
             }
         Array.Clear(seenBytes);
         for (var r = 0; r < storedUsed; r++)                          // the map's stored objects: none at ORIGINAL, all at ALL, else in the grown box
