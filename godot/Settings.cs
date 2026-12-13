@@ -84,6 +84,14 @@ public static class Settings
         set => Set("gpu_scale", value is 1 or 2 or 4 ? value : 0);
     }
 
+    /// <summary>ANTI-ALIASING (renderer = 3d): the 3D view's edges smoothed by the card (multisampling) - 0 off (the
+    /// default), 2, 4 or 8 samples a pixel; anything else reads off.</summary>
+    public static int AntiAlias
+    {
+        get { var v = (int)Get("anti_alias", 0); return v is 2 or 4 or 8 ? v : 0; }
+        set => Set("anti_alias", value is 2 or 4 or 8 ? value : 0);
+    }
+
     public static bool Fullscreen
     {
         get => (bool)Get("fullscreen", false);
@@ -749,7 +757,7 @@ public static class Settings
     // ---- the options that ride a save ----
 
     /// <summary>The PC's own rows: a loaded game leaves these as they are; every other key goes with a save.</summary>
-    static readonly string[] PcKeys = ["brightness", "easy_saves", "fullscreen", "gpu_scale", "look", "manual_button", "pause_on_focus_loss",
+    static readonly string[] PcKeys = ["brightness", "easy_saves", "fullscreen", "gpu_scale", "anti_alias", "look", "manual_button", "pause_on_focus_loss",
         "players", "quit_button", "split_layout", "start_choice", "text_size",
         "renderer", "wide_view", "demo_camera", "demo_world"];   // 11-11: the rest of the setup page and the attract demo's world - a load switched the 3D world or the screen shape (both need a restart) to the save's
 

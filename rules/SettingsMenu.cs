@@ -29,7 +29,7 @@ public sealed class SettingsMenu
 
     /// <summary>The pages, in order. Every shell setting appears on exactly one page; only the
     /// key bindings are absent (the KEYS row stands for them).</summary>
-    /// Grouped: the screen, the land and sky, the models, the world, sound, Stuntin,
+    /// Grouped: the screen, the title demo, the land and sky, the models, the world, sound, Stuntin,
     /// controls. The SETUP button's own row went (switched off, nothing opened this screen again).
     static readonly (string Group, Row[] Rows)[] Pages =
     [
@@ -41,9 +41,13 @@ public sealed class SettingsMenu
             new Row("text_size", "TEXT SIZE", Effect.Now),              // F8 live
             new Row("renderer", "3D WORLD", Effect.Restart),            // off (the original's flat picture) / on (the card draws the world, godot/real3d)
             new Row("gpu_scale", "PIXEL SIZE", Effect.Now),             // auto (the window's own scale) / 1 / 2 / 4
+            new Row("anti_alias", "ANTI-ALIASING", Effect.Now),         // off / 2x / 4x / 8x: the 3D view's edges smoothed by the card (multisampling)
             new Row("wide_view", "SCREEN SHAPE", Effect.Restart),       // 4:3 (the original) / wide: the 3D view fills the window's width
+        ]),
+        ("DEMO",
+        [
             new Row("demo_camera", "DEMO CAMERA", Effect.Now),          // original (north) / moving: the attract demo's camera circles and sways by itself (DemoCamera)
-            new Row("demo_world", "DEMO WORLD", Effect.Now),             // (moved here from WORLD 2026-11-11 beside DEMO CAMERA: the attract demo's two rows together, and WORLD's ten rows ran past the screen - SettingsPagesTests) original / wild: the attract demo in the fullest world, groups beside its route (Wild, DemoRoute)
+            new Row("demo_world", "DEMO WORLD", Effect.Now),            // original / wild: the attract demo in the fullest world, groups beside its route (Wild, DemoRoute)
         ]),
         ("LAND AND SKY",
         [
@@ -101,7 +105,7 @@ public sealed class SettingsMenu
     /// <summary>Rows the card's 3D world draws: with it off they show 3D ONLY and a click leaves them.</summary>
     public static readonly IReadOnlySet<string> ThreeDOnly = new HashSet<string>
     {
-        "gpu_scale", "wide_view", "demo_camera", "view_distance", "ground",
+        "gpu_scale", "anti_alias", "wide_view", "demo_camera", "view_distance", "ground",
         "living_sea", "own_colours", "glass", "sea_bodies", "card_pieces", "planet",
         // the flat picture is the original: these could show or play in it, and are held at the original's there (Settings.FlatOriginal)
         "sky", "own_shadows", "world", "finer_ground", "ground_seed", "sound", "analog_steering", "aiming",
@@ -199,6 +203,7 @@ public sealed class SettingsMenu
         ["demo_camera"] = ["ORIGINAL", "MOVING"],
         ["demo_world"] = ["ORIGINAL", "WILD"],
         ["gpu_scale"] = ["AUTO", "1", "2", "4"],
+        ["anti_alias"] = ["OFF", "2X", "4X", "8X"],
         ["wide_view"] = ["4:3", "WIDE"],
         ["card_pieces"] = ["ORIGINAL", "PIECES", "LASTING"],   // LASTING: the pieces stay where they fall (Settings.PiecesStay)
         ["own_colours"] = ["ORIGINAL", "AGA"],
@@ -271,6 +276,7 @@ public sealed class SettingsMenu
     public static readonly IReadOnlyDictionary<string, string> NotRecorded = new Dictionary<string, string>
     {
         ["look"] = "how the window shows the picture, not the game",
+        ["anti_alias"] = "the player's own card's edge smoothing; films draw at pixel size 4",
         ["brightness"] = "the screen's brightness, not the game",
         ["wide_view"] = "the film's frame shape - not decided",
         ["far_view"] = "the old flat drawer's view distance - not drawn by the card",

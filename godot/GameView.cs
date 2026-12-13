@@ -1530,6 +1530,8 @@ public partial class GameView : Node2D
     /// cinema run holds its own size.</summary>
     void FollowScale()
     {
+        var aa = Settings.AntiAlias switch { 2 => Viewport.Msaa.Msaa2X, 4 => Viewport.Msaa.Msaa4X, 8 => Viewport.Msaa.Msaa8X, _ => Viewport.Msaa.Disabled };
+        if (real3d!.Viewport.Msaa3D != aa) { real3d.Viewport.Msaa3D = aa; GD.Print($"3D VIEW: anti-aliasing {aa}"); }   // ANTI-ALIASING, at once
         var want = WantedScale();
         if (want == (gpuScaleX, gpuScale) || cinema is not null) return;
         (gpuScaleX, gpuScale) = want;
@@ -3023,6 +3025,7 @@ public partial class GameView : Node2D
             case "own_shadows": Settings.OwnShadows = label is "MORE" or "REAL"; Settings.RealShadows = label == "REAL"; if (play is not null) play.OwnShadows = Settings.OwnShadows; break;   // handed to the RUNNING play (Objects.cs:341; needs the sun - none at night/indoors)
             case "renderer": Settings.Renderer = label == "ON" ? "3d" : "software"; break;   // the next start builds the 3D view with it (Restart)
             case "gpu_scale": Settings.GpuScale = label switch { "1" => 1, "2" => 2, "4" => 4, _ => 0 }; break;   // FollowScale applies it
+            case "anti_alias": Settings.AntiAlias = label switch { "2X" => 2, "4X" => 4, "8X" => 8, _ => 0 }; break;   // FollowScale applies it
             case "fuller_world": Settings.FullerWorld = label == "SOME" ? 1 : label == "MORE" ? 2 : label == "LOTS" ? 3 : 0; break;
             case "more_objects": Settings.MoreObjects = label == "MORE"; break;
             case "finer_ground":                                                                          // read at a new game
@@ -3081,6 +3084,7 @@ public partial class GameView : Node2D
         "look" => Settings.Look.ToUpper(),
         "renderer" => Settings.Renderer == "3d" ? "ON" : "OFF",
         "gpu_scale" => Settings.GpuScale == 0 ? "AUTO" : Settings.GpuScale.ToString(),
+        "anti_alias" => Settings.AntiAlias == 0 ? "OFF" : $"{Settings.AntiAlias}X",
         "brightness" => Settings.Brightness.ToString("0.0"),
         "wide_view" => Settings.WideView ? "WIDE" : "4:3",
         "ground_look" => !Settings.SunShading ? "ORIGINAL" : "LIT",

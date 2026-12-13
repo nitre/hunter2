@@ -154,7 +154,7 @@ public sealed class OptionsPanel : IMenuPanel
     /// have no original, so no mark.</summary>
     public static string? OriginalOf(string key)
     {
-        if (key is "gpu_scale") return null;                                  // the window's pixel size: no original
+        if (key is "gpu_scale" or "anti_alias") return null;                  // the window's pixel size, the card's edge smoothing: no original
         if (!SettingsMenu.Recorded.ContainsKey(key) && key is not ("look" or "a500_filter")) return null;
         return SettingsMenu.Values.TryGetValue(key, out var v) ? v[0] : "OFF";  // the original's value always first (playtest 15)
     }
@@ -193,6 +193,7 @@ public sealed class OptionsPanel : IMenuPanel
     public static string PageHelp(string page) => page switch
     {
         "SCREEN" => "The window and the picture: TV look, brightness, the 3D world.",
+        "DEMO" => "The title screen's demo: its camera and its world.",
         "LAND AND SKY" => "How far you see, the ground, the sky and the sea.",
         "MODELS" => "The vehicles, people and buildings: colours, shadows, explosions.",
         "WORLD" => "What fills the islands and how it behaves. New games only.",
@@ -213,6 +214,7 @@ public sealed class OptionsPanel : IMenuPanel
         ["text_size"] = "Bigger letters on the help and key screens (also F8).",
         ["renderer"] = "Off: the original's flat picture. On: the world drawn in real 3D.",
         ["gpu_scale"] = "How big each pixel of the 3D picture is. Auto follows the window.",
+        ["anti_alias"] = "Smooths the jagged edges of the 3D picture. More is smoother and slower.",
         ["wide_view"] = "The original's 4:3 picture, or the 3D view across the whole width.",
         ["far_view"] = "How far the flat picture draws the land.",
         ["view_distance"] = "How far the 3D world draws. Original: the 7 rows the Amiga drew.",
