@@ -90,6 +90,77 @@ public sealed class ScrRoadSurface
         }
     }
 
+    /// <summary>The road's height at (x, z) unrounded, on the highest strip no more than climb above y (as StripAt); null when
+    /// no strip carries it - for angles taken from heights a short way apart, where whole units step.</summary>
+    public double? HeightAt(double x, double z, double y, int climb = Climb) => Locate(x, z, y, climb) is var (i, u, v) ? Height(_l, _r, i, u, v) : null;
+
+    /// <summary>The strips round the lap.</summary>
+    public int Strips => _l.Length;
+
+    /// <summary>The distance along the road's middle (world units from cross-section 0) to s = strip + the way along it, and
+    /// back: the lap's strips are of very different lengths (some next to nothing), so a thing slid evenly in s would
+    /// race and stall.</summary>
+    public double Along(double s)
+    {
+        var c = Cumulative();
+        var i = Math.Clamp((int)Math.Floor(s), 0, _l.Length - 1);
+        return c[i] + (s - i) * (c[i + 1] - c[i]);
+    }
+
+    /// <summary>Along's inverse, for any distance (taken round the lap).</summary>
+    public double FromAlong(double d)
+    {
+        var c = Cumulative();
+        var lap = c[^1];
+        d = (d % lap + lap) % lap;
+        int lo = 0, hi = _l.Length - 1;
+        while (lo < hi) { var mid = (lo + hi + 1) / 2; if (c[mid] <= d) lo = mid; else hi = mid - 1; }
+        var len = c[lo + 1] - c[lo];
+        return lo + (len > 1e-9 ? (d - c[lo]) / len : 0);
+    }
+
+    /// <summary>The lap's length along the road's middle (world units).</summary>
+    public double Lap => Cumulative()[^1];
+
+    double[] Cumulative()
+    {
+        if (_along is not null) return _along;
+        var c = new double[_l.Length + 1];
+        for (var i = 0; i < _l.Length; i++)
+        {
+            var j = (i + 1) % _l.Length;
+            double dx = (_l[j].X + _r[j].X - _l[i].X - _r[i].X) / 2, dz = (_l[j].Z + _r[j].Z - _l[i].Z - _r[i].Z) / 2;
+            c[i + 1] = c[i] + Math.Sqrt(dx * dx + dz * dz);
+        }
+        return _along = c;
+    }
+    double[]? _along;
+
+    /// <summary>Where (x, z) is in the road's own terms: the strip (as HeightAt picks it), u across it from the left edge and v
+    /// along it; null off the strips.</summary>
+    public (int I, double U, double V)? Locate(double x, double z, double y, int climb = Climb)
+    {
+        if (!_cells.TryGetValue(((int)z >> 9) * 128 + ((int)x >> 9), out var list)) return null;
+        (int, double, double)? best = null; var top = double.MinValue;
+        foreach (var i in list)
+        {
+            var j = (i + 1) % _l.Length;
+            if (PatchAt(x, z, _l[i], _r[i], _r[j], _l[j]) is not var (u, v)) continue;
+            var h = Height(_l, _r, i, u, v);
+            if (h <= y + climb && h > top) (top, best) = (h, (i, u, v));
+        }
+        return best;
+    }
+
+    /// <summary>The road's point on strip i at u across and v along (Locate's terms): its corners' bilinear place, the road's height.</summary>
+    public (double X, double Y, double Z) At(int i, double u, double v)
+    {
+        var j = (i + 1) % _l.Length;
+        (double X, double Y, double Z) a = _l[i], b = _r[i], c = _r[j], d = _l[j];
+        double P(double pa, double pb, double pc, double pd) => (1 - u) * (1 - v) * pa + u * (1 - v) * pb + u * v * pc + (1 - u) * v * pd;
+        return (P(a.X, b.X, c.X, d.X), Height(_l, _r, i, u, v), P(a.Z, b.Z, c.Z, d.Z));
+    }
+
     /// <summary>The road's direction under a thing at height y over (x, z), as a heading word (65536 a turn, 0 toward +z,
     /// a quarter toward +x - Movement.Vector's): the way round the lap of the strip that carries it (the highest within
     /// Climb, as Under); null when no road carries it. Each strip's own way, so on a corner it turns strip by strip.</summary>

@@ -570,41 +570,118 @@ public sealed class ScrDrive
 
     /// <summary>THE RAIL OPPONENT's place (the player's car's memory holds it: ScrCar.OpponentPlace) as a record's: the
     /// middle of its footprint, standing on its wheels' mean height, heading from its rear to its front, pitched and
-    /// rolled by its wheels' heights (a height unit is a quarter of a ground unit: the player's car pitches so on the same road).</summary>
-    (double X, double Y, double Z, int Yaw, int Pitch, int Roll) OpponentPlace()
+    /// rolled by its wheels' heights (a height unit is a quarter of a ground unit: the player's car pitches so on the same road).
+    /// With it, for standing it on the road between passes: its wheels' points (rear left, rear right, front - where the
+    /// original reads the road under them; ground units from the middle), each wheel's height (world units; never under the
+    /// original's road or ours there - its springs press it in), our road's height under it (NaN off the strips) and whether
+    /// it is on the road: nearer it than its spring's rest (further, the original's spring no longer pushes) and on a strip.</summary>
+    OppPose OpponentPlace(WorldState s)
     {
         var (k, front, rearLeft, rearRight) = Car.OpponentPlace(_oppCopy);
         double rx = (k[0].X + k[1].X) / 2, rz = (k[0].Z + k[1].Z) / 2, fx = (k[2].X + k[3].X) / 2, fz = (k[2].Z + k[3].Z) / 2;
         double length = Math.Max(1, Math.Sqrt((fx - rx) * (fx - rx) + (fz - rz) * (fz - rz)));
         double width = Math.Max(1, Math.Sqrt((k[1].X - k[0].X) * (k[1].X - k[0].X) + (k[1].Z - k[0].Z) * (k[1].Z - k[0].Z)));
         double rear = (rearLeft + rearRight) / 2.0, h = (rear + front) / 2 * 8;
-        static int Turn(double rad) => (int)Math.Round(rad / Math.Tau * 65536);
-        return (ToWorld((rx + fx) / 2), h * ScrRoad.Rise / 32, ToWorld((rz + fz) / 2), (ushort)Turn(Math.Atan2(fx - rx, fz - rz)),
-                Turn(Math.Atan2((front - rear) / 4, length)), Turn(Math.Atan2((rearLeft - rearRight) / 4.0, width)));
+        double cx = (rx + fx) / 2, cz = (rz + fz) / 2;
+        (double X, double Z)[] pts = [(k[0].X - cx, k[0].Z - cz), (k[1].X - cx, k[1].Z - cz), (fx - cx, fz - cz)];
+        int[] wheels = [rearLeft, rearRight, front];
+        var height = new double[3]; var road = new double[3]; var touch = new bool[3]; var rail = new (double S, double U)[3];
+        var rest = (_oppCopy.B(ScrCar.segmentSteeringFlags) & 0x80) != 0 ? 0x7C : 0x28;   // the springs' rest (calculateOpponentWheelForces)
+        for (var w = 0; w < 3; w++)
+        {
+            var original = (short)_oppCopy.W(ScrCar.boundsMinX + 2 * w);
+            height[w] = Math.Max(wheels[w], original) * ScrRoad.Rise / 4;
+            road[w] = RoadUnder(s, cx + pts[w].X, cz + pts[w].Z, height[w]) ?? double.NaN;
+            rail[w] = s.Ground.Road!.Locate(ToWorld(cx + pts[w].X), ToWorld(cz + pts[w].Z), height[w], Reach) is var (i, u, v) ? (i + v, u) : (double.NaN, 0);
+            if (!double.IsNaN(road[w])) height[w] = Math.Max(height[w], road[w]);
+            touch[w] = wheels[w] - original < rest && !double.IsNaN(road[w]);
+        }
+        return new(ToWorld(cx), h * ScrRoad.Rise / 32, ToWorld(cz), (ushort)Turn(Math.Atan2(fx - rx, fz - rz)),
+                   Turn(Math.Atan2((front - rear) / 4, length)), Turn(Math.Atan2((rearLeft - rearRight) / 4.0, width)), pts, height, road, touch, rail);
     }
+    /// <summary>Our road's height (world units, unrounded) at a point in ground units, for a thing at height y; null off the strips.</summary>
+    static double? RoadUnder(WorldState s, double gx, double gz, double y) => s.Ground.Road!.HeightAt(ToWorld(gx), ToWorld(gz), y, Reach);
+    static int Turn(double rad) => (int)Math.Round(rad / Math.Tau * 65536);
+    /// <summary>The rail opponent at a pass: its place and angles, its wheels' points (ground units from the middle), the
+    /// wheels' heights, our road's under them (NaN: none), which wheels are on the road, and where each is in the road's
+    /// own terms (S: strip + the way along it, U: across; S NaN off the strips).</summary>
+    readonly record struct OppPose(double X, double Y, double Z, int Yaw, int Pitch, int Roll, (double X, double Z)[] Pts, double[] Height, double[] Road, bool[] Touch, (double S, double U)[] Rail);
     readonly ScrCar _oppCopy = new();
-    (double X, double Y, double Z, int Yaw, int Pitch, int Roll) _oppWas, _oppNow;
+    OppPose _oppPrev, _oppWas, _oppNow;
 
-    /// <summary>A RAIL OPPONENT's record each of Hunter's passes: where the player's car's memory has it (lead), slid between
-    /// its last two passes as the player's own is.</summary>
+    /// <summary>A RAIL OPPONENT's record each of Hunter's passes: where the player's car's memory has it (lead), on the same
+    /// curve through its passes as the player's own; its height, pitch and roll from its three wheels where it is drawn,
+    /// each standing on the road while on it - a straight slide cut through crests and dips, and its springs' bounce sank
+    /// its wheels into the road.</summary>
     public void RailPass(WorldState s, Entity e, ScrDrive lead)
     {
         Entity = e;
         _lastBlank = s.BlankCount;
         var f = Math.Clamp(lead._acc, 0, 1);
-        var (was, now) = (lead._oppWas, lead._oppNow);
+        var (prev, was, now) = (lead._oppPrev, lead._oppWas, lead._oppNow);
         double L(double p, double q) => p + (q - p) * f;
         int A(int p, int q) => p + (int)Math.Round((short)(q - p) * f);
-        _was = was; _now = now;
+        _was = (was.X, was.Y, was.Z, was.Yaw, was.Pitch, was.Roll); _now = (now.X, now.Y, now.Z, now.Yaw, now.Pitch, now.Roll);
+        var f2 = f * f; var f3 = f2 * f;
+        double C(double p, double a, double b) => (2 * f3 - 3 * f2 + 1) * a + (f3 - 2 * f2 + f) * (a - p) + (-2 * f3 + 3 * f2) * b + (f3 - f2) * (b - a);
+        double px = C(prev.X, was.X, now.X), py = C(prev.Y, was.Y, now.Y), pz = C(prev.Z, was.Z, now.Z);
+        int pitch = A(was.Pitch, now.Pitch), roll = A(was.Roll, now.Roll), yaw = A(was.Yaw, now.Yaw);
+        if (SmoothRoad && OneRoadDrawn && prev.Pts is not null)                 // (none yet before the race's first pass)
+        {
+            // its wheels' points: with all three over the road at both passes, slid in the road's own terms - along the
+            // strips and across them, as the rail it rides (slid in x and z they drifted across a banking between the passes,
+            // up and down it); else on the curve with the middle
+            var surface = s.Ground.Road!;
+            var at = new (double X, double Z)[3]; var hy = new double[3]; var under = new double?[3];
+            var rails = Enumerable.Range(0, 3).All(w => !double.IsNaN(was.Rail[w].S) && !double.IsNaN(now.Rail[w].S));
+            for (var w = 0; w < 3; w++)
+            {
+                if (rails)
+                {
+                    var lap = surface.Lap;                                   // slid by distance along the road, not by strips
+                    double from = surface.Along(was.Rail[w].S), d = surface.Along(now.Rail[w].S) - from;
+                    d -= lap * Math.Round(d / lap);
+                    var sAt = surface.FromAlong(from + d * f);
+                    var i = Math.Min(surface.Strips - 1, (int)sAt);
+                    var p = surface.At(i, L(was.Rail[w].U, now.Rail[w].U), sAt - i);
+                    (at[w], under[w]) = ((ToGround(p.X), ToGround(p.Z)), p.Y);
+                }
+                else at[w] = (ToGround(px) + L(was.Pts[w].X, now.Pts[w].X), ToGround(pz) + L(was.Pts[w].Z, now.Pts[w].Z));
+            }
+            // each wheel's height: where the original has it, on the curve through the passes; on the road at both passes,
+            // raised or lowered by how far the road under its point leaves the straight line between the road under it at the
+            // two passes (nothing at the passes themselves, so landing and leaving never jump), and never under it
+            for (var w = 0; w < 3; w++)
+            {
+                hy[w] = C(prev.Height[w], was.Height[w], now.Height[w]);
+                if (!was.Touch[w] || !now.Touch[w] || (under[w] ?? RoadUnder(s, at[w].X, at[w].Z, hy[w])) is not { } road) continue;
+                hy[w] = Math.Max(road, hy[w] + road - L(was.Road[w], now.Road[w]));
+            }
+            double rx = (at[0].X + at[1].X) / 2, rz = (at[0].Z + at[1].Z) / 2;
+            if (rails) { px = ToWorld((rx + at[2].X) / 2); pz = ToWorld((rz + at[2].Z) / 2); yaw = (ushort)Turn(Math.Atan2(at[2].X - rx, at[2].Z - rz)); }
+            double length = Math.Max(1, Math.Sqrt((at[2].X - rx) * (at[2].X - rx) + (at[2].Z - rz) * (at[2].Z - rz)));
+            double width = Math.Max(1, Math.Sqrt((at[1].X - at[0].X) * (at[1].X - at[0].X) + (at[1].Z - at[0].Z) * (at[1].Z - at[0].Z)));
+            var rear = (hy[0] + hy[1]) / 2;
+            py = (rear + hy[2]) / 2;
+            pitch = Turn(Math.Atan2((hy[2] - rear) / ScrRoad.Rise, length));         // world height / Rise: the original's quarter units
+            roll = Turn(Math.Atan2((hy[0] - hy[1]) / ScrRoad.Rise, width));
+            if (Tracing(s)) _wheelsTrace = $" wheels {hy[0]:0}/{hy[1]:0}/{hy[2]:0} on {(was.Touch[0] && now.Touch[0] ? 1 : 0)}{(was.Touch[1] && now.Touch[1] ? 1 : 0)}{(was.Touch[2] && now.Touch[2] ? 1 : 0)}{(rails ? " rails" : "")}";
+        }
         e.SetW(0x50, e.W(0x4A)); e.SetW(0x52, e.W(0x4C)); e.SetW(0x54, e.W(0x4E));
-        e.SetW(0x4A, (int)Math.Round(L(was.X, now.X))); e.SetW(0x4C, (int)Math.Round(L(was.Y, now.Y))); e.SetW(0x4E, (int)Math.Round(L(was.Z, now.Z)));
-        e.SetW(0x7E, A(was.Yaw, now.Yaw)); e.HeadingFine = e.UW(0x7E);
+        e.SetW(0x4A, (int)Math.Round(px)); e.SetW(0x4C, (int)Math.Round(py)); e.SetW(0x4E, (int)Math.Round(pz));
+        (e.ExactX, e.ExactY, e.ExactZ) = (px, py, pz);
+        e.SetW(0x7E, yaw); e.HeadingFine = e.UW(0x7E);
         e.B[0x18] = 0;
-        var pitchWord = (ushort)-A(was.Pitch, now.Pitch);
-        var rollWord = (ushort)A(was.Roll, now.Roll);
+        var pitchWord = (ushort)-pitch;
+        var rollWord = (ushort)roll;
         e.B[0x7C] = (byte)(pitchWord >> 8); e.PitchFine = pitchWord;
         e.B[0x80] = (byte)(rollWord >> 8); e.RollFine = rollWord;
         e.SetW(0x74, e.W(0x4C));
+        if (Tracing(s))
+        {
+            var under = s.Ground.SurfaceOnFace((ushort)Math.Clamp((int)Math.Round(px), 0, 65535), (ushort)Math.Clamp((int)Math.Round(pz), 0, 65535), (int)Math.Round(py), Reach);
+            Log(s, $"opp drawn {px:0.00} {py:0.00} {pz:0.00} road {under} pitch {(short)pitchWord} roll {(short)rollWord}{_wheelsTrace}");
+        }
         e.SetW(0x3E, lead.Car.B(ScrCar.aiCurrentSpeed));
         // its place round the lap (the panel's gap and position) and its engine: this car's own memory given the rail car's
         // speed and whether its wheels are down, the engine's pitch from that once a pass of the player's
@@ -620,6 +697,7 @@ public sealed class ScrDrive
         }
     }
     long _railPasses = -1;
+    string _wheelsTrace = "";
 
     public void Pass(WorldState s, Entity e, byte stickD6, bool fire, int lean = 0)
     {
@@ -632,7 +710,7 @@ public sealed class ScrDrive
             if (railed && s.ScrAi.Values.FirstOrDefault().Brain is { } them)
             {
                 Car.OpponentStart(them.Driver, Math.Clamp(League, 0, 1), Car.B(ScrCar.currentTrackID));
-                _oppNow = _oppWas = OpponentPlace();
+                _oppNow = _oppWas = _oppPrev = OpponentPlace(s);
             }
         }
         var c = Car;
@@ -709,7 +787,14 @@ public sealed class ScrDrive
                 c.OpponentGeometry();
                 if (c.B(ScrCar.opponentSegmentIndex) != _oppPieceWas)
                     Console.WriteLine($"SCRTRACE {s.BlankCount} A piece {_oppPieceWas = c.B(ScrCar.opponentSegmentIndex)} speed {c.W(ScrCar.aiCurrentSpeed)}");
-                (_oppWas, _oppNow) = (_oppNow, OpponentPlace());
+                (_oppPrev, _oppWas, _oppNow) = (_oppWas, _oppNow, OpponentPlace(s));
+                if (Tracing(s))
+                {
+                    var (k, front, rl, rr) = c.OpponentPlace(_oppCopy);
+                    double Ours(double gx, double gz) => s.Ground.SurfaceOnFace((ushort)Math.Clamp((int)Math.Round(ToWorld(gx)), 0, 65535), (ushort)Math.Clamp((int)Math.Round(ToWorld(gz)), 0, 65535), (int)Math.Round(_oppNow.Y), Reach) * 4.0 / ScrRoad.Rise;
+                    int B(int w) => (short)_oppCopy.W(ScrCar.boundsMinX + w);
+                    Console.WriteLine($"SCRTRACE {s.BlankCount} A opp pass road {B(0)}/{B(2)}/{B(4)} ours {Ours(k[0].X, k[0].Z):0}/{Ours(k[1].X, k[1].Z):0}/{Ours((k[2].X + k[3].X) / 2, (k[2].Z + k[3].Z) / 2):0} wheels {rl}/{rr}/{front} on {c.B(ScrCar.aiEnabled)}");
+                }
                 foreach (var a in s.ScrAi.Values) a.Drive.CountLap(s, c.B(ScrCar.opponentSegmentIndex), c.B(0x1CA1D), c.B(0x1CA32), (ushort)c.W(ScrCar.opponentSubSegmentProgress));
             }
             else Opponent(s);
@@ -808,7 +893,8 @@ public sealed class ScrDrive
             var road = Mean(Contacts(s, ToGround(px), ToGround(pz), (int)Math.Round(py), ref off));
             if (!off) py = road * ScrRoad.Rise / 32 + L(_hangWas, _hangNow);
         }
-        if (Tracing(s) && this == s.ScrDrive) Log(s, $"drawn {px:0.00} {py:0.00} {pz:0.00}");   // the trace: the place before it is rounded into the record
+        if (Tracing(s) && this == s.ScrDrive)
+            Log(s, $"drawn {px:0.00} {py:0.00} {pz:0.00} road {s.Ground.SurfaceOnFace((ushort)Math.Clamp((int)Math.Round(px), 0, 65535), (ushort)Math.Clamp((int)Math.Round(pz), 0, 65535), (int)Math.Round(py), Reach)}");   // the trace: the place before it is rounded into the record
         e.SetW(0x50, e.W(0x4A)); e.SetW(0x52, e.W(0x4C)); e.SetW(0x54, e.W(0x4E));   // where it was (the game's own old place words)
         e.SetW(0x4A, (int)Math.Round(px)); e.SetW(0x4C, (int)Math.Round(py)); e.SetW(0x4E, (int)Math.Round(pz));
         (e.ExactX, e.ExactY, e.ExactZ) = (px, py, pz);                           // the place unrounded: the 3D view and the in-car eye (whole units judder)
