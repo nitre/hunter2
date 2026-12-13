@@ -1,7 +1,7 @@
 namespace Hunter.Rules;
 
 /// <summary>STUNTIN': the road as a surface things stand on (ScrRoad's cross-sections). Each strip between two
-/// cross-sections is two triangles; a point over one has the road's height there, by its triangle's plane. The strips are
+/// cross-sections is a smooth patch through its four corners (bilinear, OnStrip); a point over one has the road's height there. The strips are
 /// filed by the 512-unit cells they cross so a lookup reads a few. A road can pass over itself (later tracks) and over
 /// the land, so the surface a thing is on is the highest road under it that is not far above it (Under).</summary>
 public sealed class ScrRoadSurface
@@ -107,8 +107,7 @@ public sealed class ScrRoadSurface
 
     /// <summary>The road's height at (px, pz) on strip i (cross-section i to the next), null when the point is off it: the strip
     /// a smooth twisted surface through its four corners (bilinear: u across from the left edge, v along to the next cross-section),
-    /// as RoadMesh draws it - two flat triangles creased along the diagonal wherever a strip twists, and a car's wheels dropped
-    /// into each crease.</summary>
+    /// as RoadMesh draws it (a grid of small quads on the same surface). With ROAD: SMOOTH the physics rides it too (ScrDrive.Smooth).</summary>
     double? OnStrip(int i, double px, double pz)
     {
         var j = (i + 1) % _l.Length;

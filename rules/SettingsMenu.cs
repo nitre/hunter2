@@ -80,6 +80,7 @@ public sealed class SettingsMenu
         [
             new Row("scr_opponent", "OPPONENT", Effect.Restart),   // original (the default): the original's opponent, on the track's rail (ScrRace.RailOpponent) / real car: a second car with a driver
             new Row("scr_drivers", "DRIVERS", Effect.Now),       // original (the original's drivers) / hunter: Hunter's people with names of their own (ScrLeague.HunterCast)
+            new Row("scr_road", "ROAD", Effect.Now),                    // original (the original's stepped road lookup) / smooth: the physics on the smooth road (ScrDrive.Smooth)
             new Row("scr_chase", "VIEW", Effect.Now),            // in-car (the original's only view) / chase: the camera behind the car; V switches in a race
         ]),
         ("CONTROLS",
@@ -219,6 +220,7 @@ public sealed class SettingsMenu
         ["scr_opponent"] = ["REAL CAR", "ORIGINAL"],
         ["scr_drivers"] = ["ORIGINAL", "HUNTER"],
         ["scr_chase"] = ["IN-CAR", "CHASE"],
+        ["scr_road"] = ["ORIGINAL", "SMOOTH"],
         ["aiming"] = ["ORIGINAL", "RETICLE"],
         ["bullet_box"] = ["ORIGINAL", "SMALL"],
         ["far_view"] = ["ORIGINAL", "FAR"],
@@ -285,6 +287,7 @@ public sealed class SettingsMenu
         ["scr_opponent"] = "who the Stuntin' races are against - a rule of the race, not a look",
         ["scr_drivers"] = "who the Stuntin' league's drivers are - names and faces, not tried yet",
         ["scr_chase"] = "the Stuntin' camera - a film sets its own (HUNTER_SCR_VIEW)",
+        ["scr_road"] = "the Stuntin' road under the physics - a rule of the race, not a look",
         ["aiming"] = "play input, not a look - films replay recorded input; never the attract demo",
         [KeysKey] = "the key bindings",
         ["fullscreen"] = "the window",

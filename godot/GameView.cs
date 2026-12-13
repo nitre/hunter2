@@ -271,6 +271,7 @@ public partial class GameView : Node2D
         play.SkySteps = Settings.SkySteps;                                       // ENHANCEMENT: the stepped sky gradient, every play (game and demo)
         play.WeightyHandling = !demo && Settings.WeightyHandling;               // ENHANCEMENT: momentum and a reverse gear for the player's land vehicle; never the attract demo
         ScrRace.RailOpponent = System.Environment.GetEnvironmentVariable("HUNTER_SCR_RAIL") is { } railSwitch ? railSwitch != "0" : Settings.ScrRailOpponent;   // (the switch for checks: 0 the real car, else the original's)
+        ScrDrive.SmoothRoad = System.Environment.GetEnvironmentVariable("HUNTER_SMOOTHROAD") is { } roadSwitch ? roadSwitch != "0" : Settings.ScrSmoothRoad;   // ROAD (checks: 0 the original's)
         play.AnalogSteering = !demo && Settings.AnalogSteering;                 // ENHANCEMENT: a stick's lean turns a vehicle by as much; never the attract demo
         play.AimReticle = !demo && Settings.AimReticle;                       // ENHANCEMENT: on foot the soldier turns to the reticle, the shot goes under it; never the attract demo
         // The attract demo is the recording exactly: the four extras that change
@@ -546,6 +547,9 @@ public partial class GameView : Node2D
     /// WheelOff) or sinks into it (under -WheelOff) while two others are on it, and when it is back; a line when the car
     /// bottoms out (the springs' mean squash past BodyClear: a scrape) and when it stops. HUNTER_WHEELCHECK: every frame's gaps.</summary>
     static readonly bool wheelCheck = System.Environment.GetEnvironmentVariable("HUNTER_WHEELCHECK") is not null;
+    /// <summary>Checks only (HUNTER_NOREFIT): the drawn wheels on the physics' springs alone - no per-frame move onto the road,
+    /// no ride-up - to measure what that fitting adds.</summary>
+    static readonly bool noRefit = System.Environment.GetEnvironmentVariable("HUNTER_NOREFIT") is not null;
     const double WheelOff = 6, WheelOn = 3;
     const int WheelBlip = 5;
     /// <summary>Each racer model's wheels (WheelCheck): its tyres' lowest points (drawn: model units x its size), its lowest
@@ -627,7 +631,7 @@ public partial class GameView : Node2D
         // (a spring unit moves the drawn wheel Size height units; the wheel's whole travel - the physics' squash and this
         // move together - kept to the spring's own Droop and Bump: a car hung in the air had each clamped alone, twice the droop)
         int[] has = [fl, fr, rr - tilt, rr + tilt];
-        for (var w = 0; w < 4; w++) d[w] = (int)Math.Round(Math.Clamp(has[w] - (gap[w] + geo) / (k * size), -sus.Droop, sus.Bump)) - has[w];
+        for (var w = 0; w < 4; w++) d[w] = noRefit ? 0 : (int)Math.Round(Math.Clamp(has[w] - (gap[w] + geo) / (k * size), -sus.Droop, sus.Bump)) - has[w];
         int fl2 = fl + d[0], fr2 = fr + d[1], rl = rr - tilt + d[2], rrw = rr + tilt + d[3];
         if (wheelCheck && r == 0) GD.Print($"WHEELPARTS {play.State.BlankCount} fr_spring {fr} fr_fix {d[1]} gapFR {gap[1]:0.0} y74 {e.W(0x74)} x {e.UW(0x4A)} z {e.UW(0x4E)} roadFR {lastFR.Road:0} at {lastFR.X:0},{lastFR.Z:0} geo {geo:0.0} body {body} lift0 {baseLift:0.0}");
         var rear2 = (int)Math.Round((rl + rrw) / 2.0);
@@ -638,7 +642,7 @@ public partial class GameView : Node2D
         // ramp's face wants hundreds)
         double up = 0;
         for (var w = 0; w < 4; w++) up = Math.Max(up, (-(gap[w] + geo) / (k * size) - sus.Bump) * k * size);
-        up = Math.Min(up, RideUpMost);
+        up = noRefit ? 0 : Math.Min(up, RideUpMost);
         racerRideUp[r] += (up - racerRideUp[r]) * (up > racerRideUp[r] ? RideUpRise : RideUpFall);
         var liftWanted = baseLift + (BodyOf(fl2, fr2, rear2) - body) * size + racerRideUp[r];
         var lift = Math.Clamp((int)Math.Round(liftWanted), -64, 63);
@@ -662,7 +666,7 @@ public partial class GameView : Node2D
         (fl, fr, rr, tilt, body) = (fl2, fr2, rear2, tilt2, BodyOf(fl2, fr2, rear2));
         var blank = play.State.BlankCount;
         log.Metrics.Car(blank, e.W(0x4C) + lift - body * size, [fl - body, fr - body, rr - tilt - body, rr + tilt - body], gap, lift);
-        if (wheelCheck && r == 0) GD.Print($"WHEELCHECK {blank} y {e.W(0x4C) + lift - body * size:0} p {(short)e.PitchFine} r {(short)e.RollFine} lift {lift} wants {liftWanted:0} move {string.Join('/', Enumerable.Range(0, 4).Select(w => (-(gap0[w] + geo) / (k * size)).ToString("0")))} sq {fl}/{fr}/{rr}/{tilt} body {body} | FL {gap[0]:0} FR {gap[1]:0} RL {gap[2]:0} RR {gap[3]:0}");
+        if (wheelCheck && r == 0) GD.Print($"WHEELCHECK {blank} y {e.W(0x4C) + lift - body * size:0} p {(short)e.PitchFine} r {(short)e.RollFine} lift {lift} wants {liftWanted:0} move {string.Join('/', Enumerable.Range(0, 4).Select(w => (-(gap0[w] + geo) / (k * size)).ToString("0")))} sq {fl}/{fr}/{rr}/{tilt} body {body} | FL {gap[0]:0} FR {gap[1]:0} RL {gap[2]:0} RR {gap[3]:0} | h {e.UW(0x7E)} steer {(sbyte)e.B[0x18]} ride {racerRideUp[r]:0.0}");
         for (var w = 0; w < 4; w++)
         {
             var othersOn = Enumerable.Range(0, 4).Count(k => k != w && Math.Abs(gap[k]) <= WheelOn);
@@ -3030,6 +3034,7 @@ public partial class GameView : Node2D
             case "leave_behind": Settings.LeaveBehind = label == "BEHIND"; if (play is not null && !play.State.DemoMode) play.LeaveBehind = Settings.LeaveBehind; break;   // read at each exit; never into the attract demo
             case "handling": Settings.WeightyHandling = label == "WEIGHTY"; if (play is not null && !play.State.DemoMode) play.WeightyHandling = Settings.WeightyHandling; break;   // how land vehicles drive; never the attract demo
             case "scr_opponent": Settings.ScrRailOpponent = label == "ORIGINAL"; break;   // read at the next race
+            case "scr_road": Settings.ScrSmoothRoad = label == "SMOOTH"; ScrDrive.SmoothRoad = Settings.ScrSmoothRoad; break;   // at once
             case "scr_drivers": Settings.ScrHunterDrivers = label == "HUNTER"; ScrLeagueRun.CastChanged(); break;   // the league's names and faces at once
             case "scr_chase": Settings.ScrChase = label == "CHASE"; break;       // a race's view switches at once (SettingsApply)
             case "analog_steering": Settings.AnalogSteering = label == "ANALOG"; if (play is not null && !play.State.DemoMode) play.AnalogSteering = Settings.AnalogSteering; break;   // input, not a look; never the attract demo
@@ -3106,6 +3111,7 @@ public partial class GameView : Node2D
         "leave_behind" => Settings.LeaveBehind ? "BEHIND" : "ORIGINAL",
         "handling" => Settings.WeightyHandling ? "WEIGHTY" : "ORIGINAL",
         "scr_opponent" => Settings.ScrRailOpponent ? "ORIGINAL" : "REAL CAR",
+        "scr_road" => Settings.ScrSmoothRoad ? "SMOOTH" : "ORIGINAL",
         "scr_drivers" => Settings.ScrHunterDrivers ? "HUNTER" : "ORIGINAL",
         "scr_chase" => Settings.ScrChase ? "CHASE" : "IN-CAR",
         "analog_steering" => Settings.AnalogSteering ? "ANALOG" : "ORIGINAL",

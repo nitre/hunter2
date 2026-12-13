@@ -238,6 +238,7 @@ public sealed class OptionsPanel : IMenuPanel
         ["bullet_box"] = "Bullets hit only what they fly into. The original's jam on north-south lines.",
         ["scr_opponent"] = "Stuntin' races: against the original game's opponent, which rides the track and never crashes, or a second real car.",
         ["scr_drivers"] = "The league's drivers: the original's, or Hunter's own people under names of their own. They drive the same.",
+        ["scr_road"] = "Stuntin': the road under the wheels smooth, or the original's, which steps on steep banking.",
         ["scr_chase"] = "Stuntin': a race starts in the car, as the original, or in a camera behind it. V switches during a race.",
         ["analog_steering"] = "A gamepad stick turns a vehicle by as much as it leans. Keys and d-pad turn fully; on foot is the same.",
         ["a500_filter"] = "The Amiga 500's soft sound, or the clearer Amiga 1200's.",

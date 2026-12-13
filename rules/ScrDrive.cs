@@ -452,6 +452,25 @@ public sealed class ScrDrive
 
     static double Mean((int FL, int FR, int Rear) h) => ((h.FL + h.FR) / 2.0 + h.Rear) / 2;
 
+    /// <summary>ROAD (the STUNTIN page): the physics on the smooth road (Smooth) - the default - or the original's stepped lookup.
+    /// Set by the shell from the settings each race (HUNTER_SMOOTHROAD=0 / 1 for checks).</summary>
+    public static bool SmoothRoad { get; set; } = true;
+
+    /// <summary>THE SMOOTH ROAD under the three contact points: the original's lookup (updateWheelHeightsFromTrack) knows a point's
+    /// place across the road in whole 256ths of its width, so on a steep banking each step is up to 38 height units and a car
+    /// drifting across a turn rides a staircase. The same strips' corner heights blended at the point's exact place
+    /// (ScrRoadSurface, Contacts) instead - where the road carries the point; a point off it keeps the original's (the lip, the
+    /// floor, the crane).</summary>
+    (int FL, int FR, int Rear) Smooth(WorldState s, ScrCar car, int y)
+    {
+        var original = car.WheelsOnCrane();
+        if (car.B(ScrCar.raceStartTimer) >= 0xE5) return original;            // hoisted at the start: the original's floor
+        var off = false;
+        var ours = Contacts(s, car.L(ScrCar.cameraWorldX) / 4096.0, car.L(ScrCar.cameraWorldZ) / 4096.0, y, ref off, car);
+        if (off) return original;                                             // a wheel past the edge: the original's lip and floor
+        return ours;
+    }
+
     /// <summary>What a run-up came to: the damage from the flight and landing, whether the car ended off the road, the passes
     /// it flew (0: no flight), the strip it ended on (-1: none).</summary>
     public readonly record struct Rehearsal(int Damage, bool Off, int Air, int End);
@@ -479,7 +498,7 @@ public sealed class ScrDrive
             var (d6, fire) = driver(g, (int)Math.Round(ToWorld(gx)), y, (int)Math.Round(ToWorld(gz)));   // the driver's stick and boost for the copy's place
             g.Input(((d6 & 2) != 0 ? 1 : (d6 & 1) != 0 ? 2 : 0) | ((d6 & 8) != 0 ? 4 : (d6 & 4) != 0 ? 8 : 0) | (fire ? 0x10 : 0));   // as Pass makes the input flags
             if (!NoRail) rail.Pass(road.Road, g, road.StripAt((int)ToWorld(gx), (int)ToWorld(gz), y, int.MaxValue / 2), ToWorld(gx), ToWorld(gz), drawn);
-            g.Physics(car => car.WheelsOnCrane());
+            g.Physics(car => SmoothRoad ? Smooth(s, car, y) : car.WheelsOnCrane());   // the road the real car rides
             g.RoadFrame();
             g.DamageStep(); g.FrameThrottle();
             gx = g.L(ScrCar.cameraWorldX) / 4096.0; gz = g.L(ScrCar.cameraWorldZ) / 4096.0;
@@ -655,7 +674,17 @@ public sealed class ScrDrive
             if ((this != s.ScrDrive || s.ScrAutopilot is not null) && !NoRail) _rail.Pass(road.Road, c, road.StripAt((int)ToWorld(gx), (int)ToWorld(gz), y, int.MaxValue / 2), ToWorld(gx), ToWorld(gz), _now.Y);   // a computer-driven car over a big gap (ScrRail)
             // the original's pass: the road's height under the wheels from the piece it is on (updateWheelHeightsFromTrack), the
             // physics, then the piece, place across and steering target where it is now (processGameFrame)
-            c.Physics(car => LastHeights = car.WheelsOnCrane());
+            c.Physics(car =>
+            {
+                LastHeights = SmoothRoad ? Smooth(s, car, y) : car.WheelsOnCrane();
+                if (Tracing(s))                                                 // the trace: our surface at the same three points, the same moment
+                {
+                    var off = false;
+                    var ours = Contacts(s, car.L(ScrCar.cameraWorldX) / 4096.0, car.L(ScrCar.cameraWorldZ) / 4096.0, y, ref off, car);
+                    Log(s, $"same spot physics {LastHeights.FL}/{LastHeights.FR}/{LastHeights.Rear} ours {ours.FL}/{ours.FR}/{ours.Rear} across {car.B(ScrCar.lateralTrackPosition)} off {(off ? 1 : 0)}");
+                }
+                return LastHeights;
+            });
             if (c.OpponentPush != 0 && !ScrRace.RailOpponent && Other(s) is { } pushed)   // the touch's kick off the other car's speed
                 pushed.Car.W(ScrCar.carLocalVelocityZ, Math.Max(0, pushed.Car.W(ScrCar.carLocalVelocityZ) - c.OpponentPush));
             c.OpponentPush = 0;
@@ -698,7 +727,9 @@ public sealed class ScrDrive
             // road, on a descent as much over it). The wheels reach down at most to the springs' full stretch (travel 0:
             // body + adjustment); a road further down - off a ramp's lip - leaves them hanging there, the car in the air
             var ignore = false;
-            var under = Mean(Contacts(s, c.L(ScrCar.cameraWorldX) / 4096.0, c.L(ScrCar.cameraWorldZ) / 4096.0, y, ref ignore));
+            var mesh = Contacts(s, c.L(ScrCar.cameraWorldX) / 4096.0, c.L(ScrCar.cameraWorldZ) / 4096.0, y, ref ignore);
+            var under = Mean(mesh);
+            if (Tracing(s)) Log(s, $"road physics {c.L(ScrCar.wheelHeightFrontLeft)}/{c.L(ScrCar.wheelHeightFrontRight)}/{c.L(ScrCar.wheelHeightRear)} mesh {mesh.FL}/{mesh.FR}/{mesh.Rear} body {c.L(ScrCar.cameraWorldY) >> 8} adj {c.L(ScrCar.trackOffsetAdjustment)}");
             var stretch = (c.L(ScrCar.cameraWorldY) >> 8) + c.L(ScrCar.trackOffsetAdjustment);
             (_prevX, _prevY, _prevZ) = (_was.X, _was.Y, _was.Z);
             _was = _now;
