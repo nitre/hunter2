@@ -37,9 +37,16 @@ public static class Settings
         "sound_tails", "sound_voices", "music_in_play", "analog_steering", "aiming",
     ];
 
+    /// <summary>SOUND ENHANCED BY DEFAULT: these default on with the 3D world, but read as the original (off) in the flat
+    /// picture and for a player whose first start answered AS IT (KIND OF) WAS and never set them.</summary>
+    static readonly System.Collections.Generic.HashSet<string> EnhancedSound =
+        ["sound_position", "sound_tails", "sound_voices", "music_in_play"];
+
     static Variant Get(string key, Variant def)
     {
-        if (FlatOriginal.Contains(key) && Renderer != "3d") return def;
+        var enhanced = EnhancedSound.Contains(key);
+        if (FlatOriginal.Contains(key) && Renderer != "3d") return enhanced ? false : def;
+        if (enhanced && StartChoice == "as_it_was") def = false;
         if (!read.TryGetValue(key, out var v)) read[key] = v = File().GetValue(Section, key, def);
         return v;
     }
@@ -132,7 +139,7 @@ public static class Settings
     public static string StartChoice
     {
         get => (string)Get("start_choice", "");
-        set => Set("start_choice", value);
+        set { Set("start_choice", value); foreach (var k in EnhancedSound) read.Remove(k); }   // their default follows the answer
     }
 
     /// <summary>DEFAULT ON (playtest note 2): a QUIT button at the foot of
@@ -427,6 +434,14 @@ public static class Settings
         set => Set("scr_drivers", value);
     }
 
+    /// <summary>STUNTIN VIEW - a race starts in the car (the original's only view, the default) or in the chase camera
+    /// behind it; V switches in a race and is kept here. In-car / chase.</summary>
+    public static bool ScrChase
+    {
+        get => (bool)Get("scr_chase", false);
+        set => Set("scr_chase", value);
+    }
+
     /// <summary>STICK STEERING - a gamepad stick's lean turns a vehicle by as much as it leans
     /// (rules WorldState.AnalogSteering); the player's games only, never the attract demo. Default off. Original / Analog.</summary>
     public static bool AnalogSteering
@@ -618,37 +633,37 @@ public static class Settings
 
 
     /// <summary>each Paula channel is panned by where its owner is on
-    /// screen (the original hard-wires channels 0,3 left and 1,2 right). Default off: with it off the
-    /// buses, gains and the mix are byte-identical to before.</summary>
+    /// screen (the original hard-wires channels 0,3 left and 1,2 right). Default on (EnhancedSound); off:
+    /// the buses, gains and the mix are the original's.</summary>
     public static bool SoundPosition
     {
-        get => (bool)Get("sound_position", false);
+        get => (bool)Get("sound_position", true);
         set => Set("sound_position", value);
     }
 
     /// <summary>an effect still sounding when its channel is taken
-    /// again fades out over 80 ms on a spare player (the original cuts it dead). Default off: with
-    /// it off a new start stops the old stream exactly as before.</summary>
+    /// again fades out over 80 ms on a spare player (the original cuts it dead). Default on (EnhancedSound);
+    /// off: a new start stops the old stream as the original.</summary>
     public static bool SoundTails
     {
-        get => (bool)Get("sound_tails", false);
+        get => (bool)Get("sound_tails", true);
         set => Set("sound_tails", value);
     }
 
     /// <summary>(row SOUND VOICES): what the four channels leave out
-    /// plays on spare voices (Channels.Spare, Audio.OnSpare) - the game's channels untouched. Default off.</summary>
+    /// plays on spare voices (Channels.Spare, Audio.OnSpare) - the game's channels untouched. Default on (EnhancedSound).</summary>
     public static bool SoundVoices
     {
-        get => (bool)Get("sound_voices", false);
+        get => (bool)Get("sound_voices", true);
         set => Set("sound_voices", value);
     }
 
     /// <summary>music keeps playing during a hunt at 12 dB below the
-    /// menu level (the original stops it the moment play starts). Default off: with it off play
-    /// starts with Music(-1), exactly as before.</summary>
+    /// menu level (the original stops it the moment play starts). Default on (EnhancedSound); off:
+    /// play starts with Music(-1), as the original.</summary>
     public static bool MusicInPlay
     {
-        get => (bool)Get("music_in_play", false);
+        get => (bool)Get("music_in_play", true);
         set => Set("music_in_play", value);
     }
 

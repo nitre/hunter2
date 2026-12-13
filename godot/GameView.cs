@@ -181,6 +181,7 @@ public partial class GameView : Node2D
             GD.Print("HUNTER: Stuntin' demo - two AI drivers");                        // STUNTIN': his car on one driver, an AI car on another
         else if (scrTrack >= 0 && ScrLeagueRun.Race is { } opponent && ScrRace.League(play.State, opponent, autopilot: System.Environment.GetEnvironmentVariable("HUNTER_SCR_AUTO") is not null))
             GD.Print($"HUNTER: Stuntin' league race v {opponent.Name} (id {opponent.Id}, traits {opponent.Traits:X2}, cornering {opponent.Cornering:X2}, seed {opponent.Seed})");
+        if (scrTrack >= 0) GD.Print($"HUNTER: Stuntin' view {(inCar ? "in-car" : "chase")}");   // STUNTIN VIEW (or HUNTER_SCR_VIEW) at the start
         // ENHANCEMENT: the demo follows the plain demo's route (rules/DemoFollow.cs)
         // - the recording's own input while he is exactly where it had him (nothing changed: the original, blank for blank), the
         // bot's body back onto the route and the key moments waited for once an extra moves him
@@ -427,8 +428,14 @@ public partial class GameView : Node2D
     const double ChaseClear = 200 * RacingKit.Size;
     bool chasing, scrCameraDue;
     float chaseTurn;
-    /// <summary>STUNTIN's in-car view (V; HUNTER_SCR_VIEW=car starts in it): the original's only view.</summary>
-    bool inCar = System.Environment.GetEnvironmentVariable("HUNTER_SCR_VIEW") == "car", viewKey;
+    /// <summary>STUNTIN's in-car view (V switches, and is kept as STUNTIN VIEW): the original's only view. The start:
+    /// HUNTER_SCR_VIEW=car in the car, chase / corner / behind (checks and films) the chase camera, unset the setting.</summary>
+    bool inCar = System.Environment.GetEnvironmentVariable("HUNTER_SCR_VIEW") switch
+    {
+        "car" => true,
+        "chase" or "corner" or "behind" => false,
+        _ => !Settings.ScrChase,
+    }, viewKey;
 
     /// <summary>Checks only (HUNTER_SCR_WRECKREAD): a wreck's pieces read back off the card at moments after it broke up, per
     /// part (RacingKit.WreckParts): triangles drawn, the middle (world units), how far its shape has changed since the break
@@ -2285,7 +2292,7 @@ public partial class GameView : Node2D
         if (real3d is not null && !Demo && play.State.Entities.All[0] is var me0 && ScrDrive.Takes(play.State, me0, 0) && real3d.Gpu.Ready)
         {
             var v = Input.IsKeyPressed(Key.V);                       // V: the in-car view / the chase camera
-            if (v && !viewKey) inCar = !inCar;
+            if (v && !viewKey) { inCar = !inCar; if (!scripted) Settings.ScrChase = !inCar; }   // the player's choice kept; a check's own is not
             viewKey = v;
             scrCameraDue = true;                                     // the camera is placed after the card's upload (Real3DFrame)
         }
@@ -2907,6 +2914,7 @@ public partial class GameView : Node2D
     void SettingsApply(string key, string label)
     {
         ApplySetting(key, label, play);
+        if (key == "scr_chase") inCar = label != "CHASE";
         if (key == "brightness") (GetParent() as Main)?.ApplyBrightness();   // the row says NOW: on screen at once, as F7 (it only saved, 11-11)
     }
 
@@ -3023,6 +3031,7 @@ public partial class GameView : Node2D
             case "handling": Settings.WeightyHandling = label == "WEIGHTY"; if (play is not null && !play.State.DemoMode) play.WeightyHandling = Settings.WeightyHandling; break;   // how land vehicles drive; never the attract demo
             case "scr_opponent": Settings.ScrRailOpponent = label == "ORIGINAL"; break;   // read at the next race
             case "scr_drivers": Settings.ScrHunterDrivers = label == "HUNTER"; ScrLeagueRun.CastChanged(); break;   // the league's names and faces at once
+            case "scr_chase": Settings.ScrChase = label == "CHASE"; break;       // a race's view switches at once (SettingsApply)
             case "analog_steering": Settings.AnalogSteering = label == "ANALOG"; if (play is not null && !play.State.DemoMode) play.AnalogSteering = Settings.AnalogSteering; break;   // input, not a look; never the attract demo
             case "aiming": Settings.AimReticle = label == "RETICLE"; if (play is not null && !play.State.DemoMode) play.AimReticle = Settings.AimReticle; break;   // input, not a look; never the attract demo
             case "bullet_box": Settings.BulletBox = label == "SMALL"; if (play is not null && !play.State.DemoMode) play.BulletBox = Settings.BulletBox; break;   // new bullets; never the attract demo
@@ -3098,6 +3107,7 @@ public partial class GameView : Node2D
         "handling" => Settings.WeightyHandling ? "WEIGHTY" : "ORIGINAL",
         "scr_opponent" => Settings.ScrRailOpponent ? "ORIGINAL" : "REAL CAR",
         "scr_drivers" => Settings.ScrHunterDrivers ? "HUNTER" : "ORIGINAL",
+        "scr_chase" => Settings.ScrChase ? "CHASE" : "IN-CAR",
         "analog_steering" => Settings.AnalogSteering ? "ANALOG" : "ORIGINAL",
         "aiming" => Settings.AimReticle ? "RETICLE" : "ORIGINAL",
         "bullet_box" => Settings.BulletBox ? "SMALL" : "ORIGINAL",

@@ -29,7 +29,7 @@ public sealed class SettingsMenu
 
     /// <summary>The pages, in order. Every shell setting appears on exactly one page; only the
     /// key bindings are absent (the KEYS row stands for them).</summary>
-    /// Grouped: the screen, the land and sky, the models, the world, sound,
+    /// Grouped: the screen, the land and sky, the models, the world, sound, Stuntin,
     /// controls. The SETUP button's own row went (switched off, nothing opened this screen again).
     static readonly (string Group, Row[] Rows)[] Pages =
     [
@@ -76,6 +76,12 @@ public sealed class SettingsMenu
             new Row("a500_filter", "SOUND FILTER", Effect.Now),         // a500 (filter on) / a1200; the click applies the filter itself (F6's call)
             new Row("sound", "SOUND", Effect.Restart),                  // MERGED: sound extras, voices (extras at the next start)
         ]),
+        ("STUNTIN",
+        [
+            new Row("scr_opponent", "OPPONENT", Effect.Restart),   // original (the default): the original's opponent, on the track's rail (ScrRace.RailOpponent) / real car: a second car with a driver
+            new Row("scr_drivers", "DRIVERS", Effect.Now),       // original (the original's drivers) / hunter: Hunter's people with names of their own (ScrLeague.HunterCast)
+            new Row("scr_chase", "VIEW", Effect.Now),            // in-car (the original's only view) / chase: the camera behind the car; V switches in a race
+        ]),
         ("CONTROLS",
         [
             new Row("message_log", "MESSAGE LOG", Effect.Now),          // off / on
@@ -83,8 +89,6 @@ public sealed class SettingsMenu
             new Row("manual_button", "MANUAL BUTTON", Effect.Now),
             new Row("quit_button", "QUIT BUTTON", Effect.Now),          // QUIT on the main menu (playtest note 2)
             new Row("handling", "VEHICLE HANDLING", Effect.Now),        // original (a set speed, held) / weighty: your land vehicle gathers speed, coasts, brakes then reverses, and hills pull on it (Handling.cs)
-            new Row("scr_opponent", "STUNTIN OPPONENT", Effect.Restart),   // original (the default): the original's opponent, on the track's rail (ScrRace.RailOpponent) / real car: a second car with a driver
-            new Row("scr_drivers", "STUNTIN DRIVERS", Effect.Now),       // original (the original's drivers) / hunter: Hunter's people with names of their own (ScrLeague.HunterCast)
             new Row("analog_steering", "STICK STEERING", Effect.Now),   // original (a stick = a key: full turn) / analog: a vehicle turns by as much as the gamepad stick leans (AnalogSteering)
             new Row("aiming", "AIMING", Effect.Now),                    // original (keys turn the soldier) / reticle: on foot he turns to the reticle and the shot goes to the point under it (AimReticle)
             new Row(KeysKey, "KEYS - USE F2", Effect.Now),              // opens the existing rebind screen
@@ -214,6 +218,7 @@ public sealed class SettingsMenu
         ["handling"] = ["ORIGINAL", "WEIGHTY"],
         ["scr_opponent"] = ["REAL CAR", "ORIGINAL"],
         ["scr_drivers"] = ["ORIGINAL", "HUNTER"],
+        ["scr_chase"] = ["IN-CAR", "CHASE"],
         ["aiming"] = ["ORIGINAL", "RETICLE"],
         ["bullet_box"] = ["ORIGINAL", "SMALL"],
         ["far_view"] = ["ORIGINAL", "FAR"],
@@ -251,7 +256,8 @@ public sealed class SettingsMenu
 
     /// <summary>AS IT COULD BE, the first start's second answer: the films' extras, but the
     /// pixel size follows the player's own window.
-    /// AS IT (KIND OF) WAS sets nothing: a fresh file is the original already, its always-on fixes aside.</summary>
+    /// AS IT (KIND OF) WAS sets nothing: a fresh file is the original already, its always-on fixes aside - the sound
+    /// extras default on, but read as the original for that answer (godot Settings.EnhancedSound).</summary>
     public static readonly IReadOnlyDictionary<string, string> AsItCouldBe = Recorded
         .Where(r => r.Key != "sea_bodies")                               // the first start's box is full at 27 rows (StartChoicePanel.ListStep): set it on the MODELS page
         .Select(r => r.Key switch { "gpu_scale" => new KeyValuePair<string, string>(r.Key, "AUTO"), _ => r })
@@ -278,6 +284,7 @@ public sealed class SettingsMenu
         ["handling"] = "how the player's land vehicles drive - films replay recorded input; never the attract demo",
         ["scr_opponent"] = "who the Stuntin' races are against - a rule of the race, not a look",
         ["scr_drivers"] = "who the Stuntin' league's drivers are - names and faces, not tried yet",
+        ["scr_chase"] = "the Stuntin' camera - a film sets its own (HUNTER_SCR_VIEW)",
         ["aiming"] = "play input, not a look - films replay recorded input; never the attract demo",
         [KeysKey] = "the key bindings",
         ["fullscreen"] = "the window",
