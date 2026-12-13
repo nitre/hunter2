@@ -257,10 +257,14 @@ public partial class Audio : Node
     /// (make_video.py SCR_FILE_GAIN the same).</summary>
     const float ScrFileGain = 0.5f;
 
+    /// <summary>Stuntin's whole sound (effects and engines) a quarter down from the files' level (about -2.5 dB);
+    /// make_video.py SCR_LEVEL the same.</summary>
+    const float ScrLevel = 0.75f;
+
     float ScrGain(ScrVoices v, int ch)
     {
         var vol = v.Volume[ch] * v.Level;
-        return vol <= 0.5f ? -80f : Mathf.LinearToDb(vol * ScrFileGain / 64f) + (v.Panner is null ? ChannelDb : PanDb);
+        return vol <= 0.5f ? -80f : Mathf.LinearToDb(vol * ScrFileGain * ScrLevel / 64f) + (v.Panner is null ? ChannelDb : PanDb);
     }
 
     int ScrLogVolume(ScrVoices v, int ch) => (int)Mathf.Round(v.Volume[ch] * v.Level);
