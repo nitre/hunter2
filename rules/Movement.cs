@@ -56,8 +56,7 @@ public static partial class Movement
         e.SetW(0x32, rounds);
         if (rounds >= 0)                                                     // $26B2 -> LaunchProjectile $30BE
         {
-            var shot = Weapons.Fire(s, e, slot, d7);
-            if (s.AimReticle) Aim.Redirect(s, e, shot, slot, d7);            // ENHANCEMENT (AIMING: RETICLE): the shot to the point under it
+            Weapons.Fire(s, e, slot, d7);
             return;
         }
         e.SetW(0x32, 0);
@@ -163,7 +162,6 @@ public static partial class Movement
     {
         var st = MoveVelocityOrSpeed(s, e, slot, d7, ticks);
         if (st.Ended) return st;
-        if (Aim.Active(s, slot, d7)) { Aim.Turn(s, e, ticks); return st; }   // ENHANCEMENT (AIMING: RETICLE): the soldier turns to the reticle, not by the keys
         var turn = (sbyte)e.B[0x18];                                         // $29FE
         if (s.Ground.Road is { } road) RoadSteer(road, e, turn, ticks);     // STUNTIN': the road turns the car with it
         if (turn == 0) return st;

@@ -54,10 +54,6 @@ public sealed partial class Play
     public bool A500Pace { get => State.A500Pace; set => State.A500Pace = value; }
     /// <summary>(FINE ANGLES): the ground tilt from the exact heading (WorldState.FineTilt).</summary>
     public bool FineTilt { get => State.FineTilt; set => State.FineTilt = value; }
-    /// <summary>on foot the soldier turns to the reticle and his shots go to the point under it (WorldState.AimReticle, rules/Aim.cs).</summary>
-    public bool AimReticle { get => State.AimReticle; set => State.AimReticle = value; }
-    /// <summary>The reticle in game pixels over the view (the shell sets it each blank); x below 0 = none.</summary>
-    public void SetReticle(int x, int y) { State.ReticleX = x; State.ReticleY = y; }
     /// <summary>an early HQ visit sends you back out (WorldState.EarlyHqBack).</summary>
     public bool EarlyHqBack { get => State.EarlyHqBack; set => State.EarlyHqBack = value; }
     /// <summary>parked boats lie along the shore (WorldState.BoatsAlongShore).</summary>

@@ -236,7 +236,6 @@ public sealed class OptionsPanel : IMenuPanel
         ["ground_seed"] = "The same hills between the map's points every game, or new ones each new game.",
         ["leave_behind"] = "Step out behind a vehicle, not on its east side: a moving boat will not run you down.",
         ["handling"] = "Land vehicles have weight: they gather speed, coast and roll on hills. Down brakes, then reverses.",
-        ["aiming"] = "On foot the soldier turns to a reticle you move with the mouse or right stick, and shoots at the point under it.",
         ["bullet_box"] = "Bullets hit only what they fly into. The original's jam on north-south lines.",
         ["scr_opponent"] = "Stuntin' races: against the original game's opponent, which rides the track and never crashes, or a second real car.",
         ["scr_drivers"] = "The league's drivers: the original's, or Hunter's own people under names of their own. They drive the same.",

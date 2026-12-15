@@ -27,14 +27,14 @@ public static class Settings
 
     /// <summary>THE FLAT PICTURE IS THE ORIGINAL: with the 3D world off these read as the original's (each one's own
     /// default), whatever the file holds - the smooth sky, the far view, more shadows, the fuller and living world,
-    /// graves, finer ground, the sound extras, stick steering, the reticle. The file keeps the player's words for the
+    /// graves, finer ground, the sound extras, stick steering. The file keeps the player's words for the
     /// 3D world. The flat picture keeps what is not a change to the game: the window's rows, smooth animation, the
     /// fixes (bullet box, leaving a vehicle), the A500's pace.</summary>
     static readonly System.Collections.Generic.HashSet<string> FlatOriginal =
     [
         "sky_steps", "smooth_light", "sky_time", "far_view", "own_shadows", "real_shadows", "fuller_world", "more_objects",
         "living_world", "graves", "vulture_graves", "finer_ground", "ground_relief", "ground_seed", "sound_position",
-        "sound_tails", "sound_voices", "music_in_play", "analog_steering", "aiming",
+        "sound_tails", "sound_voices", "music_in_play", "analog_steering",
     ];
 
     /// <summary>SOUND ENHANCED BY DEFAULT: these default on with the 3D world, but read as the original (off) in the flat
@@ -407,14 +407,6 @@ public static class Settings
     {
         get => (bool)Get("leave_behind", false);
         set => Set("leave_behind", value);
-    }
-
-    /// <summary>AIMING - on foot the soldier turns to a free reticle (the mouse over the view, the right
-    /// stick) and his shot goes to the point under it (rules WorldState.AimReticle); never the attract demo. Default off. Original / Reticle.</summary>
-    public static bool AimReticle
-    {
-        get => (bool)Get("aiming", false);
-        set => Set("aiming", value);
     }
 
     /// <summary>VEHICLE HANDLING - the player's land vehicle has momentum and a reverse gear (rules Handling.cs,

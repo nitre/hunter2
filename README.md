@@ -69,7 +69,7 @@ The settings menu is grouped into pages:
 - World: more objects and a living world, finer ground, ground seed, vehicle exit side, bullet size
 - Sound: Amiga filter, extra sound effects and voices
 - Controls: message log, pause in background, manual and quit buttons, vehicle handling, Stuntin' opponent and drivers,
-  analog steering, mouse aiming
+  analog steering
 
 The release build starts with these changes turned on (vehicle handling stays off). A build run from source asks on first start whether to
 turn them on.

@@ -95,7 +95,6 @@ public sealed class SettingsMenu
             new Row("quit_button", "QUIT BUTTON", Effect.Now),          // QUIT on the main menu (playtest note 2)
             new Row("handling", "VEHICLE HANDLING", Effect.Now),        // original (a set speed, held) / weighty: your land vehicle gathers speed, coasts, brakes then reverses, and hills pull on it (Handling.cs)
             new Row("analog_steering", "STICK STEERING", Effect.Now),   // original (a stick = a key: full turn) / analog: a vehicle turns by as much as the gamepad stick leans (AnalogSteering)
-            new Row("aiming", "AIMING", Effect.Now),                    // original (keys turn the soldier) / reticle: on foot he turns to the reticle and the shot goes to the point under it (AimReticle)
             new Row(KeysKey, "KEYS - USE F2", Effect.Now),              // opens the existing rebind screen
             new Row("players", "PLAYERS", Effect.Restart),              // hidden while two players are left out (Shown)
             new Row("split_layout", "SPLIT LAYOUT", Effect.Restart),
@@ -108,7 +107,7 @@ public sealed class SettingsMenu
         "gpu_scale", "anti_alias", "wide_view", "demo_camera", "view_distance", "ground",
         "living_sea", "own_colours", "glass", "sea_bodies", "card_pieces", "planet",
         // the flat picture is the original: these could show or play in it, and are held at the original's there (Settings.FlatOriginal)
-        "sky", "own_shadows", "world", "finer_ground", "ground_seed", "sound", "analog_steering", "aiming",
+        "sky", "own_shadows", "world", "finer_ground", "ground_seed", "sound", "analog_steering",
     };
 
     /// <summary>MERGED ROWS: one row moves several settings together in steps. The settings behind it stay as they
@@ -226,7 +225,6 @@ public sealed class SettingsMenu
         ["scr_drivers"] = ["ORIGINAL", "HUNTER"],
         ["scr_chase"] = ["IN-CAR", "CHASE"],
         ["scr_road"] = ["ORIGINAL", "SMOOTH"],
-        ["aiming"] = ["ORIGINAL", "RETICLE"],
         ["bullet_box"] = ["ORIGINAL", "SMALL"],
         ["far_view"] = ["ORIGINAL", "FAR"],
         ["a500_filter"] = ["A500", "A1200"],
@@ -269,7 +267,6 @@ public sealed class SettingsMenu
         .Where(r => r.Key != "sea_bodies")                               // the first start's box is full at 27 rows (StartChoicePanel.ListStep): set it on the MODELS page
         .Select(r => r.Key switch { "gpu_scale" => new KeyValuePair<string, string>(r.Key, "AUTO"), _ => r })
         .Append(new KeyValuePair<string, string>("analog_steering", "ANALOG"))   // play input, so not in films; NEW is the game as we play it
-        .Append(new KeyValuePair<string, string>("aiming", "RETICLE"))   // play input too
         .ToDictionary(r => r.Key, r => r.Value);
 
     /// <summary>Rows recordings leave as they are, and why.</summary>
@@ -294,7 +291,6 @@ public sealed class SettingsMenu
         ["scr_drivers"] = "who the Stuntin' league's drivers are - names and faces, not tried yet",
         ["scr_chase"] = "the Stuntin' camera - a film sets its own (HUNTER_SCR_VIEW)",
         ["scr_road"] = "the Stuntin' road under the physics - a rule of the race, not a look",
-        ["aiming"] = "play input, not a look - films replay recorded input; never the attract demo",
         [KeysKey] = "the key bindings",
         ["fullscreen"] = "the window",
         ["text_size"] = "the window",

@@ -208,11 +208,6 @@ public sealed class WorldState
     /// arguments as ShowMessage prints it (Messages.Show, $C1B2) - the message line a player reads. Nothing in the game reads
     /// it; unset, nothing happens.</summary>
     public Action<int, int[]>? Heard;
-    /// <summary>(AIMING: RETICLE; play input, never the demo): on foot
-    /// the player's soldier turns to the point under the reticle and his shots go there (rules/Aim.cs). ReticleX / Y are the
-    /// reticle in game pixels over the view (set by the shell each blank); X below 0 = no reticle yet (the keys turn as ever).</summary>
-    public bool AimReticle;
-    public int ReticleX = -1, ReticleY;
     /// <summary>walking into the HQ (the goal building)
     /// before the mission is done says the debrief's "not yet completed" and puts you back outside its door - the game
     /// goes on. Off: the original's visit ends the game (GameOver $3514, the debrief, the briefing again).</summary>

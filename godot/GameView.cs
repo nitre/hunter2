@@ -37,9 +37,6 @@ public partial class GameView : Node2D
     byte[]? frame2;
     byte[] pointer = null!;
     ushort pointerColour;
-    Reticle reticle = null!;
-    /// <summary>AIMING: RETICLE is on and play runs on foot's picture (not a screen, the quick pick or the demo): the mouse over the view is the reticle.</summary>
-    bool Aiming => play.AimReticle && play.Mode == PlayMode.Play && !play.State.DemoMode && !scripted;
     bool scripted;
     Joystick scriptJoy;
     bool scriptZoomOut, scriptZoomIn;
@@ -273,7 +270,6 @@ public partial class GameView : Node2D
         ScrRace.RailOpponent = System.Environment.GetEnvironmentVariable("HUNTER_SCR_RAIL") is { } railSwitch ? railSwitch != "0" : Settings.ScrRailOpponent;   // (the switch for checks: 0 the real car, else the original's)
         ScrDrive.SmoothRoad = System.Environment.GetEnvironmentVariable("HUNTER_SMOOTHROAD") is { } roadSwitch ? roadSwitch != "0" : Settings.ScrSmoothRoad;   // ROAD (checks: 0 the original's)
         play.AnalogSteering = !demo && Settings.AnalogSteering;                 // ENHANCEMENT: a stick's lean turns a vehicle by as much; never the attract demo
-        play.AimReticle = !demo && Settings.AimReticle;                       // ENHANCEMENT: on foot the soldier turns to the reticle, the shot goes under it; never the attract demo
         // The attract demo is the recording exactly: the four extras that change
         // play (bullet box, fine tilt, A500 pace, straight moves) are never in it - each loses the recording its way and the
         // follower then steers a different world (the wiggle, the shed's items missed, the tank lost). Picture extras stay on.
@@ -309,7 +305,6 @@ public partial class GameView : Node2D
         image = Image.CreateEmpty(320, 200, false, Image.Format.Rgb8);
         texture = ImageTexture.CreateFromImage(image);
         AddChild(new Sprite2D { Texture = texture, Centered = false, TextureFilter = TextureFilterEnum.Nearest });
-        AddChild(reticle = new Reticle());               // AIMING: RETICLE - over everything, in game pixels (godot/Reticle.cs)
         AddChild(quickPick);
         // the drawn pointer is the only pointer in play, as on the Amiga (StartSequence does the
         // same for the menus): the OS arrow would sit on top of it
@@ -2211,7 +2206,6 @@ public partial class GameView : Node2D
             }
             return;
         }
-        if (Aiming && mouseY < Play.PanelTop) return;                // AIMING: a click over the view is no panel button (the reticle, not the pointer, is there)
         // in play the pointer's y is the row within the panel ($E0), on the item table 92 rows
         // further down, on the map, log book and store the screen row (ClickY)
         play.Click(x, ClickY(y));
@@ -2279,7 +2273,7 @@ public partial class GameView : Node2D
         }
         StateSaveLoad();
         if (ScrTrack >= 0 && ScrLeagueRun.Over(play.State)) { QuitToTitle?.Invoke(AfterGame.Menus); return; }   // STUNTIN': the race done, back to the league
-        if (!scripted) { TrackMouse(); Hover(); UpdateReticle(); }   // $C77C: the pointer moves every blank
+        if (!scripted) { TrackMouse(); Hover(); }   // $C77C: the pointer moves every blank
         play.HasSecondView = false;                            // mp_views: true again only if his pass draws this frame
         var rgb = frame;
         var rgb2 = frame2;                                     // the right half's picture (players = 2)
@@ -2595,26 +2589,9 @@ public partial class GameView : Node2D
         var d = new Vector2(relMove.X * g.X, relMove.Y * g.Y);
         var dx = (int)d.X; var dy = (int)d.Y;                                   // whole game pixels; the rest carries over
         relMove -= new Vector2(dx / g.X, dy / g.Y);
-        if (Aiming && Input.GetConnectedJoypads().Count > 0)                    // AIMING: the right stick moves the reticle too (4 game pixels a blank at full lean)
-        {
-            float ax = Input.GetJoyAxis(0, JoyAxis.RightX), ay = Input.GetJoyAxis(0, JoyAxis.RightY);
-            if (Mathf.Abs(ax) > 0.25f || Mathf.Abs(ay) > 0.25f) { dx += (int)Math.Round(ax * 4); dy += (int)Math.Round(ay * 4); }
-        }
         mouseX = Math.Clamp(mouseX + dx, 0, 319);
-        mouseY = Math.Clamp(mouseY + dy, Aiming ? 0 : Play.PanelTop, 199);   // AIMING: the pointer goes up over the view as the reticle, down on the panel as ever
+        mouseY = Math.Clamp(mouseY + dy, Play.PanelTop, 199);
         return true;
-    }
-
-    int reticleX = -1, reticleY;
-    /// <summary>AIMING: RETICLE - the mouse over the view (or the right stick's move of it) is the reticle: handed to the rules each blank and
-    /// drawn as a cross. Down on the panel it keeps its last place, the panel's pointer takes the mouse. Off or no play: none.</summary>
-    void UpdateReticle()
-    {
-        if (!Aiming || quickPick.Open) { reticleX = -1; play.SetReticle(-1, 0); reticle.Hide(); return; }
-        if (mouseY < Play.PanelTop - 1) { reticleX = mouseX; reticleY = mouseY; }
-        if (reticleX < 0) { play.SetReticle(-1, 0); reticle.Hide(); return; }
-        play.SetReticle(reticleX, reticleY);
-        reticle.Place(reticleX, reticleY, pointerColour);
     }
 
     void TrackMouse()
@@ -2657,7 +2634,6 @@ public partial class GameView : Node2D
     /// table), on the item table 92 rows further down, elsewhere the screen row.</summary>
     int ClickY(int y) => play.Mode == PlayMode.Screen
         ? (play.Screens.Routine == ItemTableRoutine ? Math.Max(0, y - ItemTableTop) : y)
-        : Aiming && y < Play.PanelTop ? 1                                     // AIMING: over the view the panel's pointer waits at row 1 (row 0 opens the item table)
         : Math.Max(0, y - Play.PanelTop);
 
     /// <summary>The quit's PlayGameEnd ($24D6: GameToSoldier, ResetChannels, StopPlay's 29-blank
@@ -3041,7 +3017,6 @@ public partial class GameView : Node2D
             case "scr_drivers": Settings.ScrHunterDrivers = label == "HUNTER"; ScrLeagueRun.CastChanged(); break;   // the league's names and faces at once
             case "scr_chase": Settings.ScrChase = label == "CHASE"; break;       // a race's view switches at once (SettingsApply)
             case "analog_steering": Settings.AnalogSteering = label == "ANALOG"; if (play is not null && !play.State.DemoMode) play.AnalogSteering = Settings.AnalogSteering; break;   // input, not a look; never the attract demo
-            case "aiming": Settings.AimReticle = label == "RETICLE"; if (play is not null && !play.State.DemoMode) play.AimReticle = Settings.AimReticle; break;   // input, not a look; never the attract demo
             case "bullet_box": Settings.BulletBox = label == "SMALL"; if (play is not null && !play.State.DemoMode) play.BulletBox = Settings.BulletBox; break;   // new bullets; never the attract demo
             case "far_view": Settings.FarView = label == "FAR"; if (play is not null) play.FarView = Settings.FarView; break;               // handed to the RUNNING play: draw bounds only, nothing is sized by it
             case "graves": Settings.Graves = label != "NONE"; Settings.VultureGraves = label == "WITH VULTURES"; if (play is not null) { play.Graves = Settings.Graves; play.VultureGraves = Settings.VultureGraves; } break;   // read at the next paid death / new grave
@@ -3119,7 +3094,6 @@ public partial class GameView : Node2D
         "scr_drivers" => Settings.ScrHunterDrivers ? "HUNTER" : "ORIGINAL",
         "scr_chase" => Settings.ScrChase ? "CHASE" : "IN-CAR",
         "analog_steering" => Settings.AnalogSteering ? "ANALOG" : "ORIGINAL",
-        "aiming" => Settings.AimReticle ? "RETICLE" : "ORIGINAL",
         "bullet_box" => Settings.BulletBox ? "SMALL" : "ORIGINAL",
         "far_view" => Settings.FarView ? "FAR" : "ORIGINAL",
         "graves" => !Settings.Graves ? "NONE" : Settings.VultureGraves ? "WITH VULTURES" : "SHOWN",
