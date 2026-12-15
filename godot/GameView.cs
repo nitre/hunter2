@@ -272,7 +272,8 @@ public partial class GameView : Node2D
         // The attract demo is the recording exactly: the four extras that change
         // play (bullet box, fine tilt, A500 pace, straight moves) are never in it - each loses the recording its way and the
         // follower then steers a different world (the wiggle, the shed's items missed, the tank lost). Picture extras stay on.
-        play.BulletBox = !demo && Settings.BulletBox;                          // ENHANCEMENT (BULLET BOX): a small bullet box; never the attract demo
+        play.BulletBox = !demo && Settings.BulletBox;                          // ENHANCEMENT (HIT BOXES): a small bullet box; never the attract demo
+        play.TurnedBoxes = !demo && Settings.TurnedBoxes;                      // ENHANCEMENT (HIT BOXES: TURNED): boxes turned with their things; never the attract demo
         play.FineTilt = !demo && Settings.FineAngles;                          // ENHANCEMENT (FINE ANGLES): the ground tilt from the exact heading; never the attract demo (its picture's fine angles stay, Gpu.FineAngles)
         play.A500Pace = !demo && Settings.A500Pace;                            // ENHANCEMENT (A500 PACE): once-a-pass rules at the A500's pace; never the attract demo
         play.FarView = !demo && Settings.FarView && Settings.Renderer != "3d";   // ENHANCEMENT: the farther ground and object view - never in the demo (it keeps far things live: the recording lost its way at pass 2432, DemoTests); the flat picture's row only - with the 3D world its row is hidden (SettingsMenu.Shown), so a saved FAR no longer changes the game unseen (it widens the in-view box, Objects $4216, and so what is written back)
@@ -3014,7 +3015,7 @@ public partial class GameView : Node2D
             case "scr_drivers": Settings.ScrHunterDrivers = label == "HUNTER"; ScrLeagueRun.CastChanged(); break;   // the league's names and faces at once
             case "scr_chase": Settings.ScrChase = label == "CHASE"; break;       // a race's view switches at once (SettingsApply)
             case "analog_steering": Settings.AnalogSteering = label == "ANALOG"; if (play is not null && !play.State.DemoMode) play.AnalogSteering = Settings.AnalogSteering; break;   // input, not a look; never the attract demo
-            case "bullet_box": Settings.BulletBox = label == "SMALL"; if (play is not null && !play.State.DemoMode) play.BulletBox = Settings.BulletBox; break;   // new bullets; never the attract demo
+            case "hit_boxes": Settings.HitBoxes = label switch { "TURNED" => "turned", "SMALL BULLETS" => "small_bullets", _ => "original" }; if (play is not null && !play.State.DemoMode) { play.BulletBox = Settings.BulletBox; play.TurnedBoxes = Settings.TurnedBoxes; } break;   // new bullets, every bump from the next pass; never the attract demo
             case "far_view": Settings.FarView = label == "FAR"; if (play is not null) play.FarView = Settings.FarView; break;               // handed to the RUNNING play: draw bounds only, nothing is sized by it
             case "graves": Settings.Graves = label != "NONE"; Settings.VultureGraves = label == "WITH VULTURES"; if (play is not null) { play.Graves = Settings.Graves; play.VultureGraves = Settings.VultureGraves; } break;   // read at the next paid death / new grave
             case "a500_filter": Settings.A500Filter = label == "A500"; Audio.ApplyFilter(Settings.A500Filter); break;  // the filter itself, at once - F6's own call (Main.cs:127)
@@ -3089,7 +3090,7 @@ public partial class GameView : Node2D
         "scr_drivers" => Settings.ScrHunterDrivers ? "HUNTER" : "ORIGINAL",
         "scr_chase" => Settings.ScrChase ? "CHASE" : "IN-CAR",
         "analog_steering" => Settings.AnalogSteering ? "ANALOG" : "ORIGINAL",
-        "bullet_box" => Settings.BulletBox ? "SMALL" : "ORIGINAL",
+        "hit_boxes" => Settings.HitBoxes switch { "turned" => "TURNED", "small_bullets" => "SMALL BULLETS", _ => "ORIGINAL" },
         "far_view" => Settings.FarView ? "FAR" : "ORIGINAL",
         "graves" => !Settings.Graves ? "NONE" : Settings.VultureGraves ? "WITH VULTURES" : "SHOWN",
         "a500_filter" => Settings.A500Filter ? "A500" : "A1200",

@@ -62,6 +62,12 @@ public static class Collisions
     // $4448-$4498: |dz| <= sz3 + sz4, |dx| <= sx3 + sx4, |(y4 + h4) - (y3 + h3)| <= h3 + h4 (words)
     static bool Overlap(Entity a4, Entity a3)
     {
+        if (_s is { TurnedBoxes: true } t && (a4.B[0x7E] != 0 || a3.B[0x7E] != 0))   // ENHANCEMENT (HIT BOXES: TURNED): the boxes turned with the things
+        {
+            if (!HitBox.Touch(t, a4, a3)) return false;
+            var h = (short)(a4.W(0x4C) + a4.W(0x70)) - (short)(a3.W(0x4C) + a3.W(0x70));
+            return Abs(h) <= (short)(a3.W(0x70) + a4.W(0x70));
+        }
         if (WorldState.AbsDist(_s, a3.UW(0x4E), a4.UW(0x4E)) > (short)(a3.W(0x72) + a4.W(0x72))) return false;
         if (WorldState.AbsDist(_s, a4.UW(0x4A), a3.UW(0x4A)) > (short)(a3.W(0x6E) + a4.W(0x6E))) return false;
         var d1 = (short)(a4.W(0x4C) + a4.W(0x70)) - (short)(a3.W(0x4C) + a3.W(0x70));
@@ -157,6 +163,22 @@ public static class Collisions
             e.SetW(0x4A, e.W(0x50)); e.SetW(0x4C, e.W(0x52)); e.SetW(0x4E, e.W(0x54));
             e.SetL(6, e.Flags | 1 << 3);
         }
+        // ENHANCEMENT (HIT BOXES: TURNED): put back and still touching - a turn swung a box into the other. The turn stays;
+        // the mover is slid out the shortest way (both share it when both move), so a car nosed into a corner can still
+        // steer off it (no reverse gear: undoing the turn left it stuck for good)
+        if (_s is { TurnedBoxes: true } t && Overlap(a4, a3) && HitBox.PushOut(t, a4, a3) is { } push)
+        {
+            bool m4 = a4.Flag(27), m3 = a3.Flag(27);
+            if (m3 && m4) { Slide(a3, push.X / 2 + Math.Sign(push.X), push.Z / 2 + Math.Sign(push.Z)); Slide(a4, -(push.X / 2) - Math.Sign(push.X), -(push.Z / 2) - Math.Sign(push.Z)); }
+            else if (m3) Slide(a3, push.X, push.Z);
+            else if (m4) Slide(a4, -push.X, -push.Z);
+        }
+    }
+
+    static void Slide(Entity e, int dx, int dz)
+    {
+        e.SetW(0x4A, (short)(e.W(0x4A) + dx));
+        e.SetW(0x4E, (short)(e.W(0x4E) + dz));
     }
 
     /// <summary>A shot's shooter from its +$2C (slot x $A0 + $A56, Weapons.Fire), null if none or gone.</summary>
@@ -189,6 +211,7 @@ public static class Collisions
     {
         Entity a0 = a3, a1 = a4;
         if (a4.B[0x1E] != 0) (a0, a1) = (a4, a3);                             // $461A tst.b d0 = +$1E of A4
+        if (_s is { TurnedBoxes: true } t && (a0.B[0x7E] != 0 || a1.B[0x7E] != 0)) { EdgeTurned(t, a0, a1); return; }
         int d2 = (short)(a0.W(0x6E) + a1.W(0x6E)), d3 = (short)(a0.W(0x72) + a1.W(0x72));
         var d0 = (short)(a0.W(0x4A) - a1.W(0x50));
         if (d0 < 0) { d0 = (short)-d0; d2 = (short)-d2; }
@@ -196,5 +219,18 @@ public static class Collisions
         if (d1 < 0) { d1 = (short)-d1; d3 = (short)-d3; }
         if (d1 > d0) a1.SetW(0x54, (short)(-d3 + a0.W(0x4E)));               // $465C
         else a1.SetW(0x50, (short)(-d2 + a0.W(0x4A)));                        // $4650
+    }
+
+    /// <summary>ENHANCEMENT (HIT BOXES: TURNED): Edge in a0's own frame - a1's old place moved out to the side of a0's
+    /// turned box it was further out on (across or along a0), clear of it by a1's own reach that way; the other way kept.</summary>
+    static void EdgeTurned(WorldState s, Entity a0, Entity a1)
+    {
+        int h = a0.B[0x7E];
+        var (lx, lz) = HitBox.ToOwn(s, h, WorldState.Dist(s, a1.UW(0x50), a0.UW(0x4A)), WorldState.Dist(s, a1.UW(0x54), a0.UW(0x4E)));
+        if (Math.Abs(lz) > Math.Abs(lx)) lz = (lz > 0 ? 1 : -1) * (Math.Abs((int)a0.W(0x72)) + HitBox.ReachIn(s, h, a1, across: false));
+        else lx = (lx > 0 ? 1 : -1) * (Math.Abs((int)a0.W(0x6E)) + HitBox.ReachIn(s, h, a1, across: true));
+        var (x, z) = HitBox.ToMap(s, h, lx, lz);
+        a1.SetW(0x50, (short)(a0.W(0x4A) + x));
+        a1.SetW(0x54, (short)(a0.W(0x4E) + z));
     }
 }

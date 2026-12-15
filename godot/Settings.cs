@@ -443,14 +443,20 @@ public static class Settings
         set => Set("analog_steering", value);
     }
 
-    /// <summary>BULLET BOX - bullets get a small box (16 across, the height kept) instead of
-    /// model 0's 0 x 288 (rules WorldState.BulletBox); never the attract demo (it plays the recording exactly). Default on.
-    /// Original / Small.</summary>
-    public static bool BulletBox
+    /// <summary>HIT BOXES - original: the original's boxes, along the map's axes, bullets with model 0's 0 x 288;
+    /// small_bullets: the same, bullets 16 across (the height kept; rules WorldState.BulletBox); turned: every box turned
+    /// with its thing, bullets small too (WorldState.TurnedBoxes, rules/HitBox.cs). Never the attract demo (it plays the
+    /// recording exactly). Default small_bullets; a file from before keeps its old BULLET BOX answer.</summary>
+    public static string HitBoxes
     {
-        get => (bool)Get("bullet_box", true);
-        set => Set("bullet_box", value);
+        get => (string)Get("hit_boxes", File().GetValue(Section, "bullet_box", true).AsBool() ? "small_bullets" : "original");
+        set => Set("hit_boxes", value);
     }
+
+    /// <summary>Bullets get the small box (HIT BOXES: SMALL BULLETS or TURNED).</summary>
+    public static bool BulletBox => HitBoxes != "original";
+    /// <summary>Every box turned with its thing (HIT BOXES: TURNED).</summary>
+    public static bool TurnedBoxes => HitBoxes == "turned";
 
     /// <summary>A500 PACE - what the original does once a pass (a touch's hurt, a record's end,
     /// a hard landing, ...) at the A500's ~7 blanks a pass (rules WorldState.A500Pace); never the attract demo (it plays the

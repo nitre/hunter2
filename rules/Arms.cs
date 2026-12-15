@@ -163,9 +163,9 @@ public static class Arms
             var (ground, _, blocked) = s.Ground.Sample((ushort)(from.UW(0x4A) + (int)x), (ushort)(from.UW(0x4E) + (int)z), true);
             if (blocked) return null;
             if (y <= ground) y = ground;
-            if (In(from, t, x, y, z, box)) return t;                         // the game's own test only (a looser one, +8 round its box, said "hits" for
+            if (In(s, from, t, x, y, z, box)) return t;                         // the game's own test only (a looser one, +8 round its box, said "hits" for
                                                                              // bullets 55 off a tracer gun's 52 - M2 11-08, GunShotProbe)
-            foreach (var e in stops) if (In(from, e, x, y, z, box)) return e;     // met first: it takes the shot
+            foreach (var e in stops) if (In(s, from, e, x, y, z, box)) return e;     // met first: it takes the shot
         }
         return null;
     }
@@ -194,19 +194,22 @@ public static class Arms
         for (var k = 1; k < steps; k++)
         {
             double f = (double)k / steps;
-            foreach (var e in walls) if (In(from, e, tx * f, y0 + (y1 - y0) * f, tz * f, (0, 0, 0))) return false;
+            foreach (var e in walls) if (In(s, from, e, tx * f, y0 + (y1 - y0) * f, tz * f, (0, 0, 0))) return false;
         }
         return true;
     }
 
     /// <summary>A box of half sizes `b` at (x, y, z) - x and z from `from`, y its foot - touching e's, by Collisions' own test
-    /// ($4448-$4498: each way within the two half sizes; up and down the middles within the two half heights)?</summary>
-    static bool In(Entity from, Entity e, double x, double y, double z, (int W, int H, int D) b)
+    /// ($4448-$4498: each way within the two half sizes; up and down the middles within the two half heights)?
+    /// With HIT BOXES: TURNED, e's box turned with it and the shot's with `from` (a shot flies the way its shooter faces).</summary>
+    static bool In(WorldState s, Entity from, Entity e, double x, double y, double z, (int W, int H, int D) b)
     {
         double ex = (short)(e.UW(0x4A) - from.UW(0x4A)), ez = (short)(e.UW(0x4E) - from.UW(0x4E));
         int eh = e.W(0x70);
-        return Math.Abs(x - ex) <= Math.Abs((int)e.W(0x6E)) + b.W && Math.Abs(z - ez) <= Math.Abs((int)e.W(0x72)) + b.D
-            && Math.Abs(y + b.H - (e.W(0x4C) + eh)) <= Math.Abs(eh) + b.H;
+        var flat = s.TurnedBoxes && (e.B[0x7E] != 0 || from.B[0x7E] != 0)
+            ? HitBox.Touch(s, (long)Math.Round(ex - x), (long)Math.Round(ez - z), b.W, b.D, from.B[0x7E], e.W(0x6E), e.W(0x72), e.B[0x7E])
+            : Math.Abs(x - ex) <= Math.Abs((int)e.W(0x6E)) + b.W && Math.Abs(z - ez) <= Math.Abs((int)e.W(0x72)) + b.D;
+        return flat && Math.Abs(y + b.H - (e.W(0x4C) + eh)) <= Math.Abs(eh) + b.H;
     }
 
     static int Dist(Entity a, Entity b) =>

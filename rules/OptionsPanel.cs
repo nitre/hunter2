@@ -263,7 +263,7 @@ public sealed class OptionsPanel : IMenuPanel
         ["ground_seed"] = "The same hills between the map's points every game, or new ones each new game.",
         ["leave_behind"] = "Step out behind a vehicle, not on its east side: a moving boat will not run you down.",
         ["handling"] = "Land vehicles have weight: they gather speed, coast and roll on hills. Down brakes, then reverses.",
-        ["bullet_box"] = "Bullets hit only what they fly into. The original's jam on north-south lines.",
+        ["hit_boxes"] = "What counts as touching: the box round each thing that bumps, is hit or is stepped out beside.",
         ["scr_opponent"] = "Stuntin' races: against the original game's opponent, which rides the track and never crashes, or a second real car.",
         ["scr_drivers"] = "The league's drivers: the original's, or Hunter's own people under names of their own. They drive the same.",
         ["scr_road"] = "Stuntin': the road under the wheels smooth, or the original's, which steps on steep banking.",
@@ -348,6 +348,12 @@ public sealed class OptionsPanel : IMenuPanel
             ["SOME"] = "A few more of the map's own things, graves where people fell. At a new game.",
             ["MORE"] = "More things, room for them, a living world, graves with vultures. At a new game.",
             ["LOTS"] = "As MORE, the islands filled with the most the map's own things can be.",
+        },
+        ["hit_boxes"] = new Dictionary<string, string>
+        {
+            ["ORIGINAL"] = "The original's boxes, square to the map whichever way things face. Bullets jam north-south.",
+            ["SMALL BULLETS"] = "The original's boxes, but bullets hit only what they fly into.",
+            ["TURNED"] = "Every box turns with its thing: a car facing east is long east-west. Bullets small.",
         },
         ["sound"] = new Dictionary<string, string>
         {

@@ -70,7 +70,7 @@ public sealed class SettingsMenu
             new Row("planet", "PLANET", Effect.NewGame),                // off / on: the world one face of six, the sand zone and its worm past the east edge (docs/planet-plan.md; drawn on the card; the release hides it, Hidden)
             new Row("handling", "VEHICLE HANDLING", Effect.Now),        // original (a set speed, held) / weighty: your land vehicle gathers speed, coasts, brakes then reverses, and hills pull on it (Handling.cs)
             new Row("leave_behind", "LEAVING A VEHICLE", Effect.Now),   // original (you step out on its east side first) / behind: on the side away from its heading, so a moving boat does not run you down (LeaveBehind)
-            new Row("bullet_box", "BULLET BOX", Effect.Now),            // original (model 0's: 0 wide, 288 long - bullets jam on north-south lines) / small: 16 across, the height kept; new bullets, the attract demo too (DemoFollow)
+            new Row("hit_boxes", "HIT BOXES", Effect.Now),             // original (along the map's axes, bullets model 0's 0 x 288 - they jam on north-south lines) / small bullets: 16 across, the height kept / turned: every box turned with its thing (HitBox), bullets small
         ]),
         ("SOUND",
         [
@@ -224,7 +224,7 @@ public sealed class SettingsMenu
         ["scr_drivers"] = ["ORIGINAL", "HUNTER"],
         ["scr_chase"] = ["IN-CAR", "CHASE"],
         ["scr_road"] = ["ORIGINAL", "SMOOTH"],
-        ["bullet_box"] = ["ORIGINAL", "SMALL"],
+        ["hit_boxes"] = ["ORIGINAL", "SMALL BULLETS", "TURNED"],
         ["far_view"] = ["ORIGINAL", "FAR"],
         ["a500_filter"] = ["A500", "A1200"],
         ["ground"] = ["ORIGINAL", "LIT", "FULL"],          // the merged rows: their steps' words, in Merged's order (MergedRowsTests)
@@ -248,7 +248,7 @@ public sealed class SettingsMenu
         ["glass"] = "SEE-THROUGH",              // In films too
         ["sea_bodies"] = "WHOLE",
         ["leave_behind"] = "BEHIND",            // In films too (the attract demo itself never takes it - GameView)
-        ["bullet_box"] = "SMALL",
+        ["hit_boxes"] = "SMALL BULLETS",
         ["smooth_animation"] = "SMOOTH",
         ["living_sea"] = "CYCLING",
         ["world"] = "MORE",                      // fuller world MORE (not LOTS), more objects, living world

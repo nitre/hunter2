@@ -50,6 +50,8 @@ public sealed partial class Play
     public bool WeightyHandling { get => State.WeightyHandling; set => State.WeightyHandling = value; }
     /// <summary>bullets get a small box, not model 0's (WorldState.BulletBox).</summary>
     public bool BulletBox { get => State.BulletBox; set => State.BulletBox = value; }
+    /// <summary>every hit box turned with its thing (WorldState.TurnedBoxes, rules/HitBox.cs).</summary>
+    public bool TurnedBoxes { get => State.TurnedBoxes; set => State.TurnedBoxes = value; }
     /// <summary>what the original does once a pass happens at the A500's pace (WorldState.A500Pace).</summary>
     public bool A500Pace { get => State.A500Pace; set => State.A500Pace = value; }
     /// <summary>(FINE ANGLES): the ground tilt from the exact heading (WorldState.FineTilt).</summary>

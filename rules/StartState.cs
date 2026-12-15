@@ -176,6 +176,10 @@ public sealed class WorldState
     /// each other, one born by a corner hits it. On: Arms.BulletHalf across both ways, the height kept (no aiming up or down
     /// on foot). Off: the original.</summary>
     public bool BulletBox;
+    /// <summary>(HIT BOXES: TURNED): every box turned with its thing's heading (rules/HitBox.cs) - where things bump,
+    /// where a step out of a vehicle is clear, where the bot's shots and sight meet things. Off: the original's boxes along
+    /// the map. Never the attract demo or a tape.</summary>
+    public bool TurnedBoxes;
     /// <summary>(A500 PACE): the game
     /// runs a pass every blank where the A500 ran one about every PaceBlanks; moves, turns, fuel and clocks scale by the
     /// blanks, but what the original does once a pass does not. On: those happen only on an A500 pass (PaceTick, every

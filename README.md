@@ -66,7 +66,7 @@ The settings menu is grouped into pages:
   and world
 - Land and sky: view distance, ground, sky, sea
 - Models: model colours, see-through glass, sharks and subs, animation, shadows, explosions
-- World: more objects and a living world, finer ground, ground seed, vehicle exit side, bullet size
+- World: more objects and a living world, finer ground, ground seed, vehicle exit side, hit boxes (small bullets, or every box turned with its thing)
 - Sound: Amiga filter, extra sound effects and voices
 - Controls: message log, pause in background, manual and quit buttons, vehicle handling, Stuntin' opponent and drivers,
   analog steering

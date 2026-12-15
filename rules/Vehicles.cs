@@ -117,10 +117,21 @@ public static class Vehicles
         int x0 = e.W(0x4A), z0 = e.W(0x4E), x = x0, z = z0;
         var found = false;
         var (bx, bz) = s.LeaveBehind ? Movement.Behind(s.Trig, v) : (0, 0);   // ENHANCEMENT (LeaveBehind): exactly behind, tried first
+        var turned = s.TurnedBoxes && v.B[0x7E] != 0;                        // ENHANCEMENT (HIT BOXES: TURNED): the four spots on its own sides
+        if (turned && s.LeaveBehind) (bx, bz) = HitBox.ToMap(s, v.B[0x7E], 0, -2 * Math.Abs((int)v.W(0x72)));   // behind its turned box
         for (var tryN = s.LeaveBehind ? -1 : 0; tryN < 4 && !found; tryN++)
         {
             x = x0; z = z0;
             if (tryN < 0) { x += bx; z += bz; }
+            else if (turned)                                                 // across it at twice its half width, along it at twice its half length
+            {
+                var (sx, sz) = tryN switch
+                {
+                    0 => HitBox.ToMap(s, v.B[0x7E], d3, 0), 1 => HitBox.ToMap(s, v.B[0x7E], -d3, 0),
+                    2 => HitBox.ToMap(s, v.B[0x7E], 0, 2 * v.W(0x72)), _ => HitBox.ToMap(s, v.B[0x7E], 0, -2 * v.W(0x72)),
+                };
+                x += sx; z += sz;
+            }
             else
             {
                 if ((d5 & 0x8000) != 0) x += d3; d5 = d5 << 1 & 0xFFFF;
@@ -132,7 +143,9 @@ public static class Vehicles
             foreach (var a3 in all)
             {
                 var clear = true;                                            // st d1
-                if (a3.Alive)
+                if (a3.Alive && s.TurnedBoxes && a3.B[0x7E] != 0)            // ENHANCEMENT (HIT BOXES: TURNED): its turned box
+                    clear = !HitBox.Holds(s, a3, WorldState.Dist(s, (ushort)x, a3.UW(0x4A)), WorldState.Dist(s, (ushort)z, a3.UW(0x4E)));
+                else if (a3.Alive)
                 {
                     clear = WorldState.AbsDist(s, a3.UW(0x4E), (ushort)z) > a3.W(0x72);
                     if (!clear) clear = WorldState.AbsDist(s, a3.UW(0x4A), (ushort)x) > a3.W(0x6E);
