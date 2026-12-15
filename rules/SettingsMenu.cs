@@ -29,49 +29,46 @@ public sealed class SettingsMenu
 
     /// <summary>The pages, in order. Every shell setting appears on exactly one page; only the
     /// key bindings are absent (the KEYS row stands for them).</summary>
-    /// Grouped: the screen, the title demo, the land and sky, the models, the world, sound, Stuntin,
-    /// controls. The SETUP button's own row went (switched off, nothing opened this screen again).
+    /// Grouped by the one question each page answers: how the window shows the game (PICTURE), the 3D world and
+    /// what it costs (3D WORLD), how the world looks (LOOKS), how the game plays (GAME), sound, the controls, the
+    /// title screen's demo, Stuntin'.
     static readonly (string Group, Row[] Rows)[] Pages =
     [
-        ("SCREEN",
+        ("PICTURE",
         [
             new Row("look", "TV LOOK", Effect.Restart),                 // pal / centred / stretched
-            new Row("brightness", "BRIGHTNESS", Effect.Now),            // 0.8 - 1.4, F7 live
+            new Row("wide_view", "SCREEN SHAPE", Effect.Restart),       // 4:3 (the original) / wide: the 3D view fills the window's width
             new Row("fullscreen", "FULLSCREEN", Effect.Now),            // applies at once
+            new Row("brightness", "BRIGHTNESS", Effect.Now),            // 0.8 - 1.4, F7 live
             new Row("text_size", "TEXT SIZE", Effect.Now),              // F8 live
+        ]),
+        ("3D WORLD",
+        [
             new Row("renderer", "3D WORLD", Effect.Restart),            // off (the original's flat picture) / on (the card draws the world, godot/real3d)
             new Row("gpu_scale", "PIXEL SIZE", Effect.Now),             // auto (the window's own scale) / 1 / 2 / 4
             new Row("anti_alias", "ANTI-ALIASING", Effect.Now),         // off / 2x / 4x / 8x: the 3D view's edges smoothed by the card (multisampling)
-            new Row("wide_view", "SCREEN SHAPE", Effect.Restart),       // 4:3 (the original) / wide: the 3D view fills the window's width
+            new Row("far_view", "VIEW DISTANCE", Effect.Now),           // original / far - the flat picture's (hidden: Shown)
+            new Row("view_distance", "VIEW DISTANCE", Effect.Now),      // original (7 rows) / 11 / 15 / 23 / 31 / 47 / 63 / all: how far the card draws
         ]),
-        ("DEMO",
+        ("LOOKS",
         [
-            new Row("demo_camera", "DEMO CAMERA", Effect.Now),          // original (north) / moving: the attract demo's camera circles and sways by itself (DemoCamera)
-            new Row("demo_world", "DEMO WORLD", Effect.Now),            // original / wild: the attract demo in the fullest world, groups beside its route (Wild, DemoRoute)
-        ]),
-        ("LAND AND SKY",
-        [
-            new Row("far_view", "VIEW DISTANCE", Effect.Now),           // original / far - the flat picture's (shown with the 3D world off)
-            new Row("view_distance", "VIEW DISTANCE", Effect.Now),      // original (7 rows) / 11 / 15 / 23 / 31 / 47 / 63 / all: how far the card draws (shown with it on)
             new Row("ground", "GROUND", Effect.Now),                    // MERGED (Merged): sun and ground, ground colours, ground pattern, ground shape
             new Row("sky", "SKY", Effect.Now),                          // MERGED: sky look, clouds, haze
             new Row("living_sea", "SEA", Effect.Now),                   // original (one flat colour) / living: pale by the coast, the original colour out at sea, slow quiet waves, the sky near the horizon; cycling: blocky cells whose colours glide round a ramp, the Amiga's colour cycling
-        ]),
-        ("MODELS",
-        [
             new Row("own_colours", "MODEL COLOURS", Effect.Now),        // original (the 16 colours) / aga: helicopters, tanks, soldiers in their own shades, apart from the grass
             new Row("glass", "GLASS", Effect.Now),                      // original (painted panels) / see-through: the windows' faces (Glass.cs) drawn as glass
-            new Row("sea_bodies", "SHARKS AND SUBS", Effect.Restart),   // original (a fin, a periscope) / whole: a shark under the fin, a hull and sail under the periscope (godot/real3d/SeaBodies.cs, baked at launch)
-            new Row("smooth_animation", "ANIMATION", Effect.Now),       // original (a whole step every 7th blank) / smooth: a share every pass (Objects.AnimShare)
             new Row("own_shadows", "SHADOWS", Effect.Now),              // original / more
             new Row("card_pieces", "EXPLOSIONS", Effect.Now),           // original (ten triangles) / pieces: the thing's own panels thrown, breaking into triangles
+            new Row("smooth_animation", "ANIMATION", Effect.Now),       // original (a whole step every 7th blank) / smooth: a share every pass (Objects.AnimShare)
+            new Row("sea_bodies", "SHARKS AND SUBS", Effect.Restart),   // original (a fin, a periscope) / whole: a shark under the fin, a hull and sail under the periscope (godot/real3d/SeaBodies.cs, baked at launch)
         ]),
-        ("WORLD",
+        ("GAME",
         [
             new Row("world", "WORLD", Effect.NewGame),                  // MERGED: fuller world, objects, living world, graves (graves at once, the rest at a new game)
             new Row("finer_ground", "FINER GROUND", Effect.NewGame),    // original / 2x / hills / cliffs: the game's ground grown finer between the map's points and 1.5x taller (FineGround; HILLS 2x and CLIFFS 3x, rougher: Reliefs), new games (the attract demo: the picture alone)
             new Row("ground_seed", "GROUND SEED", Effect.NewGame),      // world / random / last: where finer ground's detail grows from - the world's own seed, a fresh one each new game, the last drawn one again (the coast and every placed thing stay the world's)
-            new Row("planet", "PLANET", Effect.NewGame),                // off / on: the world one face of six, the sand zone and its worm past the east edge (docs/planet-plan.md; drawn on the card)
+            new Row("planet", "PLANET", Effect.NewGame),                // off / on: the world one face of six, the sand zone and its worm past the east edge (docs/planet-plan.md; drawn on the card; the release hides it, Hidden)
+            new Row("handling", "VEHICLE HANDLING", Effect.Now),        // original (a set speed, held) / weighty: your land vehicle gathers speed, coasts, brakes then reverses, and hills pull on it (Handling.cs)
             new Row("leave_behind", "LEAVING A VEHICLE", Effect.Now),   // original (you step out on its east side first) / behind: on the side away from its heading, so a moving boat does not run you down (LeaveBehind)
             new Row("bullet_box", "BULLET BOX", Effect.Now),            // original (model 0's: 0 wide, 288 long - bullets jam on north-south lines) / small: 16 across, the height kept; new bullets, the attract demo too (DemoFollow)
         ]),
@@ -80,24 +77,26 @@ public sealed class SettingsMenu
             new Row("a500_filter", "SOUND FILTER", Effect.Now),         // a500 (filter on) / a1200; the click applies the filter itself (F6's call)
             new Row("sound", "SOUND", Effect.Restart),                  // MERGED: sound extras, voices (extras at the next start)
         ]),
-        ("STUNTIN",
+        ("CONTROLS",
+        [
+            new Row(KeysKey, "KEYS - USE F2", Effect.Now),              // opens the existing rebind screen
+            new Row("analog_steering", "STICK STEERING", Effect.Now),   // original (a stick = a key: full turn) / analog: a vehicle turns by as much as the gamepad stick leans (AnalogSteering)
+            new Row("message_log", "MESSAGE LOG", Effect.Now),          // off / on
+            new Row("pause_on_focus_loss", "PAUSE IN BACKGROUND", Effect.Now),
+            new Row("players", "PLAYERS", Effect.Restart),              // hidden while two players are left out (Shown)
+            new Row("split_layout", "SPLIT LAYOUT", Effect.Restart),
+        ]),
+        ("TITLE SCREEN",
+        [
+            new Row("demo_camera", "DEMO CAMERA", Effect.Now),          // original (north) / moving: the attract demo's camera circles and sways by itself (DemoCamera)
+            new Row("demo_world", "DEMO WORLD", Effect.Now),            // original / wild: the attract demo in the fullest world, groups beside its route (Wild, DemoRoute)
+        ]),
+        ("STUNTIN'",
         [
             new Row("scr_opponent", "OPPONENT", Effect.Restart),   // original (the default): the original's opponent, on the track's rail (ScrRace.RailOpponent) / real car: a second car with a driver
             new Row("scr_drivers", "DRIVERS", Effect.Now),       // original (the original's drivers) / hunter: Hunter's people with names of their own (ScrLeague.HunterCast)
             new Row("scr_road", "ROAD", Effect.Now),                    // original (the original's stepped road lookup) / smooth: the physics on the smooth road (ScrDrive.Smooth)
             new Row("scr_chase", "VIEW", Effect.Now),            // in-car (the original's only view) / chase: the camera behind the car; V switches in a race
-        ]),
-        ("CONTROLS",
-        [
-            new Row("message_log", "MESSAGE LOG", Effect.Now),          // off / on
-            new Row("pause_on_focus_loss", "PAUSE IN BACKGROUND", Effect.Now),
-            new Row("manual_button", "MANUAL BUTTON", Effect.Now),
-            new Row("quit_button", "QUIT BUTTON", Effect.Now),          // QUIT on the main menu (playtest note 2)
-            new Row("handling", "VEHICLE HANDLING", Effect.Now),        // original (a set speed, held) / weighty: your land vehicle gathers speed, coasts, brakes then reverses, and hills pull on it (Handling.cs)
-            new Row("analog_steering", "STICK STEERING", Effect.Now),   // original (a stick = a key: full turn) / analog: a vehicle turns by as much as the gamepad stick leans (AnalogSteering)
-            new Row(KeysKey, "KEYS - USE F2", Effect.Now),              // opens the existing rebind screen
-            new Row("players", "PLAYERS", Effect.Restart),              // hidden while two players are left out (Shown)
-            new Row("split_layout", "SPLIT LAYOUT", Effect.Restart),
         ]),
     ];
 
@@ -283,8 +282,6 @@ public sealed class SettingsMenu
         ["planet"] = "the planet and its sand zone are being built (step 4 of docs/planet-plan.md): the films play the missions' own world",
         ["message_log"] = "a control, nothing on screen in play",
         ["pause_on_focus_loss"] = "a control",
-        ["manual_button"] = "a control",
-        ["quit_button"] = "a control",
         ["analog_steering"] = "play input, not a look - films replay recorded input; never the attract demo",
         ["handling"] = "how the player's land vehicles drive - films replay recorded input; never the attract demo",
         ["scr_opponent"] = "who the Stuntin' races are against - a rule of the race, not a look",

@@ -114,14 +114,6 @@ public static class Settings
         set => Set("pause_on_focus_loss", value);
     }
 
-    /// <summary>a MANUAL button on the main menu and the in-play
-    /// options menu (the manual itself is always reachable on F3). Default off: with it off every
-    /// menu is byte-identical to before (ManualScreenTests draws them and compares).</summary>
-    public static bool ManualButton
-    {
-        get => (bool)Get("manual_button", false);
-        set => Set("manual_button", value);
-    }
 
     /// <summary>(DEMO CAMERA, 3D world only): the attract demo's camera moves by itself -
     /// the game's own camera turned round the player (rules/DemoCamera.cs). Default off: the north view.</summary>
@@ -150,13 +142,6 @@ public static class Settings
         set { Set("start_choice", value); foreach (var k in EnhancedSound) read.Remove(k); }   // their default follows the answer
     }
 
-    /// <summary>DEFAULT ON (playtest note 2): a QUIT button at the foot of
-    /// the main menu that closes the program - the original has none. Off: the menu as the original.</summary>
-    public static bool QuitButton
-    {
-        get => (bool)Get("quit_button", true);
-        set => Set("quit_button", value);
-    }
 
     /// <summary>DEFAULT ON: saving and loading without the disk
     /// handling - the first Load or Save sets the save folder up by itself (SaveDisk.Init, nothing
@@ -749,8 +734,8 @@ public static class Settings
     // ---- the options that ride a save ----
 
     /// <summary>The PC's own rows: a loaded game leaves these as they are; every other key goes with a save.</summary>
-    static readonly string[] PcKeys = ["brightness", "easy_saves", "fullscreen", "gpu_scale", "anti_alias", "look", "manual_button", "pause_on_focus_loss",
-        "players", "quit_button", "split_layout", "start_choice", "text_size",
+    static readonly string[] PcKeys = ["brightness", "easy_saves", "fullscreen", "gpu_scale", "anti_alias", "look", "pause_on_focus_loss",
+        "players", "split_layout", "start_choice", "text_size",
         "renderer", "wide_view", "demo_camera", "demo_world"];   // 11-11: the rest of the setup page and the attract demo's world - a load switched the 3D world or the screen shape (both need a restart) to the save's
 
     /// <summary>The game's options as they are now, for the file beside a save: every key of the section that is not the PC's own.</summary>

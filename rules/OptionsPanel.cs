@@ -29,6 +29,10 @@ public sealed class OptionsPanel : IMenuPanel
     public const string AsItWasPage = "AS IT (MOSTLY) WAS", NewPage = "NEW";
     static bool IsPreset(string page) => page is AsItWasPage or NewPage;
 
+    /// <summary>The last line of the pages and of every page: Back, the same as Esc - so the mouse alone can leave.</summary>
+    public const string BackLine = "BACK";
+    static bool IsAction(string page) => IsPreset(page) || page == BackLine;
+
     /// <summary>What a key or click did: an original choice, a setting changed to Value, the key page, or nothing.</summary>
     public sealed record Result(Outcome Kind, string? Key = null, string? Value = null)
     {
@@ -62,14 +66,33 @@ public sealed class OptionsPanel : IMenuPanel
         _threeD = threeD;
     }
 
-    public IReadOnlyList<string> Pages => [.. _settings.Groups, AsItWasPage, NewPage];
+    public IReadOnlyList<string> Pages => [.. _settings.Groups, AsItWasPage, NewPage, BackLine];
 
     /// <summary>The rows a page shows (SettingsMenu.Shown: one VIEW DISTANCE, no two-player rows); none on the two
     /// all-at-once lines.</summary>
-    public IReadOnlyList<SettingsMenu.Row> Rows(int page) => IsPreset(Pages[page]) ? [] :
+    public IReadOnlyList<SettingsMenu.Row> Rows(int page) => IsAction(Pages[page]) ? [] :
         _settings.Page(Pages[page]).Rows.Where(r => SettingsMenu.Shown(r.Key, _threeD)).ToList();
 
-    public SettingsMenu.Row? PickedRow => At == Level.Rows ? Rows(PageIndex)[RowIndex] : null;
+    /// <summary>The picked row; null off the rows and on a page's Back line (RowIndex = the row count).</summary>
+    public SettingsMenu.Row? PickedRow => At == Level.Rows && RowIndex < Rows(PageIndex).Count ? Rows(PageIndex)[RowIndex] : null;
+
+    /// <summary>Back is picked: the pages' last line, or a page's line after its rows.</summary>
+    public bool OnBack => At == Level.Pages && Pages[PageIndex] == BackLine || At == Level.Rows && PickedRow is null;
+
+    /// <summary>How many lines the box lists now: the pages (the two all-at-once lines and Back among them), or the
+    /// page's rows and its Back.</summary>
+    int Lines => At == Level.Rows ? Rows(PageIndex).Count + 1 : Pages.Count;
+
+    /// <summary>Where line i stands in the box, in line steps: the pages, then a gap holding "All settings:" before
+    /// the two all-at-once lines, then a gap before Back; on a page, its rows, a gap, Back.</summary>
+    int Slot(int i)
+    {
+        if (At == Level.Rows) return i < Rows(PageIndex).Count ? i : i + 1;
+        var page = Pages[i];
+        return page == BackLine ? i + 2 : IsPreset(page) ? i + 1 : i;
+    }
+
+    int Slots => Slot(Lines - 1) + 1;
 
     // ---- keys ----
 
@@ -82,7 +105,7 @@ public sealed class OptionsPanel : IMenuPanel
         {
             case Level.Bars: Bar = Wrap(Bar + d, Bars.Count); break;
             case Level.Pages: PageIndex = Wrap(PageIndex + d, Pages.Count); break;
-            case Level.Rows: RowIndex = Wrap(RowIndex + d, Rows(PageIndex).Count); break;
+            case Level.Rows: RowIndex = Wrap(RowIndex + d, Lines); break;
         }
     }
 
@@ -95,21 +118,25 @@ public sealed class OptionsPanel : IMenuPanel
             case Level.Bars:
                 if (Bar != SettingsBar) return new Result(Bars[Bar].Kind);
                 At = Level.Pages;
+                if (Pages[PageIndex] == BackLine) PageIndex = 0;          // left by Back: open at the top again
                 return Result.Nothing;
             case Level.Pages:
+                if (OnBack) return Back();
                 if (IsPreset(Pages[PageIndex])) return new Result(Outcome.Preset, Value: Pages[PageIndex]);   // every setting at once; the pick stays here
                 At = Level.Rows;
                 RowIndex = 0;
                 return Result.Nothing;
             default:
+                if (OnBack) return Back();
                 return PickedRow!.Key == SettingsMenu.KeysKey ? new Result(Outcome.OpenKeys) : Step(1);
         }
     }
 
-    public Result Right() => At == Level.Rows ? (PickedRow!.Key == SettingsMenu.KeysKey ? Result.Nothing : Step(1))
+    public Result Right() => OnBack ? Result.Nothing
+                           : At == Level.Rows ? (PickedRow!.Key == SettingsMenu.KeysKey ? Result.Nothing : Step(1))
                            : At == Level.Bars && Bar != SettingsBar ? Result.Nothing : Enter();
 
-    public Result Left() => At == Level.Rows && PickedRow!.Key != SettingsMenu.KeysKey ? Step(-1) : Back();
+    public Result Left() => PickedRow is { } row && row.Key != SettingsMenu.KeysKey ? Step(-1) : Back();
 
     /// <summary>Esc: back a level; at the bars, resume the game.</summary>
     public Result Back()
@@ -192,14 +219,14 @@ public sealed class OptionsPanel : IMenuPanel
     /// <summary>The help line for a page.</summary>
     public static string PageHelp(string page) => page switch
     {
-        "SCREEN" => "The window and the picture: TV look, brightness, the 3D world.",
-        "DEMO" => "The title screen's demo: its camera and its world.",
-        "LAND AND SKY" => "How far you see, the ground, the sky and the sea.",
-        "MODELS" => "The vehicles, people and buildings: colours, shadows, explosions.",
-        "WORLD" => "What fills the islands and how it behaves. New games only.",
+        "PICTURE" => "How the window shows the game: TV look, shape, brightness.",
+        "3D WORLD" => "The world drawn in real 3D, and how much the card draws.",
+        "LOOKS" => "The land, sky and sea, and the things on it: colours, shadows, explosions.",
+        "GAME" => "What fills the islands and how the game plays.",
         "SOUND" => "The Amiga's sound filter, the extra sound and the music.",
-        "STUNTIN" => "The Stunt Car Racer races: the opponent, the league's drivers, the view.",
-        "CONTROLS" => "Buttons, the message log and the keys.",
+        "CONTROLS" => "The keys, a gamepad's stick, the message log.",
+        "TITLE SCREEN" => "The title screen's demo: its camera and its world.",
+        "STUNTIN'" => "The Stunt Car Racer races: the opponent, the league's drivers, the view.",
         AsItWasPage => "Every setting back to the original game's, the flat picture too.",
         NewPage => "Every extra on, as the game starts the first time.",
         _ => "",
@@ -245,8 +272,6 @@ public sealed class OptionsPanel : IMenuPanel
         ["a500_filter"] = "The Amiga 500's soft sound, or the clearer Amiga 1200's.",
         ["message_log"] = "Keep the last messages to read again.",
         ["pause_on_focus_loss"] = "Pause when you click away from the game.",
-        ["manual_button"] = "A Manual button on the main menu.",
-        ["quit_button"] = "A Quit button on the main menu.",
         [SettingsMenu.KeysKey] = "Choose your own keys and gamepad buttons.",
         ["players"] = "One or two players.",
         ["split_layout"] = "Two players: side by side or one above the other.",
@@ -335,7 +360,8 @@ public sealed class OptionsPanel : IMenuPanel
     public string HelpLine => At switch
     {
         Level.Bars => BarHelp(Bar),
-        Level.Pages => PageHelp(Pages[PageIndex]),
+        Level.Pages => OnBack ? "Back to the options." : PageHelp(Pages[PageIndex]),
+        _ when OnBack => "Back to the pages.",
         _ => ValueHelp.TryGetValue(PickedRow!.Key, out var vh) && vh.TryGetValue(_value(PickedRow.Key), out var v) ? v
            : Help.TryGetValue(PickedRow.Key, out var h) ? h : "",
     };
@@ -378,10 +404,9 @@ public sealed class OptionsPanel : IMenuPanel
             if (x >= x0 && x < x1 && y >= y0 && y < y1) { At = Level.Bars; Bar = b; return; }
         }
         if (!BoxShown) return;
-        var n = At == Level.Rows ? Rows(PageIndex).Count : Pages.Count;
-        for (var i = 0; i < n; i++)
+        for (var i = 0; i < Lines; i++)
         {
-            var (x0, y0, x1, y1) = LineBox(i);
+            var (x0, y0, x1, y1) = LineBox(Slot(i));
             if (x < x0 || x >= x1 || y < y0 || y >= y1) continue;
             if (At == Level.Rows) RowIndex = i;
             else { At = Level.Pages; PageIndex = i; }
@@ -398,7 +423,7 @@ public sealed class OptionsPanel : IMenuPanel
         if (!on) { (At, Bar, PageIndex, RowIndex) = before; return Result.Nothing; }
         // on the picked row's "<": back a value; anywhere else on a row (its ">" too): on a value
         if (At == Level.Rows && before.At == Level.Rows && before.RowIndex == RowIndex && LessAt is { } l && x >= l.X0 && x < l.X1
-            && PickedRow!.Key != SettingsMenu.KeysKey)
+            && PickedRow is { } row && row.Key != SettingsMenu.KeysKey)
             return Step(-1);
         return Enter();
     }
@@ -411,10 +436,9 @@ public sealed class OptionsPanel : IMenuPanel
             if (x >= x0 && x < x1 && y >= y0 && y < y1) return true;
         }
         if (!BoxShown) return false;
-        var n = At == Level.Rows ? Rows(PageIndex).Count : Pages.Count;
-        for (var i = 0; i < n; i++)
+        for (var i = 0; i < Lines; i++)
         {
-            var (x0, y0, x1, y1) = LineBox(i);
+            var (x0, y0, x1, y1) = LineBox(Slot(i));
             if (x >= x0 && x < x1 && y >= y0 && y < y1) return true;
         }
         return false;
@@ -479,7 +503,7 @@ public sealed class OptionsPanel : IMenuPanel
         {
             var page = Pages[PageIndex];
             art.Draw(g, BoxX, BoxTitleY, BoxW, At == Level.Rows ? "Settings: " + Mixed(page) : "Settings", null);
-            var lines = At == Level.Rows ? Rows(PageIndex).Count : Pages.Count;
+            var lines = Slots;
             var marked = At == Level.Rows && Rows(PageIndex).Any(r => OriginalOf(r.Key) is { } o0 && _value(r.Key) == o0 && Shown(r) != "3D only");
             var boxH = RowY - BoxY + RowStep * lines + (marked ? 22 : 4);   // fits its lines, and the footnote when there is one
             g.Box(BoxX, BoxY, BoxW, boxH, bank5);
@@ -502,21 +526,31 @@ public sealed class OptionsPanel : IMenuPanel
                     g.Text(vx, y, v, picked ? White : ValueBlue);
                     if (isOriginal) { g.Text(vx - 10, y, "*", Star); anyOriginal = true; }
                 }
+                DrawBack(g, Slot(rows.Count), OnBack);
                 if (anyOriginal) g.Text(BoxX + 12, BoxY + boxH - 16, "* = what the original game did", TextDim);
             }
             else
             {
                 for (var i = 0; i < Pages.Count; i++)
                 {
-                    var y = RowY + RowStep * i;
                     var picked = At == Level.Pages && i == PageIndex;
-                    if (picked) g.Fill(LineBox(i), RowLit);
+                    if (Pages[i] == BackLine) { DrawBack(g, Slot(i), picked); continue; }
+                    if (Pages[i] == AsItWasPage) g.Text(BoxX + 12, RowY + RowStep * (Slot(i) - 1), "All settings:", TextDim);
+                    var y = RowY + RowStep * Slot(i);
+                    if (picked) g.Fill(LineBox(Slot(i)), RowLit);
                     g.Text(BoxX + 12, y, Mixed(Pages[i]), picked ? TextBright : TextSoft);
-                    if (!IsPreset(Pages[i])) g.Text(BoxX + BoxW - 14 - g.Measure(">"), y, ">", picked ? White : TextDim);   // a page opens; the two all-at-once lines act
+                    if (!IsAction(Pages[i])) g.Text(BoxX + BoxW - 14 - g.Measure(">"), y, ">", picked ? White : TextDim);   // a page opens; the two all-at-once lines act
                 }
             }
         }
         g.Text(16, HelpY, HelpLine, TextSoft);
+    }
+
+    /// <summary>The Back line at this slot, lit when picked.</summary>
+    void DrawBack(Paint g, int slot, bool picked)
+    {
+        if (picked) g.Fill(LineBox(slot), RowLit);
+        g.Text(BoxX + 12, RowY + RowStep * slot, "< Back", picked ? TextBright : TextSoft);
     }
 
     // the colours, $0RGB, from the original's own families (the bar's olives, its lettering's pale blue)

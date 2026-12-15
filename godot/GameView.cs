@@ -72,8 +72,7 @@ public partial class GameView : Node2D
     /// shell was told the debrief / disk menu is not wired yet).</summary>
     bool quitHandled;
     bool quitting;                         // a quit's StopPlay blanks are running (Play.Ending)
-    /// <summary>The options menu's MANUAL button (a shell extra, drawn below the last one when
-    /// Settings.ManualButton; null with the setting off).</summary>
+    /// <summary>The options menu's MANUAL button (a shell extra, drawn below the last one).</summary>
     Menus.Button? manualOption;
     /// <summary>The options menu's SETUP button (a shell extra, always shown): opens the settings screen over the menu.</summary>
     Menus.Button? settingsOption;
@@ -116,8 +115,8 @@ public partial class GameView : Node2D
     /// listens and starts the start sequence again, keeping the soldier record.</summary>
     public event System.Action<AfterGame>? QuitToTitle;
 
-    /// <summary>A click on the in-play options menu's MANUAL button (a shell extra,
-    /// Settings.ManualButton): Main opens the manual over the menu - the options screen, its fade
+    /// <summary>A click on the in-play options menu's MANUAL button (a shell extra):
+    /// Main opens the manual over the menu - the options screen, its fade
     /// and the quit state stay exactly as they are, and closing carries on here.</summary>
     public event System.Action? ManualRequested;
 
@@ -2656,9 +2655,7 @@ public partial class GameView : Node2D
             settingsOption = menus.SetupButton(options.Screen, added);   // the shell's SETUP button, always (the only way to the
             added.Add(settingsOption);                            // settings), drawn with the menus' own DrawMenuItem below the last
                                                                   // real one - and MANUAL, when wanted, below it
-            manualOption = Settings.ManualButton
-                ? menus.ManualButton(options.Screen, added)
-                : null;
+            manualOption = menus.ManualButton(options.Screen, added);
         }
         else if (play.EndGame() is { } end) StartEnd(end);       // the debrief's screens (Games.Debrief)
         else if (play.SaveRequested) OpenDisk();                 // SAVE+QUIT: straight to the disk menu
@@ -3023,8 +3020,6 @@ public partial class GameView : Node2D
             case "a500_filter": Settings.A500Filter = label == "A500"; Audio.ApplyFilter(Settings.A500Filter); break;  // the filter itself, at once - F6's own call (Main.cs:127)
             case "message_log": Settings.MessageLog = label == "ON"; if (play is not null) play.MessageLog = Settings.MessageLog; break;   // handed to the RUNNING play: lines from now on are kept
             case "pause_on_focus_loss": Settings.PauseOnFocusLoss = label == "ON"; break;
-            case "manual_button": Settings.ManualButton = label == "ON"; break;
-            case "quit_button": Settings.QuitButton = label == "ON"; break;
             case "fullscreen":                                        // applies at once
                 Settings.Fullscreen = label == "ON";
                 DisplayServer.WindowSetMode(label == "ON" ? DisplayServer.WindowMode.Fullscreen : DisplayServer.WindowMode.Windowed);
@@ -3100,8 +3095,6 @@ public partial class GameView : Node2D
         "a500_filter" => Settings.A500Filter ? "A500" : "A1200",
         "message_log" => Settings.MessageLog.OnOff(),
         "pause_on_focus_loss" => Settings.PauseOnFocusLoss.OnOff(),
-        "manual_button" => Settings.ManualButton.OnOff(),
-        "quit_button" => Settings.QuitButton.OnOff(),
         "fullscreen" => Settings.Fullscreen.OnOff(),
         "text_size" => Settings.TextSizeIndex switch { 1 => "LARGE", 2 => "EXTRA LARGE", _ => "NORMAL" },
         "players" => Settings.Players.ToString(),

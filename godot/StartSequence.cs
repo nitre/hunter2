@@ -41,7 +41,7 @@ public partial class StartSequence : Node2D
     /// <summary>Shai Hulud was chosen on the game menu: the sand island.</summary>
     public bool SandIsland { get; private set; }
 
-    /// <summary>A click on the main menu's MANUAL button (a shell extra, Settings.ManualButton):
+    /// <summary>A click on the main menu's MANUAL button (a shell extra):
     /// Main opens the manual over the menu - nothing here moves, and when it closes the menu is
     /// exactly where it was.</summary>
     public event Action? ManualRequested;
@@ -283,10 +283,8 @@ public partial class StartSequence : Node2D
             Audio.Instance?.Music(0);                                           // $1F72, every round of TitleLoop
             var handler = 0;
             var mainButtons = menus.MainMenu(screen);
-            if (Settings.ManualButton)                                          // the shell's extra, below the last button
-                mainButtons.Add(menus.ManualButton(screen, mainButtons));       // (off: the menu is byte-identical to before)
-            if (Settings.QuitButton)                                            // the shell's QUIT, at the foot (playtest note 2)
-                mainButtons.Add(menus.QuitButton(screen, mainButtons));
+            mainButtons.Add(menus.ManualButton(screen, mainButtons));           // the shell's MANUAL, below the last button (F3 opens it too)
+            mainButtons.Add(menus.QuitButton(screen, mainButtons));             // the shell's QUIT, at the foot (playtest note 2)
             foreach (var f in Menu(mainButtons, "main_menu", h => handler = h, timeout: Recording ? 1 : 1500)) yield return f;   // $1F78-$1F80; a recording starts the demo at once
             switch (handler)
             {
