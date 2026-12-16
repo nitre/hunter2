@@ -2922,7 +2922,7 @@ public partial class GameView : Node2D
         foreach (var (key, word) in SettingsMenu.AsItCouldBe) ApplySetting(key, word, null);
     }
 
-    /// <summary>The Windows test release's first start (export feature "modern_default"): no question - AS IT COULD BE (the pixel size following the window, safest on another machine's card),
+    /// <summary>The Windows test release's first start (export feature "modern_default"): no question - AS IT COULD BE (3D sharpness following the window, safest on another machine's card),
     /// with the sharks and subs whole too (left out of it only for the first start's box).</summary>
     public static void ApplyModernDefault()
     {
@@ -2932,7 +2932,7 @@ public partial class GameView : Node2D
     }
 
     /// <summary>The settings' AS IT (MOSTLY) WAS: every row NEW changes back to the original's value, the first of its
-    /// list (the 3D world off: the flat picture, after a restart). The window's own rows (pixel size, TV look,
+    /// list (the 3D world off: the flat picture, after a restart). The window's own rows (3D sharpness, TV look,
     /// brightness) stay as the player has them: they have no original.</summary>
     static void ApplyAsItWas(Play? play)
     {
@@ -2998,7 +2998,7 @@ public partial class GameView : Node2D
             case "wide_view": Settings.WideView = label == "WIDE"; break;                                   // the next start lays the 3D view out (Restart)
             case "own_shadows": Settings.OwnShadows = label is "MORE" or "REAL"; Settings.RealShadows = label == "REAL"; if (play is not null) play.OwnShadows = Settings.OwnShadows; break;   // handed to the RUNNING play (Objects.cs:341; needs the sun - none at night/indoors)
             case "renderer": Settings.Renderer = label == "ON" ? "3d" : "software"; break;   // the next start builds the 3D view with it (Restart)
-            case "gpu_scale": Settings.GpuScale = label switch { "1" => 1, "2" => 2, "4" => 4, _ => 0 }; break;   // FollowScale applies it
+            case "gpu_scale": Settings.GpuScale = label switch { "1X" => 1, "2X" => 2, "4X" => 4, _ => 0 }; break;   // FollowScale applies it
             case "anti_alias": Settings.AntiAlias = label switch { "2X" => 2, "4X" => 4, "8X" => 8, _ => 0 }; break;   // FollowScale applies it
             case "fuller_world": Settings.FullerWorld = label == "SOME" ? 1 : label == "MORE" ? 2 : label == "LOTS" ? 3 : 0; break;
             case "more_objects": Settings.MoreObjects = label == "MORE"; break;
@@ -3054,7 +3054,7 @@ public partial class GameView : Node2D
     {
         "look" => Settings.Look.ToUpper(),
         "renderer" => Settings.Renderer == "3d" ? "ON" : "OFF",
-        "gpu_scale" => Settings.GpuScale == 0 ? "AUTO" : Settings.GpuScale.ToString(),
+        "gpu_scale" => Settings.GpuScale == 0 ? "AUTO" : $"{Settings.GpuScale}X",
         "anti_alias" => Settings.AntiAlias == 0 ? "OFF" : $"{Settings.AntiAlias}X",
         "brightness" => Settings.Brightness.ToString("0.0"),
         "wide_view" => Settings.WideView ? "WIDE" : "4:3",

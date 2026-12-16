@@ -73,6 +73,18 @@ public sealed class ScrBrain
     /// <summary>The boost in the last BoostBefore strips before a jump too, under its speed: without it a real car reaches the
     /// takeoff well under the original's jump speeds and lands on the far lip.</summary>
     const int BoostBefore = 12, RunCost = 10;
+    /// <summary>The spare fuel is burnt only this far under the straight's limit (speed units), and with no corner and no jump
+    /// on this piece or the next StraightClear.</summary>
+    const int StraightUnder = 4, StraightClear = 3;
+    static bool ClearAhead(ScrRoad road, int[] lim, int piece)
+    {
+        for (var k = 0; k <= StraightClear; k++)
+        {
+            var p = (piece + k) % lim.Length;
+            if ((road.Steer[p].Flags & 0x80) != 0 || (lim[p] & 0x80) != 0) return false;
+        }
+        return true;
+    }
     /// <summary>A corner that leads straight into a jump (one starting within IntoJumpStrips of the corner's end, no corner
     /// between; all of a corner's pieces in a row) is entered JumpCornerLift faster and driven through flat out, boosting with
     /// its wheels down (JumpCorners): from the usual corner speed a real car reaches such a jump's takeoff well under its speed
@@ -793,6 +805,13 @@ public sealed class ScrBrain
         var single = (JumpAhead(road, strip) || climb) && (_inRun.Count == 0 || car.B(ScrCar.boostFuelLevel) > RunCost * lapsLeft);
         var boost = (_inRun.Contains(piece) || single) && grounded && up && speed < limit && Math.Abs((int)off) < BoostAligned
                     || _jumpCorners.Contains(piece) && grounded && up;
+        // THE TANK'S SPARE, on a clear straight: what the jumps do not need, a lap's share at a time
+        if (drive is not null && grounded && up && !following && _slip <= 0 && _plan < 0 && !lip && speed < limit - StraightUnder
+            && Math.Abs((int)off) < BoostAligned && ClearAhead(road, lim, piece))
+        {
+            var need = (_inRun.Count > 0 ? RunCost : 0) + (BigClimbs(road).Contains(true) ? ClimbCost : 0);
+            boost |= car.B(ScrCar.boostFuelLevel) > Math.Max(need * lapsLeft, drive.MaxBoost * (lapsLeft - 1) / ScrRoad.Laps);
+        }
         return ((byte)((down ? 1 : up ? 2 : 0) | (right ? 4 : 0) | (left ? 8 : 0)), boost || letDown);
     }
 }

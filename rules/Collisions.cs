@@ -81,6 +81,7 @@ public static class Collisions
     {
         int d7 = a4.Flags, d6 = a3.Flags, d4 = d6 ^ d7, d5 = d6 | d7;
         if (Bit(d5, 21) || Bit(d4, 5)) return;
+        if (Bit(d7, 20) && Bit(d6, 20) && _s is { BulletBox: true }) return;   // ENHANCEMENT (HIT BOXES): two shots pass each other; the original puts both back ($44FC) and they hang in the air
         if (_s is { } sp && Spice.Touch(sp, a4, a3)) return;                // ENHANCEMENT (Spice): a spice flower - the harvester takes it, the rest go through
         if (Bit(d4, 20))                                                      // $454E: hurt by a shot or blast
         {

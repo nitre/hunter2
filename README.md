@@ -62,7 +62,7 @@ An unofficial remake of Hunter (Activision, 1991, Amiga), written in C# with God
 
 The settings menu is grouped into pages:
 
-- Screen: TV look, brightness, fullscreen, text size, the 3D world on or off, pixel size, screen shape, demo camera
+- Screen: TV look, brightness, fullscreen, text size, the 3D world on or off, 3D sharpness, screen shape, demo camera
   and world
 - Land and sky: view distance, ground, sky, sea
 - Models: model colours, see-through glass, sharks and subs, animation, shadows, explosions

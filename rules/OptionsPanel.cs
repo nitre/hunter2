@@ -177,11 +177,11 @@ public sealed class OptionsPanel : IMenuPanel
     // ---- the original's choice ----
 
     /// <summary>Rows that are a choice between the original game and an extra: the extras (SettingsMenu.Recorded) and
-    /// the Amiga's own look and sound filter. Window and control rows (pixel size, fullscreen, text size, the buttons)
+    /// the Amiga's own look and sound filter. Window and control rows (3D sharpness, fullscreen, text size, the buttons)
     /// have no original, so no mark.</summary>
     public static string? OriginalOf(string key)
     {
-        if (key is "gpu_scale" or "anti_alias") return null;                  // the window's pixel size, the card's edge smoothing: no original
+        if (key is "gpu_scale" or "anti_alias") return null;                  // the 3D view's sharpness, the card's edge smoothing: no original
         if (!SettingsMenu.Recorded.ContainsKey(key) && key is not ("look" or "a500_filter")) return null;
         return SettingsMenu.Values.TryGetValue(key, out var v) ? v[0] : "OFF";  // the original's value always first (playtest 15)
     }
@@ -240,7 +240,7 @@ public sealed class OptionsPanel : IMenuPanel
         ["fullscreen"] = "The whole screen or a window.",
         ["text_size"] = "Bigger letters on the help and key screens (also F8).",
         ["renderer"] = "Off: the original's flat picture. On: the world drawn in real 3D.",
-        ["gpu_scale"] = "How big each pixel of the 3D picture is. Auto follows the window.",
+        ["gpu_scale"] = "How finely the 3D picture is drawn. Auto matches your screen; 1x is blocky, 4x finer.",
         ["anti_alias"] = "Smooths the jagged edges of the 3D picture. More is smoother and slower.",
         ["wide_view"] = "The original's 4:3 picture, or the 3D view across the whole width.",
         ["far_view"] = "How far the flat picture draws the land.",
@@ -293,7 +293,7 @@ public sealed class OptionsPanel : IMenuPanel
             ["OFF"] = "The original's own flat picture, drawn as the Amiga drew it.",
             ["ON"] = "The world drawn in real 3D, at your screen's own resolution.",
         },
-        ["gpu_scale"] = new Dictionary<string, string> { ["AUTO"] = "Each pixel of the 3D picture as big as the window needs." },
+        ["gpu_scale"] = new Dictionary<string, string> { ["AUTO"] = "One drawn pixel for each pixel of your screen: as sharp as it gets." },
         ["wide_view"] = new Dictionary<string, string>
         {
             ["4:3"] = "The original's picture shape.",

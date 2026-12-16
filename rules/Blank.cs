@@ -20,7 +20,8 @@ public static class Blank
             if (z >= -30 && z <= 30)
             {
                 s.Zoom = (short)z;
-                var shift = (player.W(0x9C) + 4) & 63;                       // $35C4: $2EC = player +$9C
+                var dead = (s.Status216 & 0x80) != 0;                        // FIX: after the last life the original zooms by the grave's scale from the
+                var shift = ((dead ? 0 : player.W(0x9C)) + 4) & 63;          // soldier's distance - the camera flew past the grave. $35C4: $2EC = player +$9C
                 var w = shift >= 16 ? 0 : (short)(z << shift);               // lsl.w, ext.l
                 s.Target = s.Base + w;                                       // $35CE
             }

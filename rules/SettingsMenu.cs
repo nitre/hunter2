@@ -45,7 +45,7 @@ public sealed class SettingsMenu
         ("3D WORLD",
         [
             new Row("renderer", "3D WORLD", Effect.Restart),            // off (the original's flat picture) / on (the card draws the world, godot/real3d)
-            new Row("gpu_scale", "PIXEL SIZE", Effect.Now),             // auto (the window's own scale) / 1 / 2 / 4
+            new Row("gpu_scale", "3D SHARPNESS", Effect.Now),           // auto (the window's own scale) / 1x / 2x / 4x: drawn pixels a game pixel, more is sharper
             new Row("anti_alias", "ANTI-ALIASING", Effect.Now),         // off / 2x / 4x / 8x: the 3D view's edges smoothed by the card (multisampling)
             new Row("far_view", "VIEW DISTANCE", Effect.Now),           // original / far - the flat picture's (hidden: Shown)
             new Row("view_distance", "VIEW DISTANCE", Effect.Now),      // original (7 rows) / 11 / 15 / 23 / 31 / 47 / 63 / all: how far the card draws
@@ -200,7 +200,7 @@ public sealed class SettingsMenu
         ["renderer"] = ["OFF", "ON"],
         ["demo_camera"] = ["ORIGINAL", "MOVING"],
         ["demo_world"] = ["ORIGINAL", "WILD"],
-        ["gpu_scale"] = ["AUTO", "1", "2", "4"],
+        ["gpu_scale"] = ["AUTO", "1X", "2X", "4X"],
         ["anti_alias"] = ["OFF", "2X", "4X", "8X"],
         ["wide_view"] = ["4:3", "WIDE"],
         ["card_pieces"] = ["ORIGINAL", "PIECES", "LASTING"],   // LASTING: the pieces stay where they fall (Settings.PiecesStay)
@@ -238,7 +238,7 @@ public sealed class SettingsMenu
     public static readonly IReadOnlyDictionary<string, string> Recorded = new Dictionary<string, string>
     {
         ["renderer"] = "ON",
-        ["gpu_scale"] = "4",
+        ["gpu_scale"] = "4X",
         ["sky"] = "FULL",                        // smooth sky, clouds, fine haze (as the films had them row by row)
         ["own_shadows"] = "REAL",                // the 3D view's sun shadows; the flat renderer keeps MORE (GameView: REAL turns OwnShadows on too)
         ["view_distance"] = "11",               // the shorter distance with fine haze, not the longest
@@ -259,7 +259,7 @@ public sealed class SettingsMenu
     };
 
     /// <summary>AS IT COULD BE, the first start's second answer: the films' extras, but the
-    /// pixel size follows the player's own window.
+    /// 3D sharpness follows the player's own window.
     /// AS IT (KIND OF) WAS sets nothing: a fresh file is the original already, its always-on fixes aside - the sound
     /// extras default on, but read as the original for that answer (godot Settings.EnhancedSound).</summary>
     public static readonly IReadOnlyDictionary<string, string> AsItCouldBe = Recorded
@@ -272,7 +272,7 @@ public sealed class SettingsMenu
     public static readonly IReadOnlyDictionary<string, string> NotRecorded = new Dictionary<string, string>
     {
         ["look"] = "how the window shows the picture, not the game",
-        ["anti_alias"] = "the player's own card's edge smoothing; films draw at pixel size 4",
+        ["anti_alias"] = "the player's own card's edge smoothing; films draw at 3D sharpness 4x",
         ["brightness"] = "the screen's brightness, not the game",
         ["wide_view"] = "the film's frame shape - not decided",
         ["far_view"] = "the old flat drawer's view distance - not drawn by the card",

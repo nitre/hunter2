@@ -68,7 +68,7 @@ public sealed class StartChoicePanel : IMenuPanel
         _value = value;
     }
 
-    /// <summary>The settings the answer decides: every row AS IT COULD BE sets that has an original (pixel size does not).</summary>
+    /// <summary>The settings the answer decides: every row AS IT COULD BE sets that has an original (3D sharpness does not).</summary>
     public static IReadOnlyList<SettingsMenu.Row> Decided { get; } = SettingsMenu.EveryRow
         .Where(r => SettingsMenu.AsItCouldBe.ContainsKey(r.Key) && OptionsPanel.OriginalOf(r.Key) is not null).ToList();
 
