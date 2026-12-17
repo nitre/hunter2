@@ -68,7 +68,7 @@ uniform bool hide_own_glass = false;                        // GpuWorld.HideOwnG
 
 void vertex() {
     PROJECTION_MATRIX = wide_projection(PROJECTION_MATRIX);   // the TV looks' wide game pixels (world_colour.gdshaderinc)
-    int vid = slot_row(INSTANCE_ID) * tri_slots * 3 + VERTEX_ID;   // the slot's number: one row's corners drawn once a record (GpuWorld.SlotRows, slot_row)
+    int vid = block_vertex(INSTANCE_ID, VERTEX_ID);             // the slot's number (GpuWorld.DrawBlocks)
     int corner = vid - (vid / 3) * 3;
     int first = vid - corner;
     vec4 c0, c1, c2;

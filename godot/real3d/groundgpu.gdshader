@@ -2,8 +2,8 @@ shader_type spatial;
 render_mode unshaded, cull_disabled;
 
 // ENHANCEMENT (renderer = 3d): the whole map's ground drawn by the card from the map and its
-// type bytes (ground_cell.gdshaderinc: DrawView $39B0's cell tables) - 128 x 128 cells x 2 triangles x 3 corners
-// of empty vertices, each worked out here. Coloured by world_colour.gdshaderinc (world_hazed).
+// type bytes (ground_cell.gdshaderinc: DrawView $39B0's cell tables) - an instance a cell drawn, 2 triangles x 3 corners
+// (each cut cuts x cuts) of empty vertices, each worked out here. Coloured by world_colour.gdshaderinc (world_hazed).
 
 #include "res://real3d/corner.gdshaderinc"
 #include "res://real3d/ground_cell.gdshaderinc"
@@ -28,12 +28,8 @@ uniform sampler2D types : filter_nearest;    // 128 x 128 Rf: the cell type byte
 
 #include "res://real3d/ground_drawn.gdshaderinc"   // cuts, cut_height (shared with gpushadow.gdshader's drawn_height)
 
-// 3D VIEW DISTANCE (rules/ViewDistance.cs): the cells to draw, one texel a cell (nonzero = drawn); win_all = every cell.
-uniform bool win_all = true;
-uniform sampler2D win_tex : filter_nearest;
-// GROUND SHAPE over the view distance (GpuWorld.Fit): the mesh covers only this rectangle of cells, the drawn ones' bounds
-uniform ivec2 win_origin = ivec2(0, 0);
-uniform ivec2 win_size = ivec2(128, 128);
+// The cells drawn this frame (GpuWorld.ListCells), row * 128 + column, 128 a texture row in map order: instance n is the nth.
+uniform sampler2D draw_cells : filter_nearest;
 
 varying flat float tag;
 varying flat float banded_;                       // GROUND COLOURS: BANDS - a banded piece (no specks: the pieces are the grain)
@@ -70,27 +66,24 @@ varying vec2 sea_at;                              // SEA: LIVING - the water's w
 void vertex() {
     PROJECTION_MATRIX = wide_projection(PROJECTION_MATRIX);   // the TV looks' wide game pixels (world_colour.gdshaderinc)
     int n = max(cuts, 1);                             // pieces per triangle side
-    int id = VERTEX_ID;
-    int cell = id / (6 * n * n);
-    int rest = id - cell * 6 * n * n;
+    int cell = int(texelFetch(draw_cells, ivec2(INSTANCE_ID & 127, INSTANCE_ID >> 7), 0).r + 0.5);
+    int rest = VERTEX_ID;
     int s = rest / (3 * n * n);                       // the slot's two triangles (ground_cell_triangle)
     rest -= s * 3 * n * n;
     int k = rest % 3;                                 // the corner of the small triangle
     int piece = rest / 3;                             // the small triangle, row by row: ups then downs
-    int col = win_origin.x + cell % win_size.x, row = win_origin.y + cell / win_size.x;
-    bool offwin = cell >= win_size.x * win_size.y || col > 127 || row > 127
-               || (!win_all && texelFetch(win_tex, ivec2(col, row), 0).r <= 0.0);   // past the rectangle, or outside the 3D view window: nothing at all
+    int col = cell & 127, row = cell >> 7;
     ivec3 t = ground_cell_triangle(types, col, row, s);
     bool water = false;
-    if (!offwin && t.x < 0) { t = ground_water_triangle(types, col, row, s); water = t.x >= 0; }
+    if (t.x < 0) { t = ground_water_triangle(types, col, row, s); water = t.x >= 0; }
     ivec3 p = ivec3(0);
     int colour = 0;
     ground_light = 1.0;
     shadow_on = 0.0;
     banded_ = 0.0;
     band_at = vec3(0.0);
-    if (offwin || t.x < 0 || (water && cuts > 1 && piece != 0)) {
-        POSITION = vec4(2.0, 2.0, 2.0, 1.0);          // nothing drawn: outside the window, an empty slot, or flat water past its one piece
+    if (t.x < 0 || (water && cuts > 1 && piece != 0)) {
+        POSITION = vec4(2.0, 2.0, 2.0, 1.0);          // nothing drawn: an empty slot, or flat water past its one piece
         tag = 0.0;
     } else if (water) {
         // ENHANCEMENT (the 3D view's coast): the water DrawView never draws - a type-0 cell whole,

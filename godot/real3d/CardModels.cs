@@ -10,8 +10,9 @@ namespace Hunter;
 /// the objfile's bytes for the check. A model, from its header texel At (the address is a texel number, x = a & 1023,
 /// y = a >> 10; models follow each other):
 ///   At      (set, shift, corners, edges)                 the header's +$10, +$11 and its counts
-///   At + 1  (faces, list slots, texels in all, waterline: SeaBodies' depth below the original's lowest corner, else 0)
-///   corners (x, y, z, flag) a texel each: x, y, z = wrap16(signed byte << shift), exactly as model.gdshaderinc _walk_step
+///   At + 1  (faces, list slots, the lowest corner at rest, waterline: SeaBodies' depth below the original's lowest corner, else 0)
+///   corners (x, y, z, flag + 256 x from) a texel each: x, y, z = wrap16(signed byte << shift), exactly as model.gdshaderinc
+///           _walk_step; from = where its part's walk starts (PartStarts)
 ///   edges   (a, b, 0, 0) a texel each
 ///   faces   (colour, flags, n, first slot) a texel each: flags = the byte's high nibble, n = its edge count
 ///   lists   the faces' edge numbers, 4 a texel, one run after the other; a face's first slot counts from the first list texel
@@ -46,6 +47,7 @@ public sealed partial class CardModels
         public Face[] Faces = [];
         public byte[] Tail = [];             // the bytes after the $FF that ends the face list, up to the size word
         public int At, Texels;               // header texel address, texels the model takes
+        public int[] From = [];              // PartStarts, as last laid out
         public bool Replaced;                // a builder made its lists (its size word and padding are made again in ToBytes)
         /// <summary>ENHANCEMENT (SeaBodies): how far a body built under the water reaches below the original's lowest corner (full
         /// units, 0 for every other model). The card adds it to the lowest corner it measures, so the game's lift is the
@@ -197,8 +199,8 @@ public sealed partial class CardModels
             foreach (var f in m.Faces) slots += f.Edges.Length;
             m.Texels = 2 + m.Corners.Length + m.Edges.Length + m.Faces.Length + (slots + 3) / 4;
             if (a + m.Texels > Width * Height) throw new InvalidOperationException($"model {m.Number}: the model store is full, {a + m.Texels} texels, room for {Width * Height} (CardModels.Width x Height)");
-            T(a, m.Set, m.Shift, m.Corners.Length, m.Edges.Length);
-            T(a + 1, m.Faces.Length, slots, m.Texels, m.Waterline + (m.Unmeasured << 16));
+            m.From = PartStarts(m);
+            PutHead(m, slots);
             for (var k = 0; k < m.Corners.Length; k++) PutCorner(m, k);
             var ea = a + 2 + m.Corners.Length;
             for (var e = 0; e < m.Edges.Length; e++) T(ea + e, m.Edges[e].A, m.Edges[e].B, 0, 0);
@@ -219,7 +221,39 @@ public sealed partial class CardModels
     void PutCorner(Model m, int k)
     {
         var c = m.Corners[k];
-        T(m.At + 2 + k, c.X, c.Y, c.Z, c.Flag);
+        T(m.At + 2 + k, c.X, c.Y, c.Z, c.Flag + (m.From[k] << 8));
+    }
+
+    void PutHead(Model m, int slots)
+    {
+        T(m.At, m.Set, m.Shift, m.Corners.Length, m.Edges.Length);
+        var low = m.Corners.Take(m.Corners.Length - m.Unmeasured).Select(c => c.Y).DefaultIfEmpty(0x7FFF).Min();
+        T(m.At + 1, m.Faces.Length, slots, low, m.Waterline + (m.Unmeasured << 16));
+    }
+
+    /// <summary>For each corner the one the card starts from to place it (model.gdshaderinc _walk_to): a plain corner's last
+    /// flagged one; a following part's (kind 2) the last that set a pivot and a turn, which it takes over; itself for any
+    /// other flagged corner, or when there is none before it.</summary>
+    static int[] PartStarts(Model m)
+    {
+        var from = new int[m.Corners.Length];
+        int flagged = -1, turning = -1, flame = -1;
+        for (var k = 0; k < from.Length; k++)
+        {
+            var flag = m.Corners[k].Flag;
+            var kind = flag >> 4 & 7;
+            from[k] = k;
+            if (flag == 0) { if (flagged >= 0) from[k] = flagged; continue; }
+            if (kind == 2 && turning >= 0)
+            {
+                if (flame > turning) throw new InvalidOperationException($"model {m.Number}: corner {k} follows a part across a flame part, which moves the pivot (PartStarts)");
+                from[k] = turning;
+            }
+            if (kind is 1 or 3 or 4 or 6 or 7) turning = k;
+            if (kind == 0 && (flag >> 2 & 3) == 2 && (flag & 3) != 0) flame = k;
+            flagged = k;
+        }
+        return from;
     }
 
     /// <summary>The debris model ($59FE rewrites model 0 in the session's buffer): its scale byte and the first faces' colours.
@@ -236,7 +270,7 @@ public sealed partial class CardModels
                 m.Corners[k] = m.Corners[k] with { X = Place(src, p + 1, shift), Y = Place(src, p + 2, shift), Z = Place(src, p + 3, shift) };
                 PutCorner(m, k);
             }
-            T(m.At, m.Set, shift, m.Corners.Length, m.Edges.Length);
+            PutHead(m, (int)Texels[(m.At + 1) * 4 + 1]);
         }
         var fa = m.At + 2 + m.Corners.Length + m.Edges.Length;
         for (var f = 0; f < colours.Length && f < m.Faces.Length; f++)
@@ -263,7 +297,7 @@ public sealed partial class CardModels
         for (var k = 0; k < nv; k++)
         {
             var a = m.At + 2 + k;
-            o.Add((byte)F(a, 3));
+            o.Add((byte)((int)F(a, 3) & 0xFF));
             for (var c = 0; c < 3; c++) o.Add((byte)((int)F(a, c) >> shift));
         }
         o.Add((byte)(ne >> 8)); o.Add((byte)ne);

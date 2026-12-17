@@ -1,8 +1,8 @@
 // The game's model animation and articulation (rules/Objects.cs Rotation $566E and TransformModelVertices $531E),
 // number-exact on the graphics card. Builds on corner.gdshaderinc (the rotation maths). A model's header and
 // corners come from the card's model store (CardModels, mdl_tex: RGBA32F, 1024 wide, a texel a = (a & 1023, a >> 10)):
-// header texel At = (set, shift, corners, edges), then a texel a corner (x, y, z, flag) already scaled by the
-// model's shift. mdl_at = the store address At of the model whose objfile offset (base) is the texel (base & 255,
+// header texel At = (set, shift, corners, edges), then a texel a corner (x, y, z, flag + 256 x where its part starts)
+// already scaled by the model's shift. mdl_at = the store address At of the model whose objfile offset (base) is the texel (base & 255,
 // base >> 8) of a 256 x 256 R float table. Then a texel an edge (a, b), a texel a face (colour, flags, n, first
 // slot) and the faces' edge numbers 4 a texel (CardModels has the layout).
 #include "res://real3d/corner.gdshaderinc"
@@ -13,7 +13,7 @@ uniform sampler2D mdl_at : filter_nearest;
 int _sb(int v) { return (v << 24) >> 24; }                    // a byte as signed
 
 int _at(int base) { return int(round(texelFetch(mdl_at, ivec2(base & 255, base >> 8), 0).r)); }   // the model's store address
-ivec4 _head(int at) { return ivec4(texelFetch(mdl_tex, ivec2(at & 1023, at >> 10), 0)); }          // (set, shift, corners, edges); At + 1: (faces, list slots, texels, waterline)
+ivec4 _head(int at) { return ivec4(texelFetch(mdl_tex, ivec2(at & 1023, at >> 10), 0)); }          // (set, shift, corners, edges); At + 1: (faces, list slots, lowest corner at rest, waterline)
 // ENHANCEMENT (SHARKS AND SUBS, godot/real3d/SeaBodies.cs): a body built under the water, how far it reaches below the
 // original's lowest corner (0 for every other model) - added to the lowest corner measured, so the lift is the original's
 int _waterline(int at) { return _head(at + 1).w & 0xFFFF; }
@@ -29,7 +29,8 @@ const float JEEP_SIZE = 0.62;
 float fine_of(int base) { return is_racer(base) ? (fine_model2 != 0 && base + 1 == fine_model2 ? FINE / JEEP_SIZE : FINE) : 1.0; }
 const float RACER_SIZE = 2.0;   // the racers drawn twice their model units: the physics car's size (RacingKit.Size)
 
-ivec4 _corner(int at, int k) { int a = at + 2 + k; return ivec4(texelFetch(mdl_tex, ivec2(a & 1023, a >> 10), 0)); }   // (x, y, z, flag)
+ivec4 _corner_from(int at, int k) { int a = at + 2 + k; return ivec4(texelFetch(mdl_tex, ivec2(a & 1023, a >> 10), 0)); }   // (x, y, z, flag + 256 x from)
+ivec4 _corner(int at, int k) { ivec4 c = _corner_from(at, k); c.w &= 255; return c; }   // (x, y, z, flag)
 ivec2 _edge(int at, int e) { int a = at + 2 + _head(at).z + e; return ivec2(texelFetch(mdl_tex, ivec2(a & 1023, a >> 10), 0).xy); }   // (a, b)
 ivec4 _face(int at, int f) { ivec4 h = _head(at); int a = at + 2 + h.z + h.w + f; return ivec4(texelFetch(mdl_tex, ivec2(a & 1023, a >> 10), 0)); }   // (colour, flags, n, first slot)
 int _slot(int at, int s) {                                    // the edge number in list slot s
@@ -196,20 +197,32 @@ ivec3 _walk_step(inout _Walk w, sampler2D trig, int at, int k, ivec4 artic_in) {
     return _racer_spring(c.xyz, v, artic_in.w >> 8, artic_in.x >> 8, at, k);
 }
 
-ivec3 model_local(sampler2D trig, int at, int idx, ivec4 artic) {
+// The walk as it stands before corner idx, from the start of its own part (CardModels.PartStarts), not from the model's
+// first corner: only a flagged corner and the two after it (a belt's pitch and end, a hand's slide) set anything up.
+_Walk _walk_to(sampler2D trig, int at, int idx, ivec4 artic) {
     _Walk w = _Walk(ivec3(0), ivec3(0), ivec3(0), 0);
-    ivec3 v = ivec3(0);
-    for (int k = 0; k <= idx; k++) v = _walk_step(w, trig, at, k, artic);
-    return v;
+    ivec4 c = _corner_from(at, idx);
+    int p = c.w >> 8;
+    if (p == idx) return w;
+    if ((c.w & 255) == 0) {                                              // a plain corner of a part that follows another: that one first
+        int b = _corner_from(at, p).w >> 8;
+        if (b != p) for (int k = b; k <= min(b + 2, p - 1); k++) _walk_step(w, trig, at, k, artic);
+    }
+    for (int k = p; k <= min(p + 2, idx - 1); k++) _walk_step(w, trig, at, k, artic);
+    return w;
+}
+
+ivec3 model_local(sampler2D trig, int at, int idx, ivec4 artic) {
+    _Walk w = _walk_to(trig, at, idx, artic);
+    return _walk_step(w, trig, at, idx, artic);
 }
 
 // A direction (not a corner) at corner idx of the model, turned as that corner is by the articulation:
 // the part's own angles, without the walk's pivots and translations (a kind 1 corner is the pivot it
 // turns about, unturned itself; a mode 2 part only slides).
 ivec3 model_artic_dir(sampler2D trig, int at, int idx, ivec4 artic, ivec3 d) {
-    _Walk w = _Walk(ivec3(0), ivec3(0), ivec3(0), 0);
-    ivec3 v = ivec3(0);
-    for (int k = 0; k <= idx; k++) v = _walk_step(w, trig, at, k, artic);
+    _Walk w = _walk_to(trig, at, idx, artic);
+    _walk_step(w, trig, at, idx, artic);
     int flag = _corner(at, idx).w;
     bool turns = (flag != 0 && ((flag >> 4) & 7) == 2) || (flag == 0 && w.mode == 1);
     if (turns) {
@@ -222,11 +235,8 @@ ivec3 model_artic_dir(sampler2D trig, int at, int idx, ivec4 artic, ivec3 d) {
 
 // The same for a thing drawn without rotation (flag bit): corners only scaled and placed.
 int model_min_y_plain(int at, int y_origin) {
-    int count = _measured(at);
-    int low = 0x7FFF;
-    for (int k = 0; k < count; k++)
-        low = min(low, _wrap16(_corner(at, k).y + y_origin));
-    return _wrap16(low + _waterline(at));
+    ivec4 h = _head(at + 1);
+    return _wrap16(h.z + y_origin + (h.w & 0xFFFF));
 }
 
 // How far the game lifts a thing so its lowest corner sits on the ground ($51F8, entity +$7A):

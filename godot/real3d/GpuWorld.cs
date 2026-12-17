@@ -36,6 +36,15 @@ public sealed partial class GpuWorld : Node3D
     readonly byte[] drawBytes = new byte[SeenW * SeenH * 4];
     readonly ImageTexture drawTex = ImageTexture.CreateFromImage(Image.CreateEmpty(SeenW, SeenH, false, Image.Format.Rf));
     int drawStored, drawSentCount = -1;
+    // The blocks the model passes draw this frame (gpumodels.gdshaderinc block_vertex): row and block number, BlockTris triangles
+    // each, as many as the row's own model fills - a row's room is the biggest model's, which most rows hardly use
+    const int BlockTris = 128, BlockW = 256, BlockH = 128, MaxBlocks = BlockW * BlockH;
+    readonly float[] blockList = new float[MaxBlocks * 2], blockSent = new float[MaxBlocks * 2];
+    readonly byte[] blockBytes = new byte[MaxBlocks * 2 * 4];
+    readonly ImageTexture blockTex = ImageTexture.CreateFromImage(Image.CreateEmpty(BlockW, BlockH, false, Image.Format.Rgf));
+    int blocksSent = -1;
+    bool blocksFullWarned;
+    int[] modelTris = [];                                          // each model's triangles (model_tex row 0, blue)
     int storedUsed;
     readonly byte[] sinfile;
     byte[] map;                                                  // the ground the card draws: the played world's, or the planet's current face (SetGround)
@@ -47,7 +56,7 @@ public sealed partial class GpuWorld : Node3D
     readonly byte[] entSent = new byte[Records * 0xA0 * 4], animSent = new byte[320 * 2 * 4];   // what the card holds now: the same is not sent again
     readonly ShaderMaterial ground, models, glassFaces, shadows, lines, dots, debris;   // glassFaces: the models' glass faces, see-through (gpuglass.gdshader)
     MultiMeshInstance3D? glassMesh;
-    MultiMesh? slotRows, lineRows;                                // the model slots (models, glass, shadows, the sun's picture) and the lines: each frame only the rows in use are drawn
+    MultiMesh? slotRows, lineRows;                                // the model blocks (models, glass, shadows, the sun's picture) and the lines' rows: each frame only those in use are drawn
     int leanShown, leanRowShown;                                  // the stick lean (and its row) last given to the shaders
 
     /// <summary>The record row the stick lean turns (the player's, 0); CheckCarInside points it at one of its own rows.</summary>
@@ -294,7 +303,46 @@ public sealed partial class GpuWorld : Node3D
             drawSentCount = drawStored;
         }
         var drawn = LiveRows + drawStored;
-        if (slotRows is not null && slotRows.VisibleInstanceCount != drawn) { slotRows.VisibleInstanceCount = drawn; lineRows!.VisibleInstanceCount = drawn; }
+        if (lineRows is not null && lineRows.VisibleInstanceCount != drawn) lineRows.VisibleInstanceCount = drawn;
+        DrawBlocks();
+    }
+
+    /// <summary>The blocks of the live rows and the stored ones in drawList, in row order (the passes' ties on one plane go by it).
+    /// A row's count is the most any pass draws of it: its own model ($25) or its flat shadow's ($24 + $25,
+    /// gpu_model_vertex_rot); a dead row or debris ($24 below 0) has none.</summary>
+    void DrawBlocks()
+    {
+        if (slotRows is null) return;
+        var n = 0;
+        var full = false;
+        void Add(int row, int alive, int b24, int b25)
+        {
+            if (alive == 0 || b24 >= 0x80) return;
+            int Tris(int model) => model < modelTris.Length ? modelTris[model] : 0;
+            var tris = Math.Max(b25 != 0 ? Tris(b25) : 0, b24 > 0 ? Tris(b24 + b25 & 0xFF) : 0);
+            for (var k = 0; k * BlockTris < tris; k++)
+            {
+                if (n == MaxBlocks) { full = true; return; }
+                (blockList[n * 2], blockList[n * 2 + 1]) = (row, k);
+                n++;
+            }
+        }
+        for (var r = 0; r < LiveRows; r++) Add(r, (int)entFloats[r * 0xA0], (int)entFloats[r * 0xA0 + 0x24] & 0xFF, (int)entFloats[r * 0xA0 + 0x25]);
+        for (var i = 0; i < drawStored; i++)
+        {
+            var r = (int)drawList[i];
+            var at = (r - LiveRows) * 0xA0;
+            Add(r, storedBytes[at], storedBytes[at + 0x24], storedBytes[at + 0x25]);
+        }
+        if (full && !blocksFullWarned) { blocksFullWarned = true; GD.PushWarning($"GpuWorld: more than {MaxBlocks} blocks of triangles to draw - the rest are left out"); }
+        if (n != blocksSent || !blockList.AsSpan(0, n * 2).SequenceEqual(blockSent.AsSpan(0, n * 2)))
+        {
+            Buffer.BlockCopy(blockList, 0, blockBytes, 0, n * 2 * 4);
+            Put(blockTex, Image.CreateFromData(BlockW, BlockH, false, Image.Format.Rgf, blockBytes));
+            Array.Copy(blockList, blockSent, n * 2);
+            blocksSent = n;
+        }
+        if (slotRows.VisibleInstanceCount != n) slotRows.VisibleInstanceCount = n;
     }
 
     /// <summary>Lift for a stored object's record, held as bytes (storedBytes): the same words, the same sums.</summary>
@@ -587,7 +635,10 @@ public sealed partial class GpuWorld : Node3D
         pieces.SetShaderParameter("types", typesTex);
         shadows.SetShaderParameter("shadow_types", typesTex);     // lighter shadows on the sea
         foreach (var m in new[] { pieces, breakStars }) { m.SetShaderParameter("blast_tex", blastTex); m.SetShaderParameter("blast_info", blastInfoTex); m.SetShaderParameter("racer_parts_live", false); }
-        AddChild(groundMesh = new MeshInstance3D { Mesh = Empty(meshCorners = 128 * 128 * 2 * 3 * cuts * cuts), MaterialOverride = ground, CustomAabb = Huge });
+        groundRows = SlotRows(2 * 3 * cuts * cuts, 128 * 128);
+        groundRows.VisibleInstanceCount = 0;                       // none until the first ListCells
+        ground.SetShaderParameter("draw_cells", cellTex);
+        AddChild(new MultiMeshInstance3D { Multimesh = groundRows, MaterialOverride = ground, CustomAabb = Huge });
         marks.SetShaderParameter("mark_tex", markTex);                // TRACK MARKS: two triangles an entry of the ring
         AddChild(new MeshInstance3D { Mesh = Empty(MarkRing * 6), MaterialOverride = marks, CustomAabb = Huge });
         mdlTex = ImageTexture.CreateFromImage(Image.CreateFromData(CardModels.Width, Store.Rows, false, Image.Format.Rgbaf, StoreBytes()));
@@ -610,6 +661,7 @@ public sealed partial class GpuWorld : Node3D
             m.SetShaderParameter("stored_seen", seenTex);
             m.SetShaderParameter("draw_rows", drawTex);             // the stored objects the passes draw this frame (slot_row)
             m.SetShaderParameter("live_rows", LiveRows);
+            m.SetShaderParameter("draw_blocks", blockTex);          // the models' blocks this frame (block_vertex)
             m.SetShaderParameter("anim_tex", animTex);
             m.SetShaderParameter("entprev_tex", entprevTex);      // SMOOTH PARTS: record part bytes one step back
             m.SetShaderParameter("kit_colours", KitColours);       // the kit's own colours past the view's 16 (KitColour)
@@ -966,7 +1018,14 @@ public sealed partial class GpuWorld : Node3D
     internal static readonly Aabb Huge =new(new Vector3(-1e6f, -1e6f, -1e6f), new Vector3(2e6f, 2e6f, 2e6f));
 
     int cuts = 1;                                                // GROUND: TRUE HEIGHT: pieces per drawn triangle's side (groundgpu.gdshader)
-    MeshInstance3D groundMesh;
+    // The ground: one square's corners (its two triangles, cut cuts x cuts) drawn once a square of the list (ListCells)
+    readonly MultiMesh groundRows;
+    readonly float[] cellList = new float[128 * 128], cellSent = new float[128 * 128];
+    readonly byte[] cellBytes = new byte[128 * 128 * 4];
+    readonly ImageTexture cellTex = ImageTexture.CreateFromImage(Image.CreateEmpty(128, 128, false, Image.Format.Rf));
+    int cellsSent = -1;
+    bool cellsSome, cellsTrack;                                  // the view distance's squares only (viewMask); a track's island, drawn whole
+    int groundTop = Hunter.Rules.FineGround.Top;                // the highest the played ground goes
 
     /// <summary>GROUND PATTERN: SPECKS on or off (the specks are a hash in the ground shader).</summary>
     /// <summary>ENHANCEMENT (PLANET step 4, docs/planet-plan.md): the card draws another face - its heights (and finer
@@ -977,6 +1036,7 @@ public sealed partial class GpuWorld : Node3D
     public void SetGround(byte[] terrainMap, Hunter.Rules.FineGround? fine, byte[]? sand, bool dust = false)
     {
         map = terrainMap;
+        groundTop = fine is not null ? fine.H.Max() : 0xFF << 4;
         MapTex.Update(HeightTexture.From(terrainMap).GetImage());
         // the face's store (finer ground, or TALL GROUND's full heights on a face of its own): the same texture updated
         // when the size matches, a new one when it does not or there was none, off (fine_n 0) for a face with no store
@@ -1002,8 +1062,7 @@ public sealed partial class GpuWorld : Node3D
     public void SetGroundPattern(bool on) => ground.SetShaderParameter("ground_pattern", on);
     public void SetGroundColours(bool on) => ground.SetShaderParameter("ground_bands", on);
 
-    int wantCuts = 1, meshCorners;
-    (int X, int Z, int Cols, int Rows) win = (0, 0, 128, 128);
+    int wantCuts = 1;
 
     /// <summary>Cut every drawn ground triangle into cuts x cuts small triangles whose corners take the game's own
     /// height (Ground.Height, groundgpu.gdshader). Default 1 = the flat triangle, exactly as before. Only whole-world
@@ -1013,30 +1072,71 @@ public sealed partial class GpuWorld : Node3D
         if (value >= 1 && 512 % value == 0) wantCuts = value;
     }
 
-    /// <summary>GROUND SHAPE over the 3D view distance: the mesh covers only the rectangle of cells the distance draws
-    /// (ViewDistance.Cells), so every drawn square can be cut fine at the cost of a few hundred squares, not the map's
-    /// 16384. The whole map (ALL, or indoors where the ground is the backdrop) stays at 8 cuts at most. The mesh only
-    /// grows: corners past the rectangle draw nothing.</summary>
+    /// <summary>GROUND SHAPE: the cuts of a square. The whole map (ALL, a track's island, or indoors where the ground is the
+    /// backdrop) stays at 8 at most.</summary>
     void Fit(bool some)
     {
-        var rect = (X: 0, Z: 0, Cols: 128, Rows: 128);
-        if (some)
+        var n = some ? wantCuts : Math.Min(wantCuts, 8);
+        if (n == cuts) return;
+        cuts = n;
+        ground.SetShaderParameter("cuts", cuts);
+        shadows.SetShaderParameter("cuts", cuts);
+        groundRows.Mesh = Empty(2 * 3 * cuts * cuts);
+    }
+
+    /// <summary>Each frame, once the camera stands (Real3DView.Frame): the squares the ground pass draws, in map order - the
+    /// view distance's, else the whole map's; on a track's island only those that reach into the free camera's picture
+    /// (InPicture: no far edge there, so a square outside it draws nothing).</summary>
+    public void ListCells(FreeCamera? free, float roll)
+    {
+        var n = 0;
+        Span<(double X, double Z, double K)> sides = stackalloc (double, double, double)[4];
+        var culled = cellsTrack && free is not null;
+        if (culled) PictureSides(free!.Value, roll, sides);
+        for (var i = 0; i < 128 * 128; i++)
         {
-            int c0 = 128, c1 = -1, r0 = 128, r1 = -1;
-            for (var i = 0; i < viewMask.Length; i++)
-                if (viewMask[i] != 0) { int c = i & 127, r = i >> 7; c0 = Math.Min(c0, c); c1 = Math.Max(c1, c); r0 = Math.Min(r0, r); r1 = Math.Max(r1, r); }
-            if (c1 >= 0) rect = (c0, r0, c1 - c0 + 1, r1 - r0 + 1);
+            if (cellsSome && viewMask[i] == 0) continue;
+            if (culled)
+            {
+                double x = (i & 127) * 512 + 256, z = (i >> 7) * 512 + 256;
+                var outside = false;
+                foreach (var s in sides) if (s.X * x + s.Z * z + s.K < 0) { outside = true; break; }
+                if (outside) continue;
+            }
+            cellList[n++] = i;
         }
-        var n = rect.Cols * rect.Rows == 128 * 128 ? Math.Min(wantCuts, 8) : wantCuts;
-        if (n != cuts) { cuts = n; ground.SetShaderParameter("cuts", cuts); shadows.SetShaderParameter("cuts", cuts); }
-        if (rect != win)
+        if (n != cellsSent || !cellList.AsSpan(0, n).SequenceEqual(cellSent.AsSpan(0, n)))
         {
-            win = rect;
-            ground.SetShaderParameter("win_origin", new Vector2I(rect.X, rect.Z));
-            ground.SetShaderParameter("win_size", new Vector2I(rect.Cols, rect.Rows));
+            Buffer.BlockCopy(cellList, 0, cellBytes, 0, n * 4);
+            Put(cellTex, Image.CreateFromData(128, 128, false, Image.Format.Rf, cellBytes));
+            Array.Copy(cellList, cellSent, n);
+            cellsSent = n;
         }
-        var need = rect.Cols * rect.Rows * 2 * 3 * cuts * cuts;
-        if (need > meshCorners || need < meshCorners / 4) { meshCorners = need; groundMesh.Mesh = Empty(need); }   // shrink too when far too big (a lower distance)
+        if (groundRows.VisibleInstanceCount != n) groundRows.VisibleInstanceCount = n;
+    }
+
+    /// <summary>The picture's four sides as tests on a square's middle (x, z north): X x + Z z + K below 0 = the whole square,
+    /// from the sea to the ground's top, is past that side. The eye, turn, tilt and halved heights are view.gdshaderinc's
+    /// view_from, the roll and the lens Real3DView's (256 pixels' focal length, the eye line on row $2E).</summary>
+    void PictureSides(FreeCamera f, float roll, Span<(double X, double Z, double K)> sides)
+    {
+        const double Slack = 1.02, Half = 256 + 8;                   // the sides a little out, and the squares a little bigger
+        double c = Math.Cos(f.Yaw), sn = Math.Sin(f.Yaw), cp = Math.Cos(f.Pitch), sp = Math.Sin(f.Pitch), cr = Math.Cos(roll), sr = Math.Sin(roll);
+        // right, up and ahead of the eye, each as (x, height, z north) factors
+        var right = (X: c, Y: 0.0, Z: sn);
+        var up = (X: -sp * sn, Y: cp / 2, Z: sp * c);
+        var ahead = (X: -cp * sn, Y: -sp / 2, Z: cp * c);
+        (double X, double Y, double Z) Mix((double X, double Y, double Z) a, double ka, (double X, double Y, double Z) b, double kb) =>
+            (a.X * ka + b.X * kb, a.Y * ka + b.Y * kb, a.Z * ka + b.Z * kb);
+        var across = Mix(right, cr, up, sr);
+        var upright = Mix(right, -sr, up, cr);
+        double wide = Rules.View.Width / 2.0 / 256 / f.Zoom * Slack, above = 0x2E / 256.0 / f.Zoom * Slack, below = (Rules.View.Height - 0x2E) / 256.0 / f.Zoom * Slack;
+        ReadOnlySpan<(double X, double Y, double Z)> all = [Mix(ahead, wide, across, 1), Mix(ahead, wide, across, -1), Mix(ahead, above, upright, -1), Mix(ahead, below, upright, 1)];
+        for (var i = 0; i < 4; i++)
+        {
+            var s = all[i];
+            sides[i] = (s.X, s.Z, (Math.Abs(s.X) + Math.Abs(s.Z)) * Half + Math.Max(s.Y * (-8 - f.Eye.Y), s.Y * (groundTop + 8 - f.Eye.Y)) - s.X * f.Eye.X - s.Z * f.Eye.Z);
+        }
     }
 
     static ImageTexture Bytes(int w, int h, byte[] v)
@@ -1592,6 +1692,8 @@ public sealed partial class GpuWorld : Node3D
             maxTris = Math.Max(maxTris, count[i]);
             maxLines = Math.Max(maxLines, lineCount[i]);
         }
+        maxTris = (maxTris + BlockTris - 1) / BlockTris * BlockTris;   // a row's room is whole blocks: its last never runs into the next row's
+        modelTris = count[..nModels];
         var lineTable = Image.CreateEmpty(1, Math.Max(segments.Count, 1), false, Image.Format.Rgbaf);
         for (var i = 0; i < segments.Count; i++) lineTable.SetPixel(0, i, segments[i]);
         var lineTex = ImageTexture.CreateFromImage(lineTable);
@@ -1634,7 +1736,8 @@ public sealed partial class GpuWorld : Node3D
         AddChild(new MultiMeshInstance3D { Multimesh = lineRows = SlotRows(maxLines * 6, Rows), MaterialOverride = lines, CustomAabb = Huge });   // a quad a segment (gpulines.gdshader)
         AddChild(new MeshInstance3D { Mesh = Empty(LiveRows * 2, Mesh.PrimitiveType.Points), MaterialOverride = dots, CustomAabb = Huge });
         AddChild(new MeshInstance3D { Mesh = Empty(LiveRows * 30), MaterialOverride = debris, CustomAabb = Huge });
-        var slotMesh = slotRows = SlotRows(maxTris * 3, Rows);      // one set of slots for the passes over the same triangle slots
+        var slotMesh = slotRows = SlotRows(BlockTris * 3, MaxBlocks);   // one set of blocks for the passes over the same triangles
+        slotMesh.VisibleInstanceCount = 0;                         // none until the first DrawBlocks
         AddChild(new MultiMeshInstance3D { Multimesh = slotMesh, MaterialOverride = this.models, CustomAabb = Huge });
         // GLASS: the glass ones alone, SEE-THROUGH only. Made in the glass state Update already set: the game's first Update
         // runs before this bake ends, so a mesh made hidden was never shown and the panes were missing in every game
@@ -1643,9 +1746,9 @@ public sealed partial class GpuWorld : Node3D
         sunSlots = slotMesh;
         if (SunDepthPath is not null) MakeSunDepth(slotMesh);
         Ready = true;
-        // the room's card memory: ent_tex + two instance transforms a row (model slots, lines; 48 bytes each) + one row of each
-        // slot mesh (a vertex is 12 bytes) - SlotRows: the corners are drawn once a row, not stored for every row
-        long rowBytes = Rows * (0xA0L * 4 + 2 * 48) + maxTris * 3L * 12 + maxLines * 6L * 12;
+        // the room's card memory: ent_tex + an instance transform a row (the lines; 48 bytes), the blocks' transforms and list +
+        // one block and one row of lines (a vertex is 12 bytes) - SlotRows: the corners are drawn once a row, not stored for every row
+        long rowBytes = Rows * (0xA0L * 4 + 48) + MaxBlocks * (48L + 8) + BlockTris * 3L * 12 + maxLines * 6L * 12;
         long blastBytes = Blasts * (0xA0L * 4 + 16 + 48) + maxTris * (long)PieceCorners * 12;            // the two blast textures + a transform a blast + one blast's mesh
         GD.Print($"GpuWorld ready: {tris.Count} of {MaxTriangles} triangles (GpuWorld.MaxTriangles; table {table.GetWidth() * table.GetHeight() * 16 / 1048576.0:F1} MB of {4L * MaxTriangles * 16 / 1048576.0:F0} MB), up to {maxTris} a model; caps a model {CardModels.MaxCorners} corners, {CardModels.MaxEdges} edges, {CardModels.MaxFaces} faces, up to {maxLines} lines; card room {Rows} rows = {rowBytes / 1048576.0:F1} MB, {Blasts} blasts = {blastBytes / 1048576.0:F1} MB; model store {Store.Used} texels in {Store.Rows} rows = {Store.Rows * CardModels.Width * 16 / 1048576.0:F2} MB (cap {CardModels.Width * CardModels.Height * 16 / 1048576.0:F0} MB)");
         GD.Print($"GpuWorld thin sheets: {found.Pairs} back-to-back pairs, {found.Sheets} free sheets, {slabFlat} of them painted ground shadows left flat, {found.Decals} decals left flat; {stickers} stickers");
@@ -2206,8 +2309,7 @@ public sealed partial class GpuWorld : Node3D
          (short)(RecordByte(slot, 0x4C) << 8 | RecordByte(slot, 0x4D)),
          (ushort)(RecordByte(slot, 0x4E) << 8 | RecordByte(slot, 0x4F)));
 
-    readonly byte[] viewMask = new byte[128 * 128], viewMaskShown = new byte[128 * 128];
-    ImageTexture? viewMaskTex;
+    readonly byte[] viewMask = new byte[128 * 128];
 
     /// <summary>Each frame: the records and the animation table, as the rules hold them; world gives the game clock's
     /// sun, sunShading / ownShadows the settings (SUN, SHADOWS); viewRows the 3D VIEW DISTANCE (rules/ViewDistance.cs:
@@ -2505,15 +2607,8 @@ public sealed partial class GpuWorld : Node3D
         // the ground: only the cells this distance draws (ViewDistance.Cells), sent again only when they change
         // (STUNTIN': the whole face's land - the track is drawn whole, so the land under its far side must be too, not the sea)
         var some = viewRows != 0 && !insideView && world!.Ground.Road is null && ViewDistance.Cells(world!.Ground, viewCamera!, viewRows, viewWide, viewMask, turn);
-        ground.SetShaderParameter("win_all", !some);
-        Fit(some);                                                   // GROUND SHAPE: the mesh over the drawn cells only
-        if (some && (viewMaskTex == null || !viewMask.AsSpan().SequenceEqual(viewMaskShown)))
-        {
-            viewMask.CopyTo(viewMaskShown, 0);
-            using var img = Image.CreateFromData(128, 128, false, Image.Format.R8, viewMask);
-            if (viewMaskTex == null) { viewMaskTex = ImageTexture.CreateFromImage(img); ground.SetShaderParameter("win_tex", viewMaskTex); }
-            else viewMaskTex.Update(img);
-        }
+        (cellsSome, cellsTrack) = (some, !insideView && world?.Ground.Road is not null);   // listed once the camera stands (ListCells)
+        Fit(some);                                                   // GROUND SHAPE
         TrackRoll(entities, clock);
         foreach (var m in new[] { models, glassFaces, shadows, lines, marks }) m.SetShaderParameter("track_clock", clock);   // TANK TRACKS: the clods' throw, the marks' age
         if (markDirty)

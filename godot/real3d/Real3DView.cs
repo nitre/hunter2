@@ -239,6 +239,7 @@ public sealed partial class Real3DView : Node
         camera.FrustumOffset = Lens.Offset * NearScale / zoom;
         camera.Position = Vector3.Zero;                                  // the camera is the lens only: the card-built shaders (and the sea) move
         camera.Rotation = new Vector3(0, 0, Roll);                       // the world to the eye themselves (view.gdshaderinc); Roll: the lens turned
+        Gpu.ListCells(interior ? null : Free, Roll);                     // the ground's squares, from where the camera stands now
         viewed ??= [Sea, LowClouds, ThickClouds, SolidClouds, .. Gpu.Materials, .. extras];
         painted ??= [Sky, Sea, LowClouds, ThickClouds, SolidClouds, .. Gpu.Materials, .. extras];
         var vp = new Vector2(Viewport.Size.X, Viewport.Size.Y);

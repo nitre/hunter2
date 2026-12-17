@@ -18,7 +18,7 @@
 #include "res://real3d/debris.gdshaderinc"
 
 uniform sampler2D ent_tex : filter_nearest;
-// The rows a pass draws (GpuWorld.Update): instance n < live_rows is live record n; past them, draw_rows lists the stored
+// The rows the line pass draws (GpuWorld.DrawList): instance n < live_rows is live record n; past them, draw_rows lists the stored
 // objects there are this frame (in view, or near enough to throw a shadow into it), 128 a texture row, in table order.
 uniform sampler2D draw_rows : filter_nearest;
 uniform int live_rows = 395;
@@ -26,6 +26,15 @@ int slot_row(int n) {                  // n: INSTANCE_ID ("instance" is a word o
     if (n < live_rows) return n;
     int k = n - live_rows;
     return int(texelFetch(draw_rows, ivec2(k & 127, k >> 7), 0).r + 0.5);
+}
+// The model passes' blocks (GpuWorld.DrawBlocks): instance n draws BLOCK_TRIS triangles of one row's model, draw_blocks
+// holding the row and which block of it, 256 a texture row. Gives the slot's number: row * tri_slots * 3 + the corner.
+uniform sampler2D draw_blocks : filter_nearest;
+const int BLOCK_TRIS = 128;              // GpuWorld.BlockTris
+uniform int tri_slots = 1;
+int block_vertex(int n, int corner) {
+    vec2 b = texelFetch(draw_blocks, ivec2(n & 255, n >> 8), 0).rg;
+    return (int(b.r + 0.5) * tri_slots + int(b.g + 0.5) * BLOCK_TRIS) * 3 + corner;
 }
 uniform bool painted_light = false;  // the sun shades the models (GpuWorld: sun_shading, the sun up): walls with the painters' light in them are marked (PaintedLight)
 uniform sampler2D entprev_tex : filter_nearest;   // SMOOTH PARTS: the records' part bytes one step back
@@ -37,7 +46,6 @@ const int TRI_TEX_PER_ROW = 1024;
 ivec2 tri_texel(int row, int x) { return ivec2(x + 4 * (row % TRI_TEX_PER_ROW), row / TRI_TEX_PER_ROW); }
 uniform sampler2D model_tex : filter_nearest;
 uniform sampler2D extra_tex : filter_nearest;   // the back walls' extra points, one row a model (GpuWorld.Bake)
-uniform int tri_slots = 1;
 uniform int layer = 0;
 uniform bool inside_view = false;
 uniform int shell_row = -1;     // inside a building: the building's own record, drawn whatever the usual tests say ($48F8 DrawBuildingShell)

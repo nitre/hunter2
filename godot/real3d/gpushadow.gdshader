@@ -56,7 +56,7 @@ void vertex() {
     ground_xz = vec2(0.0);
     ground_h = 0.0;
     ray_ = vec3(0.0);
-    if (gpu_model_vertex(slot_row(INSTANCE_ID) * tri_slots * 3 + VERTEX_ID, p, colour, pull)) {   // the slot's number (GpuWorld.SlotRows, slot_row)
+    if (gpu_model_vertex(block_vertex(INSTANCE_ID, VERTEX_ID), p, colour, pull)) {   // the slot's number (GpuWorld.DrawBlocks)
         paint_ = colour;
         ground_xz = p.xz;
         vec3 rel;
