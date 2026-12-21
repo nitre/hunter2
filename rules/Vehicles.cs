@@ -54,6 +54,7 @@ public static class Vehicles
         var a0 = s.Entities.All[from];
         if (a0.Bit(0x09, 2)) s.Channels.SetOwner(a0.W(0x98) & 3, to * EntityTable.Size);
         a0.B.CopyTo(s.Entities.All[to].B, 0);
+        s.Entities.All[to].Load = a0.Load;                                   // (Refinery) a harvester's load goes with it
     }
 
     /// <summary>FindFreeSlot ($3398): the first free slot of 0-Spawnable-1 (A1 = $250, D5 = $1C, 29 tests), -1 if none.

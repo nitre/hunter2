@@ -280,6 +280,7 @@ public sealed class Objects
             g[r + 0x0E] = e.B[0x33];
             W(4, e.W(0x2A));
             g[r + 3] = e.B[0x3F];
+            if (e.W(4) == ExtraKinds.Harvester) g[r + 0x0F] = (byte)e.Load;  // ENHANCEMENT (Refinery): its load, in the byte the original never uses
         }
         for (var k = 0; k < 8; k++)
         {

@@ -22,6 +22,10 @@ public sealed class Entity
     /// <summary>(more objects): held out past the original's wake area (Behaviour.Steer);
     /// on coming in it is woken afresh (StartState.SpawnNearCamera). Not saved: after a load it just walks on.</summary>
     public bool HeldFar;
+    /// <summary>ENHANCEMENT (Refinery): a harvester's load of powdey, its own (0 for everything else). Written back it
+    /// rides the record's byte $0F, which the original never reads or writes (Objects / Buildings write-back, the player
+    /// record); a spawn puts it back (Builder.Spawn), the vehicle copy carries it (Vehicles.Copy).</summary>
+    public int Load;
     /// <summary>(LIVING WORLD): who last hurt it (Collisions $454E), for its kill's score
     /// (Vehicles.End). Not saved.</summary>
     public LivingWorld.Side HurtBy;

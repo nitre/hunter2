@@ -166,6 +166,7 @@ public static class Buildings
             g[at + 0x0E] = e.B[0x33];
             W(4, e.W(0x2A));
             g[at + 3] = e.B[0x3F];
+            if (e.W(4) == ExtraKinds.Harvester) g[at + 0x0F] = (byte)e.Load; // ENHANCEMENT (Refinery): its load
             e.B[0] = 0;
             at += 0x10;
         }

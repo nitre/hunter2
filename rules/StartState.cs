@@ -947,6 +947,7 @@ public static class StartState
             if (!carried && s.RoomyMemory && s.Graves && kind == 8) e.SetW(0x34, rec[at + 0x0D]);
             else e.SetW(0x34, rec[at + 0x0D] << 8 | low);
             e.SetW(0x32, (sbyte)rec[at + 0x0E]);
+            if (type == ExtraKinds.Harvester) e.Load = rec[at + 0x0F];      // ENHANCEMENT (Refinery): its load, in the byte the original never uses
             return e;
         }
 
@@ -991,6 +992,7 @@ public static class StartState
             var e = s.Entities.All[slot];
             Array.Clear(e.B);
             e.HeldFar = false;
+            e.Load = 0;                                                      // (Refinery) a new thing carries nothing; Spawn puts a harvester's back
             e.HurtBy = LivingWorld.Side.None;
             e.BlastHit = false;
             e.PaceY = int.MinValue;

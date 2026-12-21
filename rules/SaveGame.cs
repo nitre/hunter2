@@ -74,6 +74,7 @@ public static class SaveGame
         r[0xE] = p.B[0x33];                                                  // $82EC
         W(r, 4, p.W(0x2A));                                                  // $82F2 energy
         r[3] = (byte)p.W(0x3E);                                              // $82F8 speed, low byte
+        if (p.W(4) == ExtraKinds.Harvester) r[0xF] = (byte)p.Load;          // ENHANCEMENT (Refinery): in a harvester, its load
         r.CopyTo(sol, 0x20);                                                 // $8602 is soldier +$20
         p.B[0] = 0;                                                          // $8300 sf (a4)
         for (var i = 0; i < 30; i++)                                         // $9DF6 -> MoveItemColumn $9E12, $214 = 0
