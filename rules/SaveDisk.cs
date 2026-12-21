@@ -44,7 +44,7 @@ public sealed class SaveDisk
             Encoding.ASCII.GetBytes("free*").CopyTo(d, SlotAt + s * SlotSize + NameAt);
         }
         Directory.CreateDirectory(_dir);
-        File.WriteAllBytes(PathOf(15), d);
+        WriteWhole(PathOf(15), d);
         return d;
     }
 
@@ -82,7 +82,9 @@ public sealed class SaveDisk
     }
 
     /// <summary>$1024A-$10290: the slot number goes in as a word at +0, the typed name at +$10 ('*'
-    /// ends it), file 15 is rewritten; $1047C writes the block as file 16 + slot.</summary>
+    /// ends it), file 15 is rewritten; $1047C writes the block as file 16 + slot. The remake writes the
+    /// block first and the directory last, each whole (WriteWhole): a write that fails or is cut leaves
+    /// the slot's old block and old name.</summary>
     public void Save(int slot, IReadOnlyList<byte> name, byte[] block)
     {
         var d = ReadDirectory() ?? throw new InvalidOperationException("no save directory: Init Disk first ($101C2)");
@@ -92,8 +94,8 @@ public sealed class SaveDisk
         var n = Math.Min(name.Count, NameMax);
         for (var i = 0; i < n; i++) d[o + NameAt + i] = name[i];
         d[o + NameAt + n] = (byte)'*';
-        File.WriteAllBytes(PathOf(15), d);
-        File.WriteAllBytes(PathOf(16 + slot), block);
+        WriteWhole(PathOf(16 + slot), block);
+        WriteWhole(PathOf(15), d);
     }
 
     /// <summary>The quick slot (the shell's easy_saves, F5 / F4): its own file, file 22 - none of
@@ -105,7 +107,29 @@ public sealed class SaveDisk
     public void SaveQuick(byte[] block)
     {
         Directory.CreateDirectory(_dir);
-        File.WriteAllBytes(PathOf(QuickFile), block);
+        WriteWhole(PathOf(QuickFile), block);
+    }
+
+    /// <summary>ENHANCEMENT: a file written whole or not at all - the bytes go to a temp file beside it
+    /// (name.tmp), flushed to the disk, then swapped in over the old one. A crash during the write leaves
+    /// the old file as it was (and a cut temp, overwritten by the next save).</summary>
+    static void WriteWhole(string path, byte[] bytes)
+    {
+        var tmp = path + ".tmp";
+        try
+        {
+            using (var f = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+            {
+                f.Write(bytes);
+                f.Flush(flushToDisk: true);
+            }
+            File.Move(tmp, path, overwrite: true);
+        }
+        catch
+        {
+            try { File.Delete(tmp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+            throw;
+        }
     }
 
     /// <summary>The quick slot's block, or null when no quick save has been made.</summary>

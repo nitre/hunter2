@@ -303,10 +303,17 @@ public static class SaveGame
     /// it as a new game does, then the save's globals, kills, soldier, log book and mission table go over
     /// it; the game starts at $23BE). The save holds neither $1AA nor $1CA, so they stay where the game
     /// that just ended left them: the caller passes that game's leftovers (a fresh boot passes none).
-    /// Throws when the checksum is wrong.</summary>
+    /// Throws InvalidDataException when the checksum is wrong or an extension block is damaged (one that
+    /// passes its sum but whose counts run past its end reads outside the array: a damaged save too).</summary>
     public static WorldState Read(GameData d, byte[] block, MachineLeftovers? leftovers = null, bool fixSpikes = false)
     {
-        var (mode, world, saved) = Parse(block) ?? throw new InvalidDataException("the saved game fails its checksum ($1056E)");
+        (GameMode, byte[], SavedGame)? parsed;
+        try { parsed = Parse(block); }
+        catch (Exception e) when (e is IndexOutOfRangeException or ArgumentException)
+        {
+            throw new InvalidDataException("an extension block is damaged", e);
+        }
+        var (mode, world, saved) = parsed ?? throw new InvalidDataException("the saved game fails its checksum ($1056E)");
         return StartState.For(mode, d, world, saved: saved, leftovers: leftovers, fixSpikes: fixSpikes);
     }
 }
