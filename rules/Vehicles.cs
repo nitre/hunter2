@@ -242,7 +242,12 @@ public static class Vehicles
         if (ExtraKinds.IsVehicle(type))
         {
             var m = e.W(0x9E); e.SetW(0x9E, e.W(0x24)); e.SetW(0x24, m);     // $2EA0 $2EE / $274
-            Messages.Show(s, 0xB539, type);                                  // $2EAE $2EB4 $C1B2: "boarded a X" (d0 = $254)
+            if (s.Ground.Road is not null && ScrRace.StartText is { } started)   // STUNTIN': a race's own first line, once, in its place
+            {
+                ScrRace.StartText = null;
+                s.Panel.Text.Say(started);
+            }
+            else Messages.Show(s, 0xB539, type);                             // $2EAE $2EB4 $C1B2: "boarded a X" (d0 = $254)
         }
         WeaponOnSetUp(s, e, d7);                                             // $2EBA $A34E
         return d7;

@@ -35,6 +35,9 @@ public static class ScrRace
 
     /// <summary>Hunter's car and jeep types (docs/data/maps): the body an AI car is drawn as - the physics is the same.</summary>
     public const int Car = 0x01, Jeep = 0x0D;
+    /// <summary>The message box's line as he is put in his car at a race's start, in place of "boarded a car" (the shell sets
+    /// it for a league race or a practice; shown once, then null).</summary>
+    public static string? StartText { get; set; }
 
     /// <summary>The opponent's body: the one the player is not in.</summary>
     public static int Other(int body) => body == Jeep ? Car : Jeep;

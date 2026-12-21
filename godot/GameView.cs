@@ -157,6 +157,11 @@ public partial class GameView : Node2D
         // STUNTIN': the league's car or jeep parked at the start (HUNTER_SCR_CAR=jeep for checks)
         ScrIsland.Body = scrTrack >= 0 && (System.Environment.GetEnvironmentVariable("HUNTER_SCR_CAR") == "jeep"
             || (ScrLeagueRun.Race is not null || ScrLeagueRun.Practice) && ScrLeagueRun.League.Car == ScrRace.Jeep) ? ScrRace.Jeep : ScrRace.Car;
+        // STUNTIN': what the message box says as the race starts (rules ScrRace.StartText, in place of "boarded a car")
+        ScrRace.StartText = scrTrack < 0 || loaded is not null || demo ? null
+            : ScrLeagueRun.Race is { } coming ? $"You've started {ScrIsland.Tracks[scrTrack]} vs {coming.Name} in Division {ScrLeague.DivisionNames[ScrLeagueRun.League.PlayerDivision]}, round {ScrLeagueRun.League.Round + 1} of {ScrLeague.Rounds}"
+            : ScrLeagueRun.Practice ? $"You've started practice on {ScrIsland.Tracks[scrTrack]}" : null;
+        startTextDue = ScrRace.StartText;
         ushort? groundSeed = null;
         if (loaded is null && !demo && Settings.FinerGround > 0)
         {
@@ -424,6 +429,7 @@ public partial class GameView : Node2D
     const double ChaseClear = 200 * RacingKit.Size;
     bool chasing, scrCameraDue;
     bool scrDriven;                                               // STUNTIN': he has been in his race car this game (Real3DFrame's shadows)
+    string? startTextDue;                                         // STUNTIN': the race's first message, until the log has said it was shown
     float chaseTurn;
     /// <summary>STUNTIN's in-car view (V switches, and is kept as STUNTIN VIEW): the original's only view. The start:
     /// HUNTER_SCR_VIEW=car in the car, chase / corner / behind (checks and films) the chase camera, unset the setting.</summary>
@@ -1825,6 +1831,7 @@ public partial class GameView : Node2D
         // Not in STUNTIN's in-car view (little of them shows from the seat; the sun's pictures are then never made or drawn -
         // the flat shadow pass takes their place, as with shadows not REAL)
         // (from a track game's first frame, before the race has put him in his car: else the pictures were made, then dropped)
+        if (startTextDue is not null && ScrRace.StartText is null) { GD.Print($"HUNTER: race start message shown at blank {play.State.BlankCount}: {startTextDue}"); startTextDue = null; }
         var inHisCar = ScrDrive.Takes(play.State, play.State.Entities.All[0], 0);
         scrDriven |= inHisCar;
         real3d.Gpu.RealShadows = play.OwnShadows && !(inCar && !Demo && ScrTrack >= 0 && (inHisCar || !scrDriven));

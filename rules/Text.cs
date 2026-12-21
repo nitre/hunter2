@@ -83,6 +83,23 @@ public sealed class Text
     /// <summary>$C1B2: format then print.</summary>
     public void Printf(int template, params int[] args) => Print(Format(template, args));
 
+    /// <summary>A message of our own (not one of the game's templates), printed as the game prints its own - from a new
+    /// line - and broken BETWEEN WORDS where a line would pass the window's edge (Print breaks mid-word and loses the letter).</summary>
+    public void Say(string words)
+    {
+        var lines = new System.Collections.Generic.List<string>();
+        var line = "";
+        foreach (var word in words.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var longer = line.Length == 0 ? word : line + " " + word;
+            if (line.Length > 0 && Measure(System.Text.Encoding.ASCII.GetBytes(longer), 0, '*') > _width - 7) { lines.Add(line); line = word; }
+            else line = longer;
+        }
+        if (line.Length > 0) lines.Add(line);
+        X = 0;
+        Print(System.Text.Encoding.ASCII.GetBytes(string.Concat(lines.Select(l => "]" + l)) + "*"));
+    }
+
     /// <summary>$C1BA: print bytes (up to '*') at the text cursor.</summary>
     public void Print(byte[] text)
     {
