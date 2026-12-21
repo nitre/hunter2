@@ -395,7 +395,7 @@ public sealed class Screens
     {
         var v = new View();
         Array.Copy(_sc.Pixels, v.Pixels, v.Pixels.Length);
-        _s.Log.DrawMarks(v, _s.Entities.All[ScreenPlayer], _s.Graves ? _s.GraveStore : null);
+        _s.Log.DrawMarks(v, _s.Entities.All[ScreenPlayer], _s.Graves ? Graves.OnFace(_s) : null);
         Array.Copy(v.Pixels, _sc.Pixels, v.Pixels.Length);
     }
 

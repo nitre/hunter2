@@ -24,7 +24,7 @@ public sealed record FineSpec(int N, int Num, int Den, ushort? Seed = null, int 
 
 /// <summary>One grave of a save's extension block as it was read (the store goes back to
 /// WorldState.GraveStore on a load).</summary>
-public sealed record SavedGrave(int Number, int X, int Y, int Z, byte Heading, bool Placed, int Offset, bool Taken = false)
+public sealed record SavedGrave(int Number, int X, int Y, int Z, byte Heading, bool Placed, int Offset, bool Taken = false, int Face = Planet.WorldFace)
 {
     public readonly int[] Counts = new int[30];
 }
@@ -174,7 +174,7 @@ public static class SaveGame
         block.Length <= Size ? null : Segments(block).Where(t => t.Tag == PlanetSave.Tag).Select(t => PlanetSave.Parse(t.Seg)).FirstOrDefault();
 
     /// <summary>The extension block (only with roomy_memory or graves on), byte by byte:
-    ///   +$00  8  tag "HUNTRMY1"
+    ///   +$00  8  tag "HUNTRMY2" (an older save's "HUNTRMY1" differs only in the kill counts' type: one byte)
     ///   +$08  4  payload length L, big-endian (from +$0C to the block's end, checksum included)
     ///   +$0C  L  the payload (see below), padded to an even byte count with 0
     ///   +$0C+L-2  2  checksum: every big-endian word of the payload, summed, low 16 bits
@@ -183,12 +183,14 @@ public static class SaveGame
     ///   2  F, then F entries of (2 grid record offset, 1 fuel low byte)
     ///   2  O, then O cells of (2 cell base offset, 1 record count, count x 17 record bytes: the 16 a grid
     ///      slot holds plus the fuel low byte at +$10)
-    ///   2  K, then K entries of (1 type, 4 count, big-endian)
+    ///   2  K, then K entries of (2 type, 4 count, big-endian) - HUNTRMY1: (1 type, 4 count)
     ///   2  B, then B entries of (2 building-table record offset, 1 fuel low byte) - things left inside buildings
-    ///   2  G, then G entries of (2 grave number, 2 X, 2 Y, 2 Z, 1 heading, 1 placed flag, 2 grid record
+    ///   2  G, then G entries of (2 grave number, 2 X, 2 Y, 2 Z, 1 heading, 1 state, 2 grid record
     ///      offset when placed, 30 x 2 the carried counts) - the graves store; present only with graves on, absent
-    ///      in older extensions (a load then has no graves). The placed grave's own grid record rides
-    ///      the original's block: this section only carries the kit and the waiting ones.
+    ///      in older extensions (a load then has no graves). The state byte: low nibble 0 waiting, 1 placed,
+    ///      2 taken; high nibble the face the grave lies on (PLANET; 0, the played world, in a save from before it).
+    ///      The placed grave's own grid record rides the original's block (the played world's) or the planet's
+    ///      block (any other face's): this section only carries the kit and the waiting ones.
     ///   12 FINER GROUND only: (2 N, 2 factor numerator, 2 denominator, 2 the detail's seed, 2 Vista's dimension, 2 the
     ///      hold) - the fine store's spec, rebuilt at the load from it and the world's seed; the graves count before it
     ///      is then always written (0 with graves off). The last three ride since GROUND SEED / RELIEF (2026-11-11): a
@@ -219,7 +221,8 @@ public static class SaveGame
             {
                 Two(g.Number); Two(g.X); Two(g.Y & 0xFFFF); Two(g.Z);
                 p.Add(g.Heading);
-                p.Add((byte)(g.Taken ? 2 : g.Placed ? 1 : 0));               // 0 waiting, 1 placed, 2 taken (emptied by a touch)
+                p.Add((byte)(g.Face << 4 | (g.Taken ? 2 : g.Placed ? 1 : 0)));   // low nibble 0 waiting, 1 placed, 2 taken (emptied by
+                                                                             // a touch); high nibble the face (PLANET)
                 Two(g.Placed ? g.Offset : 0);
                 for (var i = 0; i < 30; i++) Two(g.Counts[i]);
             }
@@ -261,8 +264,8 @@ public static class SaveGame
         if (block.Length - 2 - p >= 2)                                       // the graves section (absent in older extensions)
             for (var n = Two(); n > 0; n--)
             {
-                int number = Two(), x = Two(), y = (short)Two(), z = Two(); var heading = block[p++]; var state = block[p++];
-                var g = new SavedGrave(number, x, y, z, heading, state != 0, Two(), state == 2);
+                int number = Two(), x = Two(), y = (short)Two(), z = Two(); var heading = block[p++]; int state = block[p] & 15, face = block[p++] >> 4;
+                var g = new SavedGrave(number, x, y, z, heading, state != 0, Two(), state == 2, face);   // face 0 in a save from before it
                 for (var i = 0; i < 30; i++) g.Counts[i] = Two();
                 graves.Add(g);
             }

@@ -575,14 +575,9 @@ public static class StartState
                 foreach (var g in ex.Graves ?? [])                           // ENHANCEMENT (graves): the store rides the
                 {                                                            // extension; with the setting off it stays inert
                     var grave = new Grave { Number = g.Number, X = g.X, Y = g.Y, Z = g.Z, Heading = (byte)g.Heading,
-                        Placed = g.Placed, Offset = g.Offset, Counts = [.. g.Counts], Taken = g.Taken };
-                    if (grave.Placed && !grave.Taken)                        // where is its record now? A save writes a
-                    {                                                        // live grave back into its cell's first free
-                        grave.Offset = Graves.FindRecord(s, s.Grid, grave);  // slot - found there, it stays; not found
-                        grave.Placed = grave.Offset != -1;                   // (none written back): wait, the retry places
-                    }                                                        // it. A taken grave never comes back.
-                    s.GraveStore.Add(grave);
-                }
+                        Placed = g.Placed, Offset = g.Offset, Counts = [.. g.Counts], Taken = g.Taken, Face = g.Face };
+                    s.GraveStore.Add(grave);                                 // its record is looked up once every face is
+                }                                                            // back (Graves.FindAfterLoad, below)
             }
             for (var ch = 3; ch >= 0; ch--) s.Channels.Set(1, ch, 0);   // the game before it ended with ResetChannels ($24DA)
             (s.Flags0A7, s.Flags0A4) = (saved.FlagsA7, saved.FlagsA4);   // $99 / $A7 / $A4 as saved ($10510-$1051C)
@@ -649,7 +644,8 @@ public static class StartState
         if (sandIsland && saved is null) { ShaiHulud.Start(s.Planet!); Refinery.NewGame(s); }
         if (scrTrack >= 0 && saved is null) ScrIsland.Start(s.Planet!);
         if (s.Planet is { } built && saved?.Planet is { } sp) built.Restore(sp);   // PLANET (saves): every face as it was, then the face it was on   // ENHANCEMENT (PLANET): the five faces round this one,
-        return s;                                                  // the folds stitched, the sampler routed (after the
+        if (saved is not null) Graves.FindAfterLoad(s);            // ENHANCEMENT (graves): each grave's record on its own face
+        return s;                                                 // the folds stitched, the sampler routed (after the
     }                                                              // spawn: the start is never at a fold)
 
     /// <summary>The record a game made from the menus: the program's, named "Trigger Happy" ($86E2, what the

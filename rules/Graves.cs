@@ -5,6 +5,8 @@ namespace Hunter.Rules;
 public sealed class Grave
 {
     public int Number, X, Y, Z;
+    public int Face;                                                         // ENHANCEMENT (PLANET): the face it lies on (X/Z are in
+                                                                             // that face's frame); Planet.WorldFace without the planet
     public byte Heading;
     public int[] Counts = new int[30];
     public bool Placed;
@@ -41,7 +43,7 @@ public static class Graves
         var x = e.UW(0x4A);
         var z = e.UW(0x4E);
         var sea = (s.Status216 & 4) != 0 || InWater(s, x, z);                // $216 bit 2 ($B072), $36D2
-        var g = new Grave { Number = s.GraveStore.Count, X = x, Y = e.W(0x4C), Z = z, Heading = e.B[0x7E] };
+        var g = new Grave { Number = s.GraveStore.Count, X = x, Y = e.W(0x4C), Z = z, Heading = e.B[0x7E], Face = CurrentFace(s) };
         var t = s.PlayerAt(player).Items;                                    // mp_life: the dying player's own pack
         for (var i = 0; i < 30; i++)
         {
@@ -85,26 +87,42 @@ public static class Graves
         return s.Models.U(o + 8) >> 1;
     }
 
+    /// <summary>The face the game is on now (Planet.Current), Planet.WorldFace without the planet.</summary>
+    public static int CurrentFace(WorldState s) => s.Planet?.Current ?? Planet.WorldFace;
+
+    /// <summary>The store's graves on the face the game is on (the map's marks: X/Z are in that face's frame).</summary>
+    public static IEnumerable<Grave> OnFace(WorldState s) => s.GraveStore.Where(g => g.Face == CurrentFace(s));
+
+    /// <summary>ENHANCEMENT (PLANET): the grid and roomy extras of the grave's own face - the state's own without the
+    /// planet (or for a face the planet does not have); with it, that face's (the current face's are the state's own by
+    /// reference, the others wait in Planet.Faces).</summary>
+    static (byte[] Grid, Dictionary<int, byte> FuelLow, Dictionary<int, List<byte[]>> Overflow) World(WorldState s, Grave g) =>
+        s.Planet is { } p && g.Face >= 0 && g.Face < p.Faces.Length && p.Faces[g.Face] is { } f
+            ? (f.Grid, f.FuelLow, f.Overflow)
+            : (s.Grid, s.FuelLow, s.Overflow);
+
     /// <summary>Offset of a grave whose record sits in its cell's overflow list (roomy memory), not a grid slot.</summary>
     public const int InOverflow = -2;
 
     /// <summary>The $7C record into the first free slot of the death spot's cell (the same cell and
     /// layout Objects.WriteBack $82BA/$82D0 uses); a full cell with roomy memory puts it in the cell's
     /// overflow list, as WriteBack does (cap hunt 2026-11-02: it waited for ever in a busy fuller-world
-    /// cell). With roomy memory off a full cell leaves it waiting in the store.</summary>
+    /// cell). With roomy memory off a full cell leaves it waiting in the store. With the planet the cell is on the
+    /// grave's own face (World), wherever the game is now.</summary>
     static void Place(WorldState s, Grave g)
     {
+        var w = World(s, g);
         var cell = ((g.Z >> 1) & 0x7800) + ((g.X >> 5) & 0x780);             // $82BA
         for (var k = 0; k < 8; k++)
         {
             var r = cell + k * 16;
-            if ((s.Grid[r] | s.Grid[r + 1]) != 0) continue;
+            if ((w.Grid[r] | w.Grid[r + 1]) != 0) continue;
             WriteRecord(s, r, g);
             Placed(s, g, r);
             return;
         }
         if (!s.RoomyMemory) return;
-        if (!s.Overflow.TryGetValue(cell, out var list)) s.Overflow[cell] = list = [];
+        if (!w.Overflow.TryGetValue(cell, out var list)) w.Overflow[cell] = list = [];
         var rec = new byte[17];                                              // the slot's 16 bytes and the number's low half
         WriteRecord(s, rec, 0, g);                                           // (+$10, as WriteBack keeps a fuel low byte)
         rec[0x10] = (byte)g.Number;
@@ -116,7 +134,8 @@ public static class Graves
     {
         g.Placed = true;
         g.Offset = offset;
-        if (s.VultureGraves) VultureGraves.Summon(s, g);                     // ENHANCEMENT (vulture_graves): a new grave draws its pair
+        if (s.VultureGraves && g.Face == CurrentFace(s))                     // ENHANCEMENT (vulture_graves): a new grave draws its pair -
+            VultureGraves.Summon(s, g);                                      // only on the face the game is on (the birds fly in its frame)
     }
 
     /// <summary>The 16 bytes a grid slot holds, kind word $0008 (class 8, offset 0 - Builder.Spawn
@@ -124,11 +143,13 @@ public static class Graves
     /// number as the whole fuel word (xf_graves_wrap): with roomy memory on, the high half in the
     /// fuel byte +$D (spawning into +$34) and the low half in roomy's FuelLow for the slot
     /// (spawning into +$35 - the channel parked fuel already uses), so numbers past 255 no longer
-    /// wrap; with roomy off (original-only runs) the number keeps today's one byte +$D.</summary>
+    /// wrap; with roomy off (original-only runs) the number keeps today's one byte +$D. The slot is in the grave's
+    /// own face's grid (World).</summary>
     public static void WriteRecord(WorldState s, int r, Grave g)
     {
-        WriteRecord(s, s.Grid, r, g);
-        if (s.RoomyMemory) s.FuelLow[r] = (byte)g.Number;
+        var w = World(s, g);
+        WriteRecord(s, w.Grid, r, g);
+        if (s.RoomyMemory) w.FuelLow[r] = (byte)g.Number;
     }
 
     // the 16 bytes into a grid slot or an overflow record at r
@@ -162,33 +183,65 @@ public static class Graves
     /// FuelLow entry itself, not the setting: a load hunts records before the Play's settings land
     /// (StartState.For runs in the constructor, the properties after it), and a run with the
     /// setting off never writes a FuelLow entry at all.</summary>
-    static int RecordNumber(WorldState s, byte[] grid, int r) =>
-        s.FuelLow.TryGetValue(r, out var low) ? grid[r + 0x0D] << 8 | low : grid[r + 0x0D];
+    static int RecordNumber(byte[] grid, Dictionary<int, byte> fuelLow, int r) =>
+        fuelLow.TryGetValue(r, out var low) ? grid[r + 0x0D] << 8 | low : grid[r + 0x0D];
 
     /// <summary>Whether the grave's $7C record still sits in the grid at its offset (kind word and
     /// number). A save taken while the grave's entity is live keeps no record - the spawner cleared
     /// the slot when the grave spawned - so a load marks such a grave waiting again (StartState.For)
-    /// and the retry puts the record back: a grave is never lost to a save either.</summary>
-    public static bool RecordIsThere(WorldState s, byte[] grid, Grave g) =>
-        g.Offset >= 0 && grid[g.Offset] == 0 && grid[g.Offset + 1] == 8 && RecordNumber(s, grid, g.Offset) == g.Number;
+    /// and the retry puts the record back: a grave is never lost to a save either. The grid is the
+    /// grave's own face's (World).</summary>
+    public static bool RecordIsThere(WorldState s, Grave g)
+    {
+        var (grid, fuelLow, _) = World(s, g);
+        return g.Offset >= 0 && grid[g.Offset] == 0 && grid[g.Offset + 1] == 8 && RecordNumber(grid, fuelLow, g.Offset) == g.Number;
+    }
 
     /// <summary>The grave's record anywhere in its cell (a save writes live things back into the first
     /// free slot of their cell, $33E6 -> $82BA, which need not be the slot the grave first had):
-    /// its offset, or -1. Searching the whole cell is what keeps a load from placing a second grave.</summary>
-    public static int FindRecord(WorldState s, byte[] grid, Grave g)
+    /// its offset, or -1. Searching the whole cell is what keeps a load from placing a second grave.
+    /// The cell is on the grave's own face (World: its grid and overflow), so a load looks only after
+    /// the planet's faces are restored.</summary>
+    public static int FindRecord(WorldState s, Grave g)
     {
+        var (grid, fuelLow, overflow) = World(s, g);
         var cell = ((g.Z >> 1) & 0x7800) + ((g.X >> 5) & 0x780);             // $82BA
         for (var k = 0; k < 8; k++)
         {
             var r = cell + k * 16;
-            if (grid[r] == 0 && grid[r + 1] == 8 && RecordNumber(s, grid, r) == g.Number
+            if (grid[r] == 0 && grid[r + 1] == 8 && RecordNumber(grid, fuelLow, r) == g.Number
                 && (grid[r + 6] << 8 | grid[r + 7]) == g.X && (grid[r + 10] << 8 | grid[r + 11]) == g.Z) return r;
         }
-        if (s.Overflow.TryGetValue(cell, out var list))                      // roomy memory: Place or a write-back put it past the 8
+        if (overflow.TryGetValue(cell, out var list))                        // roomy memory: Place or a write-back put it past the 8
             foreach (var rec in list)
                 if (rec[0] == 0 && rec[1] == 8 && (rec[0x0D] << 8 | rec[0x10]) == g.Number
                     && (rec[6] << 8 | rec[7]) == g.X && (rec[10] << 8 | rec[11]) == g.Z) return InOverflow;
         return -1;
+    }
+
+    /// <summary>A load (StartState.For, after the planet's faces are restored): where is each placed grave's record
+    /// now? A save writes a live grave back into its cell's first free slot - found there (FindRecord, on the grave's
+    /// own face), it stays; not found (none written back): it waits and the retry places it. A taken grave never
+    /// comes back. With the planet, a grave not on its face is looked for on the others too: a save from before the
+    /// face rode it reads every grave as the played world's, wherever it lay (numbers are unique, so a record with
+    /// the grave's number and spot on another face is that grave).</summary>
+    public static void FindAfterLoad(WorldState s)
+    {
+        foreach (var g in s.GraveStore)
+        {
+            if (!g.Placed || g.Taken) continue;
+            g.Offset = FindRecord(s, g);
+            if (g.Offset == -1 && s.Planet is { } p)
+                for (var f = 0; f < p.Faces.Length && g.Offset == -1; f++)
+                {
+                    if (f == g.Face || p.Faces[f] is null) continue;
+                    var was = g.Face;
+                    g.Face = f;
+                    g.Offset = FindRecord(s, g);
+                    if (g.Offset == -1) g.Face = was;
+                }
+            g.Placed = g.Offset != -1;
+        }
     }
 
     /// <summary>Where the next soldier starts (Respawn $2E28, graves on, paid death): the mode's own

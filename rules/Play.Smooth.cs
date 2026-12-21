@@ -77,7 +77,7 @@ public sealed partial class Play
         _objects.PlaceForPicture(s.Entities, s.Camera);
         View.Clear();
         s.Ground.Draw(View, _raster, s.Camera, row => _objects.DrawRow(View, s.Camera, s.Entities, row));
-        if (s.MapMarks) s.Log.DrawMarks(View, s.Entities.All[0], s.Graves ? s.GraveStore : null);   // as Play.Draw: the graves too
+        if (s.MapMarks) s.Log.DrawMarks(View, s.Entities.All[0], s.Graves ? Rules.Graves.OnFace(s) : null);   // as Play.Draw: the graves too
         (_pictureCamera, _pictureAt) = (s.Camera, s.BlankCount);
         PutBack();
         s.Camera = camera;
