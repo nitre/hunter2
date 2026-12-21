@@ -4,7 +4,7 @@ namespace Hunter.Rules;
 /// face's harvest. Planting is the face's own (Plant, from its seed, at Planet.Build): fields of spice flowers
 /// (ExtraKinds.SpiceFlower) on open sand, never on rock, and one empty harvester (ExtraKinds.Harvester) parked on the
 /// sand nearest the edge the played world joins. Driving the harvester into a spice flower takes it (Touch): the flower
-/// is gone, WorldState.Spice goes up one, the line says so. Nothing else picks them - on foot, in any other vehicle, a
+/// is gone, that harvester's own load (Entity.Load) goes up one, the line says so. Nothing else picks them - on foot, in any other vehicle, a
 /// shot: it goes through them as through any flower. Selling it, the HQ and the rest of Dune II's economy are later
 /// (docs/extras.md, DUNE II EXTRAS).</summary>
 public static class Spice
@@ -146,22 +146,22 @@ public static class Spice
     public static bool IsFlower(Entity e) => e.Alive && e.W(4) == ExtraKinds.SpiceFlower;
 
     /// <summary>A touch with a spice flower (Collisions.Respond, before anything else it does). A harvester takes it -
-    /// the flower's record freed, no wreck; Spice + 1 and the line says so. Anything else: nothing, it goes through.
-    /// True when the pair was a spice flower's (the touch is handled).</summary>
+    /// the flower's record freed, no wreck; that harvester's Load + 1 and the line says so. Anything else: nothing, it goes
+    /// through. True when the pair was a spice flower's (the touch is handled).</summary>
     public static bool Touch(WorldState s, Entity a, Entity b)
     {
         var (flower, other) = IsFlower(a) ? (a, b) : IsFlower(b) ? (b, a) : (null, null);
         if (flower is null) return false;
         if (other!.W(4) != ExtraKinds.Harvester) return true;                // through it, as through any flower
-        if (s.Spice >= Refinery.Capacity)                                    // Refinery: a full harvester takes no more (said once, till it has room again)
+        if (other.Load >= Refinery.Capacity)                                 // Refinery: a full harvester takes no more (said once, till one has room again)
         {
             if (!s.SpiceFullTold) { s.SpiceFullTold = true; s.Panel.Text.Print(System.Text.Encoding.ASCII.GetBytes("]The harvester is full*")); }
             return true;
         }
         s.SpiceFullTold = false;
         flower.B[0] = 0;
-        s.Spice++;
-        s.Panel.Text.Print(System.Text.Encoding.ASCII.GetBytes($"]You have {s.Spice} {Refinery.Stuff}*"));   // a new line, as the game's own ("]" is table 0's first)
+        other.Load++;
+        s.Panel.Text.Print(System.Text.Encoding.ASCII.GetBytes($"]You have {other.Load} {Refinery.Stuff}*"));   // a new line, as the game's own ("]" is table 0's first)
         return true;
     }
 }

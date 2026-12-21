@@ -824,7 +824,8 @@ public partial class GameView
                 if (play.State.Planet is not { } pl0) return "ERROR no planet";
                 var sp = Hunter.Rules.SaveGame.ParsePlanet(play.SaveInPlay());
                 if (sp is null) return "ERROR no planet block";
-                var words = $"load {sp.Spice & 0xFFFF} bank {sp.Spice >> 16} shelf {(sp.Shelf is null ? "none" : string.Join(' ', sp.Shelf))}";
+                var loads = play.State.Entities.All.Where(e => e.Alive && e.W(4) == Hunter.Rules.ExtraKinds.Harvester).Select(e => e.Load);
+                var words = $"load {string.Join(',', loads)} bank {sp.Spice >> 16} shelf {(sp.Shelf is null ? "none" : string.Join(' ', sp.Shelf))}";
                 if (a.Length > 1 && a[1] == "restore")
                 {
                     play.State.SpiceBank = play.State.SpiceKnockers = 0; System.Array.Clear(play.State.ShelfStock); pl0.Knockers.Clear();

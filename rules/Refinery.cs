@@ -1,10 +1,10 @@
 namespace Hunter.Rules;
 
 /// <summary>ENHANCEMENT, NOT THE ORIGINAL: THE REFINERY on the sand island (Wormie).
-/// - THE LOAD: the harvester carries what it picks (WorldState.Spice, up to Capacity; a full one takes no more). Taken by the
-///   worm, its load goes with it (Planet.WormPass).
+/// - THE LOAD: each harvester carries what it picks, its own (Entity.Load, up to Capacity; a full one takes no more). Taken
+///   by the worm, its load goes with it (Planet.WormPass); the other harvesters keep theirs.
 /// - THE REFINERY: a stores building ($95, the game's own type, so its door, its name and its screen are the game's) north of
-///   the start (Spot; Spice.Plant puts it there). A harvester brought within Radius of it with MinLoad or more aboard is
+///   the start (Spot; Spice.Plant puts it there). Each harvester brought within Radius of it with MinLoad or more aboard is
 ///   unloaded: Pay credits each into WorldState.SpiceBank. With less it is told how much it takes.
 /// - THE SHELF: walk in its door and the stores' own screen opens (Store). On the sand face it sells OUR OWN GOODS, not the
 ///   munitions (Goods, nine cells as the stores' grid has): THE KNOCKER and eight machines. A click on the bottom row buys
@@ -59,41 +59,44 @@ public static class Refinery
         return (x, z + North);
     }
 
-    /// <summary>A new game on the sand island: the shelf full, nothing banked, aboard or carried.</summary>
+    /// <summary>A new game on the sand island: the shelf full, nothing banked or carried (the harvesters start empty:
+    /// their records' byte $0F is 0).</summary>
     public static void NewGame(WorldState s)
     {
         for (var i = 0; i < Goods.Length; i++) s.ShelfStock[i] = Goods[i].Stock;
-        s.Spice = s.SpiceBank = s.SpiceKnockers = s.ShelfDelivered = 0;
+        s.SpiceBank = s.SpiceKnockers = s.ShelfDelivered = 0;
         Array.Clear(s.SpiceBought);
     }
 
+    /// <summary>The powdey aboard the live harvesters, all of them together (the store's screen; parked far off, written
+    /// back to the grid, they are not counted).</summary>
+    public static int Aboard(WorldState s) => s.Entities.All.Where(e => e.Alive && e.W(4) == ExtraKinds.Harvester).Sum(e => e.Load);
+
     public static void Say(WorldState s, string line) => s.Panel.Text.Print(System.Text.Encoding.ASCII.GetBytes("]" + line + "*"));
 
-    /// <summary>Once a pass on the sand face (Planet.Pass): a live harvester within Radius of the refinery is unloaded when it
-    /// has MinLoad or more; with less, it is told once as it comes in.</summary>
+    /// <summary>Once a pass on the sand face (Planet.Pass): each live harvester within Radius of the refinery with MinLoad or
+    /// more aboard is unloaded, its own load paid for; one with less is told once, as harvesters first come in.</summary>
     public static void Pass(WorldState s)
     {
         if (!Here(s)) return;
         var (rx, rz) = Spot(s.Planet!.Faces[s.Planet.Current].Sand!);
-        var near = false;
+        bool near = false, paid = false, little = false;
         foreach (var e in s.Entities.All)
         {
             if (!e.Alive || e.W(4) != ExtraKinds.Harvester) continue;
-            if (Math.Max(Math.Abs(e.UW(0x4A) - rx), Math.Abs(e.UW(0x4E) - rz)) <= Radius) { near = true; break; }
+            if (Math.Max(Math.Abs(e.UW(0x4A) - rx), Math.Abs(e.UW(0x4E) - rz)) > Radius) continue;
+            near = true;
+            if (e.Load <= 0) continue;
+            if (e.Load < MinLoad) { little = true; continue; }
+            s.SpiceBank = Math.Min(MaxBank, s.SpiceBank + e.Load * Pay);
+            Say(s, $"{e.Load} {Stuff} processed: {s.SpiceBank} credits");
+            e.Load = 0;
+            paid = true;
         }
         var came = near && !s.SpiceAtRefinery;
         s.SpiceAtRefinery = near;
-        if (!near || s.Spice <= 0) return;
-        if (s.Spice < MinLoad)
-        {
-            if (came) Say(s, $"The refinery takes {MinLoad} {Stuff} or more");
-            return;
-        }
-        var paid = s.Spice * Pay;
-        s.SpiceBank = Math.Min(MaxBank, s.SpiceBank + paid);
-        Say(s, $"{s.Spice} {Stuff} processed: {s.SpiceBank} credits");
-        s.Spice = 0;
-        s.SpiceFullTold = false;
+        if (paid) s.SpiceFullTold = false;
+        else if (came && little) Say(s, $"The refinery takes {MinLoad} {Stuff} or more");
     }
 
     /// <summary>K: a knocker into the sand where he stands - when he has one, and only on sand the worm can reach.</summary>

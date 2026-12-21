@@ -311,7 +311,6 @@ public sealed partial class Planet
             return;
         }
         var victim = all[taken];
-        if (victim.W(4) == ExtraKinds.Harvester) s.Spice = 0;               // Refinery: its load goes down with it
         if (taken < s.Players) victim.SetW(0x2A, -1);                       // the player: no energy left, the game's own end
         else
         {

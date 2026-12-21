@@ -202,7 +202,7 @@ public sealed class StorePicture
     {
         _clearText = false;
         Array.Clear(Screen.Pixels, 22 * 320, 140 * 320);
-        Label(0, 22, $"Credits {_s.SpiceBank}   Powdey aboard {_s.Spice}");
+        Label(0, 22, $"Credits {_s.SpiceBank}   Powdey aboard {Refinery.Aboard(_s)}");
         Label(0, 34, "Price and how many are left:");
         for (var k = 0; k < Refinery.Goods.Length; k++)
         {

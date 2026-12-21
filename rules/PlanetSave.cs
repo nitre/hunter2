@@ -19,7 +19,8 @@ public sealed record SavedFace(int Index, List<(int At, byte[] Rec)> Slots, Dict
 /// the roomy extension when there is one), laid out as that one: tag "HUNTPLN1", 4 payload length, the payload, a 2-byte
 /// word sum. The payload:
 ///   1  the face the game is on (the player's record in the original's block is in that face's frame)
-///   4  the spice: low word the load aboard (WorldState.Spice), high word the refinery's credits (SpiceBank), 4 the worms' meals, 2 the passes till the next worm
+///   4  the spice: low word 0 (an older save's one shared load; each harvester's own now rides its record's byte $0F),
+///      high word the refinery's credits (SpiceBank), 4 the worms' meals, 2 the passes till the next worm
 ///   4  W, then W bytes of the worm (Sandworm.Save; W = 0 none); the same for the departing worm
 ///   1  F, then F faces of (1 index, 2 S, S x (2 grid offset, 16 record bytes) - every slot with any byte set, emptied ones too, 2 fuel-low entries x (2 offset, 1 byte),
 ///      2 overflow cells x (2 cell offset, 1 count, count x 17 bytes)) - every grown face, all of its records
@@ -40,7 +41,7 @@ public static class PlanetSave
         void Four(int v) { Two(v >> 16); Two(v); }
         void Bytes(byte[]? b) { Four(b?.Length ?? 0); if (b is not null) p.AddRange(b); }
         p.Add((byte)planet.Current);
-        Four(s.SpiceBank << 16 | s.Spice & 0xFFFF); Four(planet.WormMeals); Two(planet.WormAway);   // Refinery: the bank rides the high word (0 in an older save)
+        Four(s.SpiceBank << 16); Four(planet.WormMeals); Two(planet.WormAway);   // Refinery: the bank rides the high word (0 in an older save), the low word 0
         Bytes(planet.Worm?.Save()); Bytes(planet.Departing?.Save());
         var grown = Enumerable.Range(0, Faces.Count).Where(i => i != Planet.WorldFace).ToList();
         p.Add((byte)grown.Count);
@@ -109,6 +110,26 @@ public sealed partial class Planet
     /// <summary>Passes till the next worm rises (for a save).</summary>
     public int WormAway => _wormAway;
 
+    /// <summary>Refinery: a save from before each harvester kept its own load holds one shared load (the spice word's low
+    /// half). It goes to the player's harvester when he is in one, else into byte $0F of the first harvester record on the
+    /// sand face's grid, then its overflow lists - at most Capacity. Runs before Enter: a spawn reads it from there.</summary>
+    void OldSharedLoad(int load)
+    {
+        if (load <= 0) return;
+        load = Math.Min(load, Refinery.Capacity);
+        var me = _s.Entities.All[0];
+        if (me.Alive && me.W(4) == ExtraKinds.Harvester) { me.Load = load; return; }
+        var i = Array.FindIndex(Faces, f => f.Sand is not null);
+        if (i < 0) return;
+        var face = Faces[i];
+        var (k0, k1) = ExtraKinds.RecordKind(ExtraKinds.Harvester);
+        for (var at = 0; at + 16 <= face.Grid.Length; at += 16)
+            if (face.Grid[at] == k0 && face.Grid[at + 1] == k1) { face.Grid[at + 0x0F] = (byte)load; return; }
+        foreach (var (_, list) in face.Overflow.OrderBy(kv => kv.Key))
+            foreach (var rec in list)
+                if (rec[0] == k0 && rec[1] == k1) { rec[0x0F] = (byte)load; return; }
+    }
+
     /// <summary>A save's planet back over the freshly built one (StartState.For): every grown face's records in place of the
     /// planted ones, the harvest and the worms, then the face the game was on - entered where the player stands.</summary>
     public void Restore(SavedPlanet saved)
@@ -122,7 +143,7 @@ public sealed partial class Planet
             face.FuelLow.Clear(); foreach (var (k, v) in f.FuelLow) face.FuelLow[k] = v;
             face.Overflow.Clear(); foreach (var (k, v) in f.Overflow) face.Overflow[k] = v;
         }
-        _s.Spice = saved.Spice & 0xFFFF;
+        OldSharedLoad(saved.Spice & 0xFFFF);
         _s.SpiceBank = saved.Spice >> 16 & 0x7FFF;
         Knockers.Clear();
         if (saved.Shelf is { } sh)                                           // Refinery: what he carries, the shelf, the planted knockers
