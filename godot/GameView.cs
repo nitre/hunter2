@@ -882,7 +882,8 @@ public partial class GameView : Node2D
     (double X, double Y, double Z)[]? carCorners;
 
     /// <summary>STUNTIN's crane (ScrDrive.Chains): four chains from the corners of the cage's top straight up ChainUp, pulled up
-    /// after the drop by the original's screen rows as the driver sees them; links of ChainLink height units, every other one turned a quarter. Colour words
+    /// after the drop by the original's screen rows as the driver sees them; ChainRings links one every ChainPitch rows (rows of
+    /// ChainPixel, twice that in height units), every other one turned a quarter, then a plain bar. Colour words
     /// as the road's (road.gdshader), world units (x, height, -z) as RoadMesh's.</summary>
     MultiMeshInstance3D? scrChains;
     MultiMesh? chainRows;
@@ -898,7 +899,8 @@ public partial class GameView : Node2D
     /// <summary>A chain let go (CraneStep): a hanging chain free at its foot - ChainNodes points ChainNodeGap world units apart
     /// up from the foot, each its way off the straight line across the ground (world units) and its speed; held still at the
     /// top of that stretch. The pull on each stretch is the weight under it (the foot's end slack, the top taut) under
-    /// ChainGravity (world units a second squared: gravity and the haul up together), ChainDamp of the speed lost a second.
+    /// ChainGravity (world units a second squared: gravity and the haul up together); ChainDamp the speed's loss rate (a
+    /// second: e^-0.8, about 55% of it lost).
     /// Small swings only: the links stay at their heights.</summary>
     const int ChainNodes = 32;
     const double ChainNodeGap = 6, ChainGravity = 360, ChainDamp = 0.8;
@@ -1291,8 +1293,9 @@ public partial class GameView : Node2D
     /// lifted as WheelCheck lifts it; between game steps at GpuWorld.Tween's place, lift and turn), each with its way off from
     /// the driver's eye: on the four corners of the cage's top (the front pair on the racer's front hooks - RacingKit.CraneFront,
     /// JeepKit.CraneFront: from the driver's eye about where the original's two chains are in its windscreen - the cage's top
-    /// is out of the in-car view).</summary>
-    (double X, double Y, double Z, double Far)[] ChainEnds(Entity e, int row, int model, bool jeep, bool between)
+    /// is out of the in-car view). hung: at that place and heading instead (ScrDrive.Chains, the car let go while out of view:
+    /// its roll, pitch, lift and body drop still the car's own now).</summary>
+    (double X, double Y, double Z, double Far)[] ChainEnds(Entity e, int row, int model, bool jeep, bool between, (double X, double Y, double Z, int Yaw)? hung = null)
     {
         var gpu = real3d!.Gpu;
         var k = jeep ? jeepCorners ??= Drawn(gpu.Store.Models[model]) : racerCorners ??= Drawn(gpu.Store.Models[model]);
@@ -1302,9 +1305,10 @@ public partial class GameView : Node2D
         var sz = SizeOf(model);
         double Ang(int word) => (ushort)word / 65536.0 * Math.Tau;
         double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
-        var slid = between && row < 16 && gpu.TweenPlace[row].W > 0.5f;
+        var slid = between && row < 16 && gpu.TweenPlace[row].W > 0.5f && hung is null;
         if (slid) (ra, pa, ya) = (gpu.TweenTurn[row].X / 256 * Math.Tau, gpu.TweenTurn[row].Y / 256 * Math.Tau, gpu.TweenTurn[row].Z / 256 * Math.Tau);
-        var at = slid ? (gpu.TweenPlace[row].X, gpu.TweenPlace[row].Y, gpu.TweenPlace[row].Z) : DrawnPlace(row);
+        if (hung is { } h) ya = Ang(h.Yaw);
+        var at = hung is { } p0 ? (p0.X, p0.Y, p0.Z) : slid ? (gpu.TweenPlace[row].X, gpu.TweenPlace[row].Y, gpu.TweenPlace[row].Z) : DrawnPlace(row);
         double baseY = at.Y - minY * sz + (slid ? gpu.TweenLift[row] : racerLift[row]);   // (the body's drop on its springs: off each point before the turn, as the card's)
         double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ;
         var on = new[] { (-side, maxY, front), (side, maxY, front), (-side, maxY, back), (side, maxY, back) };
@@ -1359,14 +1363,15 @@ public partial class GameView : Node2D
             var blank = st.BlankCount;
             if (d.Hanging || !chainEnds.ContainsKey(d))
             {
-                // held: on the car, taut - and each hook's speed across the ground (world units a second: 50 blanks), for the let-go
-                var now = Ends(e, row, model, jeep);
+                // held: on the car, taut - and each hook's speed across the ground (world units a second: 50 blanks), for the let-go;
+                // let go while out of view (none taken yet): where the car hung
+                var now = d.Hanging ? Ends(e, row, model, jeep) : ChainEnds(e, row, model, jeep, between: false, hung: (c.X, c.Y, c.Z, c.Yaw));
                 var speed = new (double X, double Z)[now.Length];
                 if (chainFeet.TryGetValue(d, out var f) && blank > f.Blank)
                     for (var i = 0; i < now.Length; i++) speed[i] = ((now[i].X - f.Was[i].X) * 50 / (blank - f.Blank), (now[i].Z - f.Was[i].Z) * 50 / (blank - f.Blank));
                 else if (chainFeet.TryGetValue(d, out f)) speed = f.Speed;
                 chainFeet[d] = ([.. now.Select(q => (q.X, q.Z))], blank, speed);
-                chainEnds[d] = (now, e.HeadingFine);
+                chainEnds[d] = (now, d.Hanging ? e.HeadingFine : c.Yaw);
                 chainSwings.Remove(d);
             }
             else if (!chainSwings.ContainsKey(d) && chainFeet.TryGetValue(d, out var feet))
@@ -1428,7 +1433,8 @@ public partial class GameView : Node2D
     /// <summary>One crane chain standing at the origin, heading 0 (chain.gdshader turns and places it): world units x, height,
     /// -z as the road's mesh, UV = the colour word and the light. The links are the original's ring - 10 of its pixels wide
     /// and 12 rows tall, its rim 2 (rows of 6 and 8 pixels, the two sides, 8 and 6) - one every ChainPitch rows, flat across
-    /// the car and along it in turn; past ChainRings of them one plain bar up to ChainUp.</summary>
+    /// the car and along it in turn; past ChainRings of them a plain bar up to ChainUp, in pieces a swing node tall as far
+    /// as the swing reaches.</summary>
     static ArrayMesh ChainMesh()
     {
         var v = new System.Collections.Generic.List<Vector3>();
@@ -1467,7 +1473,15 @@ public partial class GameView : Node2D
             Bar(at, ux, uz, -5, -3, 2, 10); Bar(at, ux, uz, 3, 5, 2, 10);
             Bar(at, ux, uz, -4, 4, 10, 11); Bar(at, ux, uz, -3, 3, 11, 12);
         }
-        Bar(at, 1, 0, -1, 1, 0, (ChainUp - at) / (2 * ChainPixel));
+        // the bar: a piece a swing node (chain.gdshader sways each vertex by the nodes round its height: ChainNodeGap world
+        // units, twice that in height units) up to the still top of the swing, then one piece on up to ChainUp
+        const double NodeRise = 2 * ChainNodeGap, SwingTop = ChainNodes * NodeRise;
+        for (var b = at; b < ChainUp; )
+        {
+            var t = b < SwingTop ? Math.Min((Math.Floor(b / NodeRise) + 1) * NodeRise, SwingTop) : ChainUp;
+            Bar(b, 1, 0, -1, 1, 0, (t - b) / (2 * ChainPixel));
+            b = t;
+        }
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = v.ToArray();
@@ -2441,8 +2455,9 @@ public partial class GameView : Node2D
         if (e is InputEventKey { Pressed: true, Echo: false } dk && settingsDebug) { DebugKey(dk); return; }   // the DEBUG page: the keys type the note (Esc alone is BACK), nothing else sees them
         if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F1 }) { ToggleHelp(); return; }  // F1 does nothing in the original's play
         // easy_saves: F5 quick saves to file 22, F4 loads it back (F9 is taken: pause on focus loss)
-        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F5 } && Settings.EasySaves) { QuickSave(); return; }
-        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F4 } && Settings.EasySaves) { QuickLoad(); return; }
+        // (not in a Stuntin' race)
+        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F5 } && Settings.EasySaves && ScrTrack < 0) { QuickSave(); return; }
+        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F4 } && Settings.EasySaves && ScrTrack < 0) { QuickLoad(); return; }
         if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Escape } && settingsScreen is not null) { SettingsBack(); return; }   // settings: Esc = BACK
         if (QuickPickKey(e)) return;
         if ((brief is not null || ending is not null) && Bindings.Pressed(e) is { } early)
@@ -2460,13 +2475,13 @@ public partial class GameView : Node2D
     }
 
     /// <summary>Hold the left stick click (or Tab) in play: the quick pick strip; let go to use the lit item.
-    /// Only while the game is in play, not on a screen or a menu.</summary>
+    /// Only while the game is in play, not on a screen or a menu, and not in a Stuntin' race.</summary>
     bool QuickPickKey(InputEvent e)
     {
         var down = e is InputEventJoypadButton { ButtonIndex: JoyButton.LeftStick } or InputEventKey { PhysicalKeycode: Key.Tab, Echo: false };
         if (!down) return false;
         var pressed = e is InputEventJoypadButton jb ? jb.Pressed : ((InputEventKey)e).Pressed;
-        if (pressed && !quickPick.Open && options is null && confirm is null && !DiskUp && brief is null && ending is null && play.Mode == PlayMode.Play)
+        if (pressed && !quickPick.Open && options is null && confirm is null && !DiskUp && brief is null && ending is null && play.Mode == PlayMode.Play && ScrTrack < 0)
             quickPick.Show();
         else if (!pressed && quickPick.Open && quickPick.Hide() is { } raw)
             play.KeyDown(raw);

@@ -210,15 +210,15 @@ public sealed partial class Real3DView : Node
         return ((float)elev, (float)(-System.Math.PI / 2 - az));
     }
 
-    /// <summary>A screen frame between two of the game's: the free camera and the lens's roll alone, on every material that
-    /// Frame gave them to (the rest of Frame's values stand).</summary>
+    /// <summary>A screen frame between two of the game's: the free camera, the sky's yaw and the lens's roll alone (the camera's
+    /// own and lens_roll), on the materials Frame gave them to (the rest of Frame's values stand).</summary>
     public void TweenCamera(FreeCamera free, float roll)
     {
         if (viewed is null || painted is null) return;
         camera.Rotation = new Vector3(0, 0, roll);
         Sky.SetShaderParameter("cloud_yaw", free.Yaw);
         foreach (var m in viewed) SetFree(m, free);
-        foreach (var m in painted) m.SetShaderParameter("tod_yaw", free.Yaw);
+        foreach (var m in painted) { m.SetShaderParameter("tod_yaw", free.Yaw); m.SetShaderParameter("lens_roll", roll); }   // the sky turned with the lens, as Frame
     }
 
     /// <summary>Each frame: the game's camera ($1548 = 2x, $1544 = 2z - distance, $0E = the eye height) and
