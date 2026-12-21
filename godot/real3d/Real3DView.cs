@@ -81,7 +81,7 @@ public sealed partial class Real3DView : Node
 
     /// <summary>A mesh of the shell's own in the card's world (STUNTIN's road): under the height-halving node, its material
     /// given the camera and palette every frame as the card's own are.</summary>
-    public void AddWorldMesh(MeshInstance3D mesh)
+    public void AddWorldMesh(GeometryInstance3D mesh)
     {
         world.AddChild(mesh);
         if (mesh.MaterialOverride is ShaderMaterial m) extras.Add(m);

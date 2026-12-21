@@ -743,15 +743,57 @@ public partial class GameView : Node2D
     /// <summary>STUNTIN's crane (ScrDrive.Chains): four chains from the corners of the cage's top straight up ChainUp, pulled up
     /// after the drop by the original's screen rows as the driver sees them; links of ChainLink height units, every other one turned a quarter. Colour words
     /// as the road's (road.gdshader), world units (x, height, -z) as RoadMesh's.</summary>
-    MeshInstance3D? scrChains;
+    MultiMeshInstance3D? scrChains;
+    MultiMesh? chainRows;
     (double X, double Y, double Z)[]? racerCorners, jeepCorners;
     readonly System.Collections.Generic.Dictionary<ScrDrive, ((double X, double Y, double Z, double Far)[] Ends, int Yaw)> chainEnds = [];
-    const int ChainDark = 0x444, ChainLight = 0x777;
-    const double ChainLink = 12, ChainWide = 3, ChainThick = 1, ChainUp = 1500;
-    /// <summary>The in-car view's own front pair of chains (CraneStep): world units ahead of the eye, and the original's
-    /// picture as angles - 88 columns to the side and 64 rows down from its window's middle, 32 of its angle units each.</summary>
-    const double ChainSeenAhead = 72;
-    static readonly double ChainSeenSide = Math.Tan(88 * 32 / 65536.0 * Math.Tau), ChainSeenDown = Math.Tan(64 * 32 / 65536.0 * Math.Tau);
+    const int ChainDark = 0x000, ChainLight = 0x777;                  // the original's link colours (its palette 0 and $F)
+    const double ChainUp = 1500;
+    /// <summary>The links (CraneStep): the original's picture pixel in world units - its 10 pixel link as wide from the driver's
+    /// eye as in its windscreen (a pixel is 32 of its angle units; the car's front hooks are 82 world units ahead of the eye) -,
+    /// the rows from one link to the next, and how many links are drawn as rings.</summary>
+    const double ChainPixel = 0.25;
+    const int ChainPitch = 8, ChainRings = 48, ChainMost = 64;   // (and the most chains drawn: 16 cars' four)
+    /// <summary>A chain let go (CraneStep): a hanging chain free at its foot - ChainNodes points ChainNodeGap world units apart
+    /// up from the foot, each its way off the straight line across the ground (world units) and its speed; held still at the
+    /// top of that stretch. The pull on each stretch is the weight under it (the foot's end slack, the top taut) under
+    /// ChainGravity (world units a second squared: gravity and the haul up together), ChainDamp of the speed lost a second.
+    /// Small swings only: the links stay at their heights.</summary>
+    const int ChainNodes = 32;
+    const double ChainNodeGap = 6, ChainGravity = 360, ChainDamp = 0.8;
+    sealed class ChainSwing
+    {
+        public readonly double[] Ux = new double[ChainNodes], Uz = new double[ChainNodes];
+        readonly double[] vx = new double[ChainNodes], vz = new double[ChainNodes];
+        int blank;
+        public ChainSwing(double speedX, double speedZ, int blank)
+        {
+            this.blank = blank;
+            for (var i = 0; i < ChainNodes; i++) { vx[i] = speedX * (1 - i / (double)ChainNodes); vz[i] = speedZ * (1 - i / (double)ChainNodes); }
+        }
+        /// <summary>On to this blank (50 a second), two steps a blank; at most a few blanks' worth after a pause.</summary>
+        public void Step(int now)
+        {
+            const double Dt = 0.01;
+            for (var n = Math.Min((now - blank) * 2, 10); n > 0; n--)
+            {
+                for (var i = 0; i < ChainNodes; i++)
+                {
+                    double up = ChainGravity * (i + 0.5) * ChainNodeGap, down = i == 0 ? 0 : ChainGravity * (i - 0.5) * ChainNodeGap;
+                    double nx = i + 1 < ChainNodes ? Ux[i + 1] : 0, nz = i + 1 < ChainNodes ? Uz[i + 1] : 0;
+                    double px = i > 0 ? Ux[i - 1] : 0, pz = i > 0 ? Uz[i - 1] : 0;
+                    vx[i] += ((up * (nx - Ux[i]) - down * (Ux[i] - px)) / (ChainNodeGap * ChainNodeGap) - ChainDamp * vx[i]) * Dt;
+                    vz[i] += ((up * (nz - Uz[i]) - down * (Uz[i] - pz)) / (ChainNodeGap * ChainNodeGap) - ChainDamp * vz[i]) * Dt;
+                }
+                for (var i = 0; i < ChainNodes; i++) { Ux[i] += vx[i] * Dt; Uz[i] += vz[i] * Dt; }
+            }
+            blank = now;
+        }
+    }
+    readonly System.Collections.Generic.Dictionary<ScrDrive, ChainSwing[]> chainSwings = [];
+    readonly System.Collections.Generic.Dictionary<ScrDrive, ((double X, double Z)[] Was, int Blank, (double X, double Z)[] Speed)> chainFeet = [];
+    readonly float[] chainSway = new float[ChainNodes * ChainMost * 2];
+    ImageTexture? chainSwayTex;
 
     /// <summary>STUNTIN's SPARKS: while a racer scrapes (racerScrape), sparks thrown from under its floor - anywhere along its
     /// underside (SparkAlong of its half length, SparkAcross of its half width), more the deeper the scrape - at a share of the
@@ -1078,7 +1120,7 @@ public partial class GameView : Node2D
     void CraneStep()
     {
         var st = play.State;
-        var hung = new System.Collections.Generic.List<((double X, double Y, double Z, double Far)[] Ends, int Yaw, double Rise)>();
+        var hung = new System.Collections.Generic.List<(ScrDrive Car, (double X, double Y, double Z, double Far)[] Ends, int Yaw, double Rise)>();
         var gpu = real3d!.Gpu;
         // the racers' drawn corners - those of their faces (a kit leaves the corners of the faces it takes off, unused: the jeep's
         // canvas top's stood over its cage), model units
@@ -1087,10 +1129,9 @@ public partial class GameView : Node2D
                 .Select(k => (m.Corners[k].X / (double)RacingKit.Fine, m.Corners[k].Y / (double)RacingKit.Fine, m.Corners[k].Z / (double)RacingKit.Fine))];
         // the chains' four ends on the car as the card draws it this frame (turned by its roll, pitch and heading, at its size,
         // lifted as WheelCheck lifts it), each with its way off from the driver's eye: on the four corners of the cage's top
-        // seen: the player's own car in the in-car view - its front pair where the original's two chains are in the windscreen
-        // (its picture's columns 72 and 248: ChainSeenSide either side of straight ahead; down to its window's bottom row:
-        // ChainSeenDown under the eye's level), ChainSeenAhead in front of the eye; the cage's top is out of that view
-        (double X, double Y, double Z, double Far)[] Ends(Entity e, int row, int model, bool jeep, bool seen)
+        // (the car racer's front pair on its deck's front corners, RacingKit.CraneFront: from the driver's eye where the
+        // original's two chains are in its windscreen - the cage's top is out of the in-car view)
+        (double X, double Y, double Z, double Far)[] Ends(Entity e, int row, int model, bool jeep)
         {
             var k = jeep ? jeepCorners ??= Drawn(gpu.Store.Models[model]) : racerCorners ??= Drawn(gpu.Store.Models[model]);
             double maxY = k.Max(q => q.Y), minY = gpu.Store.Models[model].Corners.Min(q => q.Y) / (double)RacingKit.Fine;
@@ -1101,14 +1142,9 @@ public partial class GameView : Node2D
             double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
             var at = DrawnPlace(row);
             double baseY = at.Y - minY * sz + racerLift[row] - racerBodyDrawn[row] * sz;
-            double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ, ey = jeep ? JeepHeadY : HeadY;
+            double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ;
             var on = new[] { (-side, maxY, front), (side, maxY, front), (-side, maxY, back), (side, maxY, back) };
-            if (seen)                                                // (model units: x and z doubled world units, all x its size)
-            {
-                // (a height unit shows as half a world unit across: the picture's units are x and z doubled, y whole)
-                double a = ChainSeenAhead * ChainSeenSide * 2 / sz, low = ey - ChainSeenAhead * ChainSeenDown * 2 / sz, ahead = ez + ChainSeenAhead * 2 / sz;
-                on[0] = (ex - a, low, ahead); on[1] = (ex + a, low, ahead);
-            }
+            if (!jeep) { var f = RacingKit.CraneFront; on[0] = (-f.X, f.Y, f.Z); on[1] = (f.X, f.Y, f.Z); }
             return [.. on.Select(p =>
             {
                 double x = p.Item1 * sz, y = p.Item2 * sz, z = p.Item3 * sz, c, s, t;
@@ -1123,21 +1159,37 @@ public partial class GameView : Node2D
         // car is not drawn and the chains alone hung in the sky. On the car while it hangs; after the drop where it hung
         void Take(ScrDrive d)
         {
-            if (d.Chains is not { } c || d.Entity is not { } e) { chainEnds.Remove(d); return; }
+            if (d.Chains is not { } c || d.Entity is not { } e) { chainEnds.Remove(d); chainFeet.Remove(d); chainSwings.Remove(d); return; }
             var row = st.Entities.All.ToList().IndexOf(e);
             if (row < 0 || row >= racerLift.Length || gpu.RecordByte(row, 0x1C) == 0) return;
             var jeep = e.W(4) == ScrRace.Jeep;
             var model = jeep ? gpu.JeepRacerModel : gpu.RacerModel;
             if (model < 0) return;
-            if (d.Hanging || !chainEnds.ContainsKey(d)) chainEnds[d] = (Ends(e, row, model, jeep, inCar && d == st.ScrDrive), e.HeadingFine);
-            hung.Add((chainEnds[d].Ends, chainEnds[d].Yaw, c.Rise));
+            var blank = st.BlankCount;
+            if (d.Hanging || !chainEnds.ContainsKey(d))
+            {
+                // held: on the car, taut - and each hook's speed across the ground (world units a second: 50 blanks), for the let-go
+                var now = Ends(e, row, model, jeep);
+                var speed = new (double X, double Z)[now.Length];
+                if (chainFeet.TryGetValue(d, out var f) && blank > f.Blank)
+                    for (var i = 0; i < now.Length; i++) speed[i] = ((now[i].X - f.Was[i].X) * 50 / (blank - f.Blank), (now[i].Z - f.Was[i].Z) * 50 / (blank - f.Blank));
+                else if (chainFeet.TryGetValue(d, out f)) speed = f.Speed;
+                chainFeet[d] = ([.. now.Select(q => (q.X, q.Z))], blank, speed);
+                chainEnds[d] = (now, e.HeadingFine);
+                chainSwings.Remove(d);
+            }
+            else if (!chainSwings.ContainsKey(d) && chainFeet.TryGetValue(d, out var feet))
+                // let go: each chain free at its foot, moving as its hook was - all of it, less toward the top (it was taut)
+                chainSwings[d] = [.. feet.Speed.Select(s => new ChainSwing(s.X, s.Z, blank))];
+            hung.Add((d, chainEnds[d].Ends, chainEnds[d].Yaw, c.Rise));
             if (wheelCheck && d == st.ScrDrive && real3d!.Free is { } cam)   // the front pair from the eye: degrees to the side, degrees up
             {
                 var h = (ushort)e.HeadingFine / 65536.0 * Math.Tau;
                 GD.Print($"CHAINCHECK {st.BlankCount} hanging {d.Hanging} rise {c.Rise:0.0} front pair " + string.Join(' ', chainEnds[d].Ends.Take(2).Select(q =>
                 {
                     double dx = q.X - cam.Eye.X, dz = q.Z - cam.Eye.Z, across = dx * Math.Cos(h) - dz * Math.Sin(h), ahead = dx * Math.Sin(h) + dz * Math.Cos(h);
-                    return $"[side {Math.Atan2(across, ahead) * 360 / Math.Tau:0.0} up {Math.Atan2((q.Y - cam.Eye.Y) / 2, ahead) * 360 / Math.Tau:0.0} ahead {ahead:0.0}]";
+                    var away = Math.Sqrt(across * across + ahead * ahead);
+                    return $"[side {Math.Atan2(across, ahead) * 360 / Math.Tau:0.0} up {Math.Atan2((q.Y - cam.Eye.Y) / 2, ahead) * 360 / Math.Tau:0.0} ahead {ahead:0.0} link {2 * Math.Atan2(5 * ChainPixel, away) * 360 / Math.Tau:0.00} wide {2 * Math.Atan2(6 * ChainPixel, away) * 360 / Math.Tau:0.00} tall]";
                 })));
             }
         }
@@ -1146,48 +1198,91 @@ public partial class GameView : Node2D
         if (hung.Count == 0) { if (scrChains is not null) scrChains.Visible = false; return; }
         if (scrChains is null)
         {
-            scrChains = new MeshInstance3D { MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://real3d/road.gdshader") }, CustomAabb = GpuWorld.Huge };
+            chainRows = new MultiMesh { TransformFormat = MultiMesh.TransformFormatEnum.Transform3D, UseCustomData = true, Mesh = ChainMesh(), InstanceCount = ChainMost };
+            for (var i = 0; i < ChainMost; i++) chainRows.SetInstanceTransform(i, Transform3D.Identity);
+            scrChains = new MultiMeshInstance3D { Multimesh = chainRows, MaterialOverride = new ShaderMaterial { Shader = GD.Load<Shader>("res://real3d/chain.gdshader") }, CustomAabb = GpuWorld.Huge };
             real3d!.AddWorldMesh(scrChains);
         }
-        var v =new System.Collections.Generic.List<Vector3>();
+        // each chain: its foot's place (the lift: the original's rows - 32 of its angle units a row - seen from the driver's eye
+        // at this chain's way off; height units, two to a world unit across in the picture) and the car's heading
+        var shown = 0;
+        Array.Clear(chainSway);
+        foreach (var (d, ends, yaw, rise) in hung)
+        {
+            chainSwings.TryGetValue(d, out var swings);
+            for (var k = 0; k < ends.Length && shown < ChainMost; k++)
+            {
+                var (ax, top, az, far) = ends[k];
+                var lift = 2 * far * Math.Tan(rise * 32 / 65536.0 * Math.Tau);
+                if (swings is not null)                              // let go: swinging - its nodes' way off the straight line, to the card
+                {
+                    swings[k].Step(st.BlankCount);
+                    for (var i = 0; i < ChainNodes; i++) { chainSway[(shown * ChainNodes + i) * 2] = (float)swings[k].Ux[i]; chainSway[(shown * ChainNodes + i) * 2 + 1] = (float)swings[k].Uz[i]; }
+                }
+                chainRows!.SetInstanceCustomData(shown++, new Color((float)ax, (float)(top + lift), (float)az, (float)((ushort)yaw / 65536.0 * Math.Tau)));
+            }
+            if (wheelCheck && d == st.ScrDrive && swings is not null)
+                GD.Print($"CHAINSWING {st.BlankCount} front left's foot {swings[0].Ux[0]:0.00} {swings[0].Uz[0]:0.00} a third up {swings[0].Ux[ChainNodes / 3]:0.00} {swings[0].Uz[ChainNodes / 3]:0.00} | front right's foot {swings[1].Ux[0]:0.00} {swings[1].Uz[0]:0.00}");
+        }
+        var swayBytes = new byte[chainSway.Length * 4];
+        Buffer.BlockCopy(chainSway, 0, swayBytes, 0, swayBytes.Length);
+        var swayImage = Image.CreateFromData(ChainNodes, ChainMost, false, Image.Format.Rgf, swayBytes);
+        if (chainSwayTex is null) { chainSwayTex = ImageTexture.CreateFromImage(swayImage); ((ShaderMaterial)scrChains.MaterialOverride).SetShaderParameter("sway_tex", chainSwayTex); }
+        else chainSwayTex.Update(swayImage);
+        chainRows!.VisibleInstanceCount = shown;
+        scrChains.Visible = shown > 0;
+    }
+
+    /// <summary>One crane chain standing at the origin, heading 0 (chain.gdshader turns and places it): world units x, height,
+    /// -z as the road's mesh, UV = the colour word and the light. The links are the original's ring - 10 of its pixels wide
+    /// and 12 rows tall, its rim 2 (rows of 6 and 8 pixels, the two sides, 8 and 6) - one every ChainPitch rows, flat across
+    /// the car and along it in turn; past ChainRings of them one plain bar up to ChainUp.</summary>
+    static ArrayMesh ChainMesh()
+    {
+        var v = new System.Collections.Generic.List<Vector3>();
         var uv = new System.Collections.Generic.List<Vector2>();
-        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, int word, float light)
+        void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, int word)
         {
             v.Add(a); v.Add(b); v.Add(c); v.Add(a); v.Add(c); v.Add(d);
-            for (var i = 0; i < 6; i++) uv.Add(new Vector2(word, light));
+            for (var i = 0; i < 6; i++) uv.Add(new Vector2(word, 1f));
         }
-        foreach (var (ends, yaw, rise) in hung)
+        // a bar of a link, in the original's pixels (ChainPixel world units across, twice that in height units): w0..w1 across
+        // the link's wide way (ux, uz), rows y0..y1 up from b, a pixel either side of its plane; the right pixel of each
+        // face light, as each bar of the original's picture
+        void Bar(double b, double ux, double uz, double w0, double w1, double y0, double y1)
         {
-            var h = (ushort)yaw / 65536.0 * Math.Tau;
-            double cs = Math.Cos(h), sn = Math.Sin(h);
-            foreach (var (ax, top, az, far) in ends)
+            double tx = -uz, tz = ux;
+            Vector3 V(double w, double t, double y) => new((float)((ux * w + tx * t) * ChainPixel), (float)(b + y * 2 * ChainPixel), (float)-((uz * w + tz * t) * ChainPixel));
+            var wm = Math.Max(w0, w1 - 1);
+            foreach (var t in new[] { -1.0, 1.0 })                           // its two faces
             {
-                // the lift: the original's rows (32 of its angle units a row) seen from the driver's eye at this chain's way off
-                var lift = 2 * far * Math.Tan(rise * 32 / 65536.0 * Math.Tau);   // (height units: two to a world unit across in the picture)
-                var n = 0;
-                for (var b = top + lift; b < top + ChainUp; b += ChainLink, n++)
-                {
-                    // a link: a thin box, flat across the car or along it in turn
-                    double ux = n % 2 == 0 ? cs : -sn, uz = n % 2 == 0 ? -sn : -cs;   // the link's wide way (across / along)
-                    double wx = ux * ChainWide / 2, wz = uz * ChainWide / 2, tx = -uz * ChainThick / 2, tz = ux * ChainThick / 2;
-                    float y0 = (float)b, y1 = (float)(b + ChainLink * 0.9);
-                    Vector3 P(double px, float py, double pz) => new((float)px, py, (float)-pz);
-                    var word = n % 2 == 0 ? ChainLight : ChainDark;
-                    Quad(P(ax - wx + tx, y0, az - wz + tz), P(ax + wx + tx, y0, az + wz + tz), P(ax + wx + tx, y1, az + wz + tz), P(ax - wx + tx, y1, az - wz + tz), word, 1f);
-                    Quad(P(ax - wx - tx, y0, az - wz - tz), P(ax + wx - tx, y0, az + wz - tz), P(ax + wx - tx, y1, az + wz - tz), P(ax - wx - tx, y1, az - wz - tz), word, 0.8f);
-                    Quad(P(ax + wx - tx, y0, az + wz - tz), P(ax + wx + tx, y0, az + wz + tz), P(ax + wx + tx, y1, az + wz + tz), P(ax + wx - tx, y1, az + wz - tz), word, 0.6f);
-                    Quad(P(ax - wx - tx, y0, az - wz - tz), P(ax - wx + tx, y0, az - wz + tz), P(ax - wx + tx, y1, az - wz + tz), P(ax - wx - tx, y1, az - wz - tz), word, 0.6f);
-                }
+                if (wm > w0) Quad(V(w0, t, y0), V(wm, t, y0), V(wm, t, y1), V(w0, t, y1), ChainDark);
+                Quad(V(wm, t, y0), V(w1, t, y0), V(w1, t, y1), V(wm, t, y1), ChainLight);
             }
+            foreach (var w in new[] { w0, w1 })                              // its two edges (all of an edge-on link that shows)
+            {
+                Quad(V(w, -1, y0), V(w, 0, y0), V(w, 0, y1), V(w, -1, y1), ChainDark);
+                Quad(V(w, 0, y0), V(w, 1, y0), V(w, 1, y1), V(w, 0, y1), ChainLight);
+            }
+            Quad(V(w0, -1, y1), V(w1, -1, y1), V(w1, 1, y1), V(w0, 1, y1), ChainLight);
+            Quad(V(w0, -1, y0), V(w1, -1, y0), V(w1, 1, y0), V(w0, 1, y0), ChainDark);
         }
+        double at = 0;
+        for (var n = 0; n < ChainRings; n++, at += ChainPitch * 2 * ChainPixel)
+        {
+            double ux = n % 2 == 0 ? 1 : 0, uz = n % 2 == 0 ? 0 : -1;       // the link's wide way: across the car, along it
+            Bar(at, ux, uz, -3, 3, 0, 1); Bar(at, ux, uz, -4, 4, 1, 2);
+            Bar(at, ux, uz, -5, -3, 2, 10); Bar(at, ux, uz, 3, 5, 2, 10);
+            Bar(at, ux, uz, -4, 4, 10, 11); Bar(at, ux, uz, -3, 3, 11, 12);
+        }
+        Bar(at, 1, 0, -1, 1, 0, (ChainUp - at) / (2 * ChainPixel));
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = v.ToArray();
         arrays[(int)Mesh.ArrayType.TexUV] = uv.ToArray();
         var mesh = new ArrayMesh();
-        if (v.Count > 0) mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
-        scrChains.Mesh = mesh;
-        scrChains.Visible = v.Count > 0;
+        mesh.AddSurfaceFromArrays(Mesh.PrimitiveType.Triangles, arrays);
+        return mesh;
     }
 
     /// <summary>The corners of the model the card draws for his car, full units: the Stuntin' racer's (stored RacingKit.Fine

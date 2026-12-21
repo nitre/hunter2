@@ -52,6 +52,9 @@ public static class RacingKit
     /// +-25 at full lock), the floor, the tub's top edge, the nose's front top, and the body's ends (the nose at the original's
     /// 57.5 x 1.5 ahead, the tail at its rear contact point).</summary>
     const int Tub = 30, Nose = 22, FloorY = -18, TubTop = 2, NoseTip = -8, NoseZ = 86, NoseFrom = 66, Tail = -96, CockpitFront = 20, CockpitBack = -40;
+    /// <summary>The start crane's front hooks: the deck's front corners, where the tub steps in to the nose (the built model's
+    /// units, x either side; GameView.CraneStep).</summary>
+    public static readonly (double X, double Y, double Z) CraneFront = (Nose, TubTop + Lift, NoseFrom);
     /// <summary>THE WHEELS at the original's contact points: axles at +-WheelZ (the car's at +-80 moved along), tyres from
     /// +-TyreIn out to +-WheelOut (28 wide, radius WheelR), discs at +-DiscX.</summary>
     public const int WheelZ = 96, TyreIn = 36, WheelOut = 64, DiscX = 60, SidewallIn = 17;
