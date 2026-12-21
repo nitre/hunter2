@@ -242,7 +242,6 @@ public sealed class OptionsPanel : IMenuPanel
         ["renderer"] = "Off: the original's flat picture. On: the world drawn in real 3D.",
         ["gpu_scale"] = "How finely the 3D picture is drawn. Auto matches your screen; 1x is blocky, 4x finer.",
         ["anti_alias"] = "Smooths the jagged edges of the 3D picture. More is smoother and slower.",
-        ["wide_view"] = "The original's 4:3 picture, or the 3D view across the whole width.",
         ["far_view"] = "How far the flat picture draws the land.",
         ["view_distance"] = "How far the 3D world draws. Original: the 7 rows the Amiga drew.",
         ["ground"] = "The land: sun shading, colour bands, specks, finer pieces.",
@@ -294,11 +293,6 @@ public sealed class OptionsPanel : IMenuPanel
             ["ON"] = "The world drawn in real 3D, at your screen's own resolution.",
         },
         ["gpu_scale"] = new Dictionary<string, string> { ["AUTO"] = "One drawn pixel for each pixel of your screen: as sharp as it gets." },
-        ["wide_view"] = new Dictionary<string, string>
-        {
-            ["4:3"] = "The original's picture shape.",
-            ["WIDE"] = "The 3D view across your screen's whole width.",
-        },
         ["view_distance"] = new Dictionary<string, string>
         {
             ["ORIGINAL"] = "The 7 rows of land ahead the Amiga drew.",

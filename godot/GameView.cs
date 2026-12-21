@@ -405,10 +405,8 @@ public partial class GameView : Node2D
         AddChild(real3dSprite);
         AddChild(panelGpu = new PanelGpu(data, play.State.Panel, pointer, card.EntTex));   // the panel drawn by the card too (godot/real3d/PanelGpu.cs)
         AddChild(mapMarks = new MapMarksGpu(play.State.Log));                           // and the overlay map (godot/real3d/MapMarksGpu.cs)
-        wide3d = Settings.WideView;
     }
 
-    bool wide3d;
     int shownFace;
     /// <summary>A sand zone's kinds all sand (SandZone.Sand): STUNTIN's face drawn as desert.</summary>
     static readonly byte[] AllSand = [.. Enumerable.Repeat(SandZone.Sand, Terrain.Size * Terrain.Size)];
@@ -1659,11 +1657,10 @@ public partial class GameView : Node2D
 
     /// <summary>Recording only (HUNTER_SHOWCASE, with renderer = 3d): the demo as a showcase that moves on a step
     /// each time the player gets in or out of something (his record's type changes): 0 the original flat
-    /// picture, 1 the 3D view, 2 the 3D view opening to the window's width like curtains (3 s), 3 the camera
+    /// picture, 1 the 3D view, 2 the 3D view held (3 s), 3 the camera
     /// circling (a step also comes after 3 s with no change, so a quiet stretch still moves on). Prints each step with its frame (HUNTER_SOUND_LOG's clock), so the clip can start at play.</summary>
     readonly bool showcase = System.Environment.GetEnvironmentVariable("HUNTER_SHOWCASE") is not null;
     int showStep = -1, showType, showAt;
-    float showWide;
     Shots? shots;                                                              // step 3's cinematic shots (Shots.cs)
 
     /// <summary>Recording only (HUNTER_SLOWMO "from:to:factor", capture frames): from..to the game advances factor times
@@ -1708,20 +1705,18 @@ public partial class GameView : Node2D
     readonly bool checkFeed = System.Environment.GetEnvironmentVariable("HUNTER_CHECK_FEED") is not null;
     int feedFrames, feedBad, feedFirstBad = -1;
     string feedFirstLine = "";
-    const bool ShowcaseWidens = false;                                       // No widescreen for now; true brings the curtains back
 
     void ShowcaseStep()
     {
         var type = PlayerType;
         if (showStep < 0) { showStep = 0; showType = type; showAt = Audio.Frame; GD.Print($"HUNTER: showcase play from frame {Audio.Frame}"); }
-        else if (showStep < 3 && (type != showType || Audio.Frame - showAt > 50 * 3 || (showStep == 2 && ShowcaseWidens && showWide >= 1f)))   // or 3 s with no change; the circling starts as the curtains finish
+        else if (showStep < 3 && (type != showType || Audio.Frame - showAt > 50 * 3))   // or 3 s with no change
         {
             showType = type;
             showAt = Audio.Frame;
             showStep++;
             GD.Print($"HUNTER: showcase step {showStep} at frame {Audio.Frame}");
         }
-        if (showStep >= 2 && ShowcaseWidens) showWide =Math.Min(1f, showWide + 1f / 150);
         if (showStep >= 3 && real3d!.Gpu is { Ready: true })
         {
             // the cinematic shots replace the circling: the free camera set each frame from the player's uploaded place
@@ -1854,21 +1849,6 @@ public partial class GameView : Node2D
         real3dSprite!.Scale = new Vector2(1f / want.X, 1f / want.Y);
     }
 
-    /// <summary>NEW, not the original (VIEW: WIDE): the 3D view as wide as the window, centred on the 320-wide
-    /// frame - the camera keeps its height and scale (Camera3D keeps the height), so the extra width is more
-    /// world left and right, nothing stretched. Follows the window's size.</summary>
-    void Wide3D()
-    {
-        var open = showcase ? showWide : wide3d ? 1f : 0f;               // the showcase opens it like curtains
-        if (open <= 0 && real3d!.Viewport.Size.X == Real3DView.Across(gpuScaleX)) return;
-        var picture = Display.I.Picture;
-        if (picture.W <= 0) return;
-        var across = View.Width + (View.Width * (float)GetWindow().Size.X / picture.W - View.Width) * open;   // in game pixels
-        var w = (int)Math.Round(across * gpuScaleX);
-        if (real3d!.Viewport.Size.X != w) real3d.Viewport.Size = new Vector2I(w, View.Height * gpuScale);
-        real3dSprite!.Position = new Vector2(-(across - View.Width) / 2, 0);
-    }
-
     /// <summary>The game's own frames for the card's moving effects (the living sea, the explosion pieces): one for each
     /// blank the game counts ($1A4 BlankCount, $C6FE) - none while paused or a screen is up. A new game's reset of the
     /// count carries on from here, never a jump back.</summary>
@@ -1907,7 +1887,6 @@ public partial class GameView : Node2D
         Hunter.Rules.ViewDistance.Turn? TurnedView(Camera c) => real3d!.Yaw == 0 ? null
             : Hunter.Rules.View3D.Eye(c, ViewDistanceNow().Distance, real3d.Yaw) is var (ex, _, ez) ? new(ex, ez, real3d.Yaw) : null;
         FollowScale();
-        Wide3D();
         gpuSky ??= new Sky(data.Main, data.PaletteBanks);
         gpuSky.Steps = play.SkySteps;
         rawView ??= System.Array.ConvertAll(data.PaletteBanks[2], c => (int)c);       // made once: the bank and the sky's colours never change
@@ -3357,7 +3336,6 @@ public partial class GameView : Node2D
             case "haze": Settings.Haze = label == "BANDS" ? 1 : label == "FINE" ? 2 : 0; break;             // read every frame
             case "living_sea": Settings.LivingSea = label != "ORIGINAL"; Settings.SeaCycling = label == "CYCLING"; break;                               // read every frame
             case "view_distance": Settings.ViewDistance = label == "ORIGINAL" ? 7 : label == "ALL" ? 0 : int.Parse(label); break;   // read every frame
-            case "wide_view": Settings.WideView = label == "WIDE"; break;                                   // the next start lays the 3D view out (Restart)
             case "own_shadows": Settings.OwnShadows = label is "MORE" or "REAL"; Settings.RealShadows = label == "REAL"; if (play is not null) play.OwnShadows = Settings.OwnShadows; break;   // handed to the RUNNING play (Objects.cs:341; needs the sun - none at night/indoors)
             case "renderer": Settings.Renderer = label == "ON" ? "3d" : "software"; break;   // the next start builds the 3D view with it (Restart)
             case "gpu_scale": Settings.GpuScale = label switch { "1X" => 1, "2X" => 2, "4X" => 4, _ => 0 }; break;   // FollowScale applies it
@@ -3419,7 +3397,6 @@ public partial class GameView : Node2D
         "gpu_scale" => Settings.GpuScale == 0 ? "AUTO" : $"{Settings.GpuScale}X",
         "anti_alias" => Settings.AntiAlias == 0 ? "OFF" : $"{Settings.AntiAlias}X",
         "brightness" => Settings.Brightness.ToString("0.0"),
-        "wide_view" => Settings.WideView ? "WIDE" : "4:3",
         "ground_look" => !Settings.SunShading ? "ORIGINAL" : "LIT",
         "ground_pattern" => Settings.GroundPattern ? "SPECKS" : "ORIGINAL",
         "ground_colours" => Settings.GroundColours ? "BANDS" : "ORIGINAL",

@@ -19,6 +19,7 @@ public static class Settings
         {
             file = new ConfigFile();
             file.Load(Path);                                       // missing file: all defaults
+            if (file.HasSectionKey(Section, "wide_view")) file.EraseSectionKey(Section, "wide_view");   // the screen shape row is gone: an old file's key would ride a save
         }
         return file;
     }
@@ -340,15 +341,6 @@ public static class Settings
     {
         get => (bool)Get("smooth_light", false);
         set => Set("smooth_light", value);
-    }
-
-    /// <summary>NEW, NOT THE ORIGINAL (row VIEW): with renderer = 3d the 3D view fills the
-    /// window's whole width - more of the world left and right, nothing stretched; the panel stays 320 wide in
-    /// the middle. Default off (4:3, the original's frame). Other renderers read false.</summary>
-    public static bool WideView
-    {
-        get => Renderer == "3d" && (bool)Get("wide_view", false);
-        set => Set("wide_view", value);
     }
 
     /// <summary>the sky's six flat bands become a stepped Amiga-style
@@ -742,7 +734,7 @@ public static class Settings
     /// <summary>The PC's own rows: a loaded game leaves these as they are; every other key goes with a save.</summary>
     static readonly string[] PcKeys = ["brightness", "easy_saves", "fullscreen", "gpu_scale", "anti_alias", "look", "pause_on_focus_loss",
         "players", "split_layout", "start_choice", "text_size",
-        "renderer", "wide_view", "demo_camera", "demo_world"];   // 11-11: the rest of the setup page and the attract demo's world - a load switched the 3D world or the screen shape (both need a restart) to the save's
+        "renderer", "demo_camera", "demo_world"];   // the rest of the setup page and the attract demo's world - a load switched the 3D world (it needs a restart) to the save's
 
     /// <summary>The game's options as they are now, for the file beside a save: every key of the section that is not the PC's own.</summary>
     public static ConfigFile GameOptions()

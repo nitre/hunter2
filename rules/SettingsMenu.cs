@@ -37,7 +37,6 @@ public sealed class SettingsMenu
         ("PICTURE",
         [
             new Row("look", "TV LOOK", Effect.Restart),                 // pal / centred / stretched
-            new Row("wide_view", "SCREEN SHAPE", Effect.Restart),       // 4:3 (the original) / wide: the 3D view fills the window's width
             new Row("fullscreen", "FULLSCREEN", Effect.Now),            // applies at once
             new Row("brightness", "BRIGHTNESS", Effect.Now),            // 0.8 - 1.4, F7 live
             new Row("text_size", "TEXT SIZE", Effect.Now),              // F8 live
@@ -103,7 +102,7 @@ public sealed class SettingsMenu
     /// <summary>Rows the card's 3D world draws: with it off they show 3D ONLY and a click leaves them.</summary>
     public static readonly IReadOnlySet<string> ThreeDOnly = new HashSet<string>
     {
-        "gpu_scale", "anti_alias", "wide_view", "demo_camera", "view_distance", "ground",
+        "gpu_scale", "anti_alias", "demo_camera", "view_distance", "ground",
         "living_sea", "own_colours", "glass", "sea_bodies", "card_pieces", "planet",
         // the flat picture is the original: these could show or play in it, and are held at the original's there (Settings.FlatOriginal)
         "sky", "own_shadows", "world", "finer_ground", "ground_seed", "sound", "analog_steering",
@@ -202,7 +201,6 @@ public sealed class SettingsMenu
         ["demo_world"] = ["ORIGINAL", "WILD"],
         ["gpu_scale"] = ["AUTO", "1X", "2X", "4X"],
         ["anti_alias"] = ["OFF", "2X", "4X", "8X"],
-        ["wide_view"] = ["4:3", "WIDE"],
         ["card_pieces"] = ["ORIGINAL", "PIECES", "LASTING"],   // LASTING: the pieces stay where they fall (Settings.PiecesStay)
         ["own_colours"] = ["ORIGINAL", "AGA"],
         ["glass"] = ["ORIGINAL", "SEE-THROUGH"],
@@ -274,7 +272,6 @@ public sealed class SettingsMenu
         ["look"] = "how the window shows the picture, not the game",
         ["anti_alias"] = "the player's own card's edge smoothing; films draw at 3D sharpness 4x",
         ["brightness"] = "the screen's brightness, not the game",
-        ["wide_view"] = "the film's frame shape - not decided",
         ["far_view"] = "the old flat drawer's view distance - not drawn by the card",
         ["demo_world"] = "the wild cut is picked per video (run_game --wild)",
         ["ground_seed"] = "a film's hills must come out the same each run: the world's own seed",
