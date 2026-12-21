@@ -639,14 +639,16 @@ public static class StartState
                                                                    // weapon load - his gun comes from HIS pack
                                                                    // (NewPack), and the icon and count go to his
                                                                    // own panel (ENHANCEMENT mp_panel)
-        if (planet) s.Planet = Planet.Build(s, d, fixSpikes, fullerWorld, Math.Max(scrTrack, 0));
+        if (planet) s.Planet = Planet.Build(s, d, fixSpikes, fullerWorld, Math.Max(scrTrack, 0));   // ENHANCEMENT (PLANET): the five faces round this one,
+                                                                   // the folds stitched, the sampler routed (after the
+                                                                   // spawn: the start is never at a fold)
         if (planet) s.ScrDrive = ScrDrive.Load(d.Directory);              // STUNTIN': runs only on a ground with a road (ScrDrive.Takes)
         if (sandIsland && saved is null) { ShaiHulud.Start(s.Planet!); Refinery.NewGame(s); }
         if (scrTrack >= 0 && saved is null) ScrIsland.Start(s.Planet!);
-        if (s.Planet is { } built && saved?.Planet is { } sp) built.Restore(sp);   // PLANET (saves): every face as it was, then the face it was on   // ENHANCEMENT (PLANET): the five faces round this one,
+        if (s.Planet is { } built && saved?.Planet is { } sp) built.Restore(sp);   // PLANET (saves): every face as it was, then the face it was on
         if (saved is not null) Graves.FindAfterLoad(s);            // ENHANCEMENT (graves): each grave's record on its own face
-        return s;                                                 // the folds stitched, the sampler routed (after the
-    }                                                              // spawn: the start is never at a fold)
+        return s;
+    }
 
     /// <summary>The record a game made from the menus: the program's, named "Trigger Happy" ($86E2, what the
     /// name box gives when nothing is typed).</summary>
