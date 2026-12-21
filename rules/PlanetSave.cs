@@ -8,6 +8,8 @@ public sealed record SavedPlanet(int Current, int Spice, int WormMeals, int Worm
     /// <summary>Refinery's words (null in a save from before them): the knockers carried, the machines delivered, the shelf's
     /// ten stocks, how many knockers are planted, then each one's x and z.</summary>
     public int[]? Shelf { get; init; }
+    /// <summary>The faces he may cross onto, a bit a face (null in a save from before it: the planet's default pair).</summary>
+    public int? Open { get; init; }
 }
 
 /// <summary>A grown face's records: its grid's used slots (offset, 16 bytes) and its roomy extras.</summary>
@@ -58,6 +60,7 @@ public static class PlanetSave
         foreach (var n in s.ShelfStock) Two(n);
         Two(planet.Knockers.Count);
         foreach (var (x, z) in planet.Knockers) { Two(x); Two(z); }
+        Two(Enumerable.Range(0, Faces.Count).Where(planet.Open.Contains).Sum(i => 1 << i));   // the faces he may cross onto (a Wormie game: its own only)
         return SaveGame.Tagged(Tag, p);
     }
 
@@ -96,7 +99,8 @@ public static class PlanetSave
             for (var k = words[12] * 2; k > 0 && p + 2 <= end; k--) words.Add(Two());
             shelf = [.. words];
         }
-        return new SavedPlanet(current, spice, meals, away, worm, departing, faces) { Shelf = shelf };
+        int? open = shelf is not null && p + 2 <= end - 2 ? Two() : null;  // the open faces (absent before 2026-12-22: the default pair); end - 2: the sum
+        return new SavedPlanet(current, spice, meals, away, worm, departing, faces) { Shelf = shelf, Open = open };
     }
 }
 
@@ -129,6 +133,11 @@ public sealed partial class Planet
         }
         else                                                                 // a save from before the shelf: a full one
             for (var k = 0; k < Refinery.Goods.Length; k++) _s.ShelfStock[k] = Refinery.Goods[k].Stock;
+        if (saved.Open is { } open and > 0)                                  // the faces open as saved: a Wormie game stays on its sand
+        {
+            Open.Clear();
+            for (var i = 0; i < Faces.Length; i++) if ((open >> i & 1) != 0) Open.Add(i);
+        }
         WormMeals = saved.WormMeals;
         _wormAway = saved.WormAway;
         Worm = saved.Worm is { } w ? Sandworm.Load(w) : null;

@@ -31,11 +31,18 @@ public sealed partial class Play
     }
 
     /// <summary>the upgrade's 32-bit maths (WorldState.Maths32). Set before
-    /// the first pass; also switches the Ground's height lerp (group 1, docs/maths32.md; Fill places on the shipped maps only, where the lerp never overflows).</summary>
+    /// the first pass; also switches the Ground's height lerp (group 1, docs/maths32.md; Fill places on the shipped maps only, where the lerp never overflows) -
+    /// every planet face's ground, not only the one the game is on (the faces are built before the setting lands).</summary>
     public bool Maths32
     {
         get => State.Maths32;
-        set { State.Maths32 = value; State.Ground.Maths32 = value; }
+        set
+        {
+            State.Maths32 = value;
+            State.Ground.Maths32 = value;
+            if (State.Planet is { } p)
+                foreach (var f in p.Faces) if (f is not null) f.Ground.Maths32 = value;
+        }
     }
 
     /// <summary>no drift when moving along a heading (WorldState.StraightMoves).</summary>

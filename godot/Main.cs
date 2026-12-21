@@ -64,7 +64,15 @@ public partial class Main : Node2D
     /// carries on from the same frame: the game's step is the very next one, nothing skipped.</summary>
     public void ToggleManual()
     {
-        if (manual is null) { manual = new ManualView(); AddChild(manual); manual.Init(Data!, this); }
+        if (manual is null)
+        {
+            if (Data is null || !System.IO.File.Exists(System.IO.Path.Combine(Data.Directory, "manual", "manual.json")))
+            {                                                               // no manual in this game_data (the public data has none): F3 does nothing
+                GD.Print("HUNTER: no manual in the game data");
+                return;
+            }
+            manual = new ManualView(); AddChild(manual); manual.Init(Data, this);
+        }
         manual.Toggle();
         // capturing: Main's capture loop steps the manual; live: the game's own physics process
         // is suspended while the manual is up and resumed after
@@ -128,7 +136,7 @@ public partial class Main : Node2D
                 break;
             case Key.F9:
                 Settings.PauseOnFocusLoss = !Settings.PauseOnFocusLoss;
-                if (!Settings.PauseOnFocusLoss) GetTree().Paused = false;
+                if (!Settings.PauseOnFocusLoss && pausedByFocus) GetTree().Paused = pausedByFocus = false;
                 break;
             case Key.F7:                                                   // Shift+F7 darker
                 Settings.Brightness += k.ShiftPressed ? -0.1f : 0.1f;
@@ -145,12 +153,16 @@ public partial class Main : Node2D
         .Any(v => System.Environment.GetEnvironmentVariable(v) is not null);
 
     /// <summary>Losing the window's focus pauses the whole game (sound too) until it comes back - a real play only: an
-    /// unattended run goes on behind other windows.</summary>
+    /// unattended run goes on behind other windows. Only a pause made here is lifted here: one already on (the key list,
+    /// BindingsOverlay) stays when the focus comes back.</summary>
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusOut && Settings.PauseOnFocusLoss && !Unattended) GetTree().Paused = true;
-        else if (what == NotificationApplicationFocusIn) GetTree().Paused = false;
+        if (what == NotificationApplicationFocusOut && Settings.PauseOnFocusLoss && !Unattended && !GetTree().Paused)
+            GetTree().Paused = pausedByFocus = true;
+        else if (what == NotificationApplicationFocusIn && pausedByFocus)
+            GetTree().Paused = pausedByFocus = false;
     }
+    bool pausedByFocus;
 
     /// <summary>The brightness pass, added above the game picture while the brightness is not
     /// 1.0 and removed again when it comes back to 1.0 - at 1.0 there is no extra pass at all,

@@ -129,7 +129,7 @@ public partial class StartSequence : Node2D
         // the menus and their screens take either
         if (e is InputEventMouseButton mb && (mb.ButtonIndex == MouseButton.Left || mb.ButtonIndex == MouseButton.Right)) button = mb.Pressed;
         if (e is InputEventJoypadButton { ButtonIndex: JoyButton.A } jb) button = jb.Pressed;        // a pad's A = the button
-        if (e is InputEventKey { Pressed: true, Echo: false } k)
+        if (e is InputEventKey { Pressed: true, Echo: false } k && Current == "name_box")   // typed text only while the name box is up: a key pressed on an earlier screen is not typed into the name
             Key(k.Keycode switch { Godot.Key.Enter => 0x44, Godot.Key.Backspace => 0x41, _ => -1 }, (int)k.Unicode);
     }
 
