@@ -140,10 +140,15 @@ public partial class Main : Node2D
         }
     }
 
-    /// <summary>Losing the window's focus pauses the whole game (sound too) until it comes back.</summary>
+    /// <summary>A scripted, captured, replayed or recorded run (its switches): it plays on its own, nobody at the keys.</summary>
+    static readonly bool Unattended = new[] { "HUNTER_CAPTURE", "HUNTER_CAPTURE_WINDOW", "HUNTER_REPLAY", "HUNTER_GAME", "HUNTER_RECORDED", "HUNTER_INPUT" }
+        .Any(v => System.Environment.GetEnvironmentVariable(v) is not null);
+
+    /// <summary>Losing the window's focus pauses the whole game (sound too) until it comes back - a real play only: an
+    /// unattended run goes on behind other windows.</summary>
     public override void _Notification(int what)
     {
-        if (what == NotificationApplicationFocusOut && Settings.PauseOnFocusLoss) GetTree().Paused = true;
+        if (what == NotificationApplicationFocusOut && Settings.PauseOnFocusLoss && !Unattended) GetTree().Paused = true;
         else if (what == NotificationApplicationFocusIn) GetTree().Paused = false;
     }
 
@@ -247,9 +252,7 @@ public partial class Main : Node2D
             else if (Settings.ModernDefault && Settings.FirstStart) GameView.ApplyModernDefault();   // the test release: full modern, no question
             // a new player's first start asks AS IT (KIND OF) WAS / AS IT COULD BE first (StartSequence): only a real
             // play, never a scripted, captured, replayed or recorded run; the sound is built once it is answered
-            askStart = Settings.FirstStart && DisplayServer.GetName() != "headless"
-                && new[] { "HUNTER_CAPTURE", "HUNTER_CAPTURE_WINDOW", "HUNTER_REPLAY", "HUNTER_GAME", "HUNTER_RECORDED", "HUNTER_INPUT" }
-                    .All(v => System.Environment.GetEnvironmentVariable(v) is null);
+            askStart = Settings.FirstStart && DisplayServer.GetName() != "headless" && !Unattended;
             if (!askStart) StartAudio();
             if (System.Environment.GetEnvironmentVariable("HUNTER_PLAYTEST") is not null || DisplayServer.GetName() != "headless" && System.Environment.GetEnvironmentVariable("HUNTER_CAPTURE_WINDOW") is null
                 && System.Environment.GetEnvironmentVariable("HUNTER_INPUT") is null)

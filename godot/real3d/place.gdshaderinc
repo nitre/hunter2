@@ -48,12 +48,12 @@ uniform int rotor_times = 1;
 // (a uniform array takes no default).
 uniform int steer_models[16];   // + the Stuntin racers (GpuWorld.RacerModel, JeepRacerModel), 0 when not built
 uniform float racer_parts[64];  // the Stuntin racers, per live row under 16 (GpuWorld.RacerParts): the right hand's way to the boost button 0-255, the springs FL, FR, rear
-// A racer's lift this frame (GameView.WheelCheck: the body where its tilt puts it, the wheels on the road), + 64 in 131072s over its hand / flames / tilt
-// (at most 127 x 131072 + 131071 = 2^24 - 1: whole in a float)
+// A racer's lift this frame (GameView.WheelCheck: the body where its tilt and springs put it, the wheels on the road), height units, unrounded
+uniform float racer_lifts[16];    // (GpuWorld.RacerLift)
 uniform vec4 racer_place[16];     // the Stuntin racers' unrounded places (GpuWorld.RacerPlace), w 1 when set
 uniform bool racer_parts_live = true;   // false on the pieces' materials: their rows are blasts, not live rows (racer_parts is the live rows')
 bool racer_row(int row) { return racer_parts_live && row < 16; }
-float racer_lift(int row) { return racer_row(row) ? float(((int(racer_parts[row * 4] + 0.5) >> 17) & 127) - 64) : 0.0; }
+float racer_lift(int row) { return racer_row(row) ? racer_lifts[row] : 0.0; }
 uniform int steer_turns[16];
 uniform int steer_fine_from = 16;   // steer_models from this index on (the Stuntin racers) carry the steering byte in steer_fine_per ths of full lock
 uniform int steer_fine_per = 64;    // ScrDrive.SteerFine

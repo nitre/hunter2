@@ -326,13 +326,15 @@ bool gpu_model_vertex_rot(int id, out vec3 pos, out int colour, out bool pull, o
     float sc = fine > 1.0 ? RACER_SIZE / fine : 1.0;                                     // (and RACER_SIZE up: the physics car's size)
     vec3 frot = vec3(rot) * sc;                                                         // its place kept to them; its lowest corner and
     if (fine > 1.0) { low = y + int(round(float(low - y) * sc)); rot = frot; }   // what else reads rot in model units
+    // a racer at its unrounded place (GpuWorld.RacerPlace), as the in-car eye is: the whole-unit words left the body up to half a unit off the eye
+    vec3 at = racer_row(row) && racer_place[row].w > 0.5 ? racer_place[row].xyz : vec3(float(x), float(y), float(z));
     if (layer == 0 && fine > 1.0) {
-        pos = vec3((float(2 * x) + frot.x) * 0.5, float(y + lift_to_ground(ground, low)) + frot.y - sink_below(row, ground, low) + racer_lift(row), (float(2 * z) + frot.z) * 0.5);
+        pos = vec3((2.0 * at.x + frot.x) * 0.5, at.y + float(lift_to_ground(ground, low)) + frot.y - sink_below(row, ground, low) + racer_lift(row), (2.0 * at.z + frot.z) * 0.5);
     } else if (layer == 0) {
         if (better_fire && fire) fire_look(row, type, core, slot, rot, colour);
         pos = entity_place(ent_tex, row, rot, low);                                                               // a boat floats as the original's (no sink)
     } else if (!sun) {
-        pos = vec3((float(2 * x) + frot.x) * 0.5, float(ground), (float(2 * z) + frot.z) * 0.5);                // entity_shadow_vertex2
+        pos = vec3((2.0 * at.x + frot.x) * 0.5, float(ground), (2.0 * at.z + frot.z) * 0.5);                    // entity_shadow_vertex2
     } else {
         // thrown from where the thing is drawn: its height above the real ground under the corner, with the fit and walls down
         float rise = 0.0;

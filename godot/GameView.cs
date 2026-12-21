@@ -520,7 +520,7 @@ public partial class GameView : Node2D
         // rides its car's body
         var drop = real3d.Gpu.RacerModel >= 0 ? racerBodyDrawn[0] * sz : 0;   // the body as the shader draws it this frame (WheelCheck)
         real3d.Free = new FreeCamera((ex, y - lowest + py - drop, ez), turn, tilt, InCarZoom);
-        if (wheelCheck) GD.Print($"EYECHECK {play.State.BlankCount} {y - lowest + py - drop:0.00} old {y - lowest + py - BodyDrop(0):0.00} at {ex:0.00} {ez:0.00}");
+        if (wheelCheck) GD.Print($"EYECHECK {play.State.BlankCount} {y - lowest + py - drop:0.00} old {y - lowest + py - BodyDrop(0):0.00} at {ex:0.00} {ez:0.00} lift {racerLift[0]} body {racerBodyDrawn[0]} card lift {real3d.Gpu.SentLift[0]} springs {((int)MathF.Round(real3d.Gpu.SentParts[1]) & 255) - 128}/{MathF.Round(real3d.Gpu.SentParts[2])}/{MathF.Round(real3d.Gpu.SentParts[3])}");   // the card's lift and springs must be the eye's
         real3d.Roll = -(float)(rollA / 256 * Math.Tau);
         real3d.NearScale = 0.25f;                                    // the steering wheel and the hands on it, 15 world units and less from the eye
         real3d.Gpu.NearCamera = (ex, ez, 120);
@@ -565,7 +565,7 @@ public partial class GameView : Node2D
     /// <returns>The lift (model height units, -64 to 63) that puts the lowest wheel WheelClear over the road (the physics places the car
     /// 8 times a second and the drawn one slides in a line between, while the road under it curves; a resting tyre's flat foot in
     /// the road's own plane flickered) - none in the air.</returns>
-    int WheelCheck(Entity e, int racer, int r, float[] parts)
+    double WheelCheck(Entity e, int racer, int r, float[] parts)
     {
         if (!wheelModels.TryGetValue(racer, out var wm))
         {
@@ -589,7 +589,9 @@ public partial class GameView : Node2D
         double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
         string[] names = ["FL", "FR", "RL", "RR"];
         // each tyre's lowest point over the road, the car drawn with these springs and this lift
-        double[] Gaps(int fl, int fr, int rr, int tilt, int lift)
+        // (the car's place unrounded, as the card draws it: RacerPlace)
+        var (ex0, ey0, ez0) = DrawnPlace(e);
+        double[] Gaps(int fl, int fr, int rr, int tilt, double lift)
         {
             var g = new double[4];
             var body = BodyOf(fl, fr, rr);
@@ -601,13 +603,17 @@ public partial class GameView : Node2D
                 c = Math.Cos(ra); s = Math.Sin(ra); t = c * x + s * y; y = c * y - s * x; x = t;
                 c = Math.Cos(pa); s = Math.Sin(pa); t = c * z + s * y; y = c * y - s * z; z = t;
                 c = Math.Cos(ya); s = Math.Sin(ya); t = c * x + s * z; z = c * z - s * x; x = t;
-                double wx = e.UW(0x4A) + x / 2, wz = e.UW(0x4E) + z / 2, wy = e.W(0x74) - minY + y + lift;
+                double wx = ex0 + x / 2, wz = ez0 + z / 2, wy = ey0 - minY + y + lift;
                 g[w] = wy - play.State.Ground.SurfaceOnFace((ushort)Math.Clamp((int)Math.Round(wx), 0, 65535), (ushort)Math.Clamp((int)Math.Round(wz), 0, 65535), (int)wy, ScrDrive.Reach);
                 if (w == 1) lastFR = (wx, wz, wy - g[w]);
             }
             return g;
         }
-        var gap = Gaps(fl, fr, rr, tilt, 0);
+        // THE BODY'S HEIGHT FROM THE UNROUNDED SPRINGS: the eased squashes' mean as it is, not in whole spring units (a unit is
+        // Size height units: the whole car - and the in-car eye with it - hopped that far each time the mean ticked over)
+        double C63(float v) => Math.Clamp(v, -63f, 63f);
+        var bodyExact = ((C63(racerSquash[r, 0]) + C63(racerSquash[r, 1])) / 2 + C63(racerSquash[r, 2])) / 2;
+        var gap = Gaps(fl, fr, rr, tilt, (body - bodyExact) * size);
         var gap0 = gap;
         // THE LIFT from the car's own tilt (smooth as the tilt): the card turns the racer about its axles' height (WheelR over the
         // road), so a tilt swings the tyres' contact down (R cos) and sideways onto the road's slope (R sin tan, across and along)
@@ -639,8 +645,8 @@ public partial class GameView : Node2D
         for (var w = 0; w < 4; w++) up = Math.Max(up, (-(gap[w] + geo) / (k * size) - sus.Bump) * k * size);
         up = noRefit ? 0 : Math.Min(up, RideUpMost);
         racerRideUp[r] += (up - racerRideUp[r]) * (up > racerRideUp[r] ? RideUpRise : RideUpFall);
-        var liftWanted = baseLift + (BodyOf(fl2, fr2, rear2) - body) * size + racerRideUp[r];
-        var lift = Math.Clamp((int)Math.Round(liftWanted), -64, 63);
+        var liftWanted = baseLift + (BodyOf(fl2, fr2, rear2) - bodyExact) * size + racerRideUp[r];
+        var lift = Math.Clamp(liftWanted, -64, 63);                         // unrounded, to the card as it is (GpuWorld.RacerLift)
         racerLift[r] = lift;
         racerBodyDrawn[r] = BodyOf(fl2, fr2, rear2);
         // the wheels' spin: the distance rolled along the heading this frame over the wheel's round (radius WheelR, drawn at Size),
@@ -656,11 +662,12 @@ public partial class GameView : Node2D
         if (wheelCheck && r == 0) GD.Print($"SPINCHECK {play.State.BlankCount} spin {racerSpin[r]:0.0} speed {e.W(0x3E)}");
         racerSpinWas[r] = (x, z);
         parts[r * 4 + 1] = fl2 + 128 + 256 * ((int)racerSpin[r] & 255); parts[r * 4 + 2] = fr2; parts[r * 4 + 3] = rear2;   // the spin over the front left spring's + 128
-        parts[r * 4] = racerHand[r] + 256 * racerFlame[r] + 1024 * (Math.Clamp(tilt2, -63, 63) + 64) + 131072 * (lift + 64);   // the lift + 64 over the hand's 17 bits
+        parts[r * 4] = racerHand[r] + 256 * racerFlame[r] + 1024 * (Math.Clamp(tilt2, -63, 63) + 64);
+        real3d!.Gpu.RacerLift[r] = (float)lift;
         gap = Gaps(fl2, fr2, rear2, tilt2, lift);                           // the log: every car's
         (fl, fr, rr, tilt, body) = (fl2, fr2, rear2, tilt2, BodyOf(fl2, fr2, rear2));
         var blank = play.State.BlankCount;
-        log.Metrics.Car(blank, e.W(0x4C) + lift - body * size, [fl - body, fr - body, rr - tilt - body, rr + tilt - body], gap, lift);
+        log.Metrics.Car(blank, ey0 + lift - body * size, [fl - body, fr - body, rr - tilt - body, rr + tilt - body], gap, (int)Math.Round(lift));
         if (wheelCheck && r == 0) GD.Print($"WHEELCHECK {blank} y {e.W(0x4C) + lift - body * size:0} p {(short)e.PitchFine} r {(short)e.RollFine} lift {lift} wants {liftWanted:0} move {string.Join('/', Enumerable.Range(0, 4).Select(w => (-(gap0[w] + geo) / (k * size)).ToString("0")))} sq {fl}/{fr}/{rr}/{tilt} body {body} | FL {gap[0]:0} FR {gap[1]:0} RL {gap[2]:0} RR {gap[3]:0} | h {e.UW(0x7E)} steer {(sbyte)e.B[0x18]} ride {racerRideUp[r]:0.0}");
         for (var w = 0; w < 4; w++)
         {
@@ -680,10 +687,12 @@ public partial class GameView : Node2D
         else if (scrape <= 0.5f && log.ScrapeSince >= 0) { GD.Print($"SCRTRACE {blank} {log.Who} scrape ends after {blank - log.ScrapeSince} blanks, deepest {log.ScrapeMost:0}"); log.ScrapeSince = -1; }
         return lift;
     }
+    /// <summary>A racer's place as the card draws it: unrounded when ScrDrive's holds (GpuWorld.RacerPlace), else its words.</summary>
+    static (double X, double Y, double Z) DrawnPlace(Entity e) => e.ExactFits ? (e.ExactX, e.ExactY, e.ExactZ) : (e.UW(0x4A), e.W(0x74), e.UW(0x4E));
     /// <summary>The lowest drawn wheel's clearance over the road (model height units).</summary>
     const double WheelClear = 1;
     /// <summary>Each racer's drawn lift this frame (WheelCheck).</summary>
-    readonly int[] racerLift = new int[16];
+    readonly double[] racerLift = new double[16];
     /// <summary>Each racer's ride-up on bottomed springs (height units, eased; WheelCheck), its most, and the share of the way it
     /// moves a frame rising and falling.</summary>
     readonly double[] racerRideUp = new double[16];
@@ -936,8 +945,9 @@ public partial class GameView : Node2D
                 c = Math.Cos(ya); s = Math.Sin(ya); t = c * x + s * z; z = c * z - s * x; x = t;
                 return (x, y, z);
             }
-            double baseY = e.W(0x74) - Low(model) + racerLift[r] - racerBodyDrawn[r] * sz;
-            Vector3 World((double X, double Y, double Z) p) { var q = Turn(p); return new((float)(e.UW(0x4A) + q.X / 2), (float)(baseY + q.Y), (float)-(e.UW(0x4E) + q.Z / 2)); }
+            var here = DrawnPlace(e);
+            double baseY = here.Y - Low(model) + racerLift[r] - racerBodyDrawn[r] * sz;
+            Vector3 World((double X, double Y, double Z) p) { var q = Turn(p); return new((float)(here.X + q.X / 2), (float)(baseY + q.Y), (float)-(here.Z + q.Z / 2)); }
             foreach (var (tip, axis) in stacks)
             {
                 // out of the top, blown back (-z); across it u, and v = d x u
@@ -1081,7 +1091,8 @@ public partial class GameView : Node2D
             var sz = SizeOf(model);
             double Ang(int word) => (ushort)word / 65536.0 * Math.Tau;
             double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
-            double baseY = e.W(0x74) - minY * sz + racerLift[row] - racerBodyDrawn[row] * sz;
+            var at = DrawnPlace(e);
+            double baseY = at.Y - minY * sz + racerLift[row] - racerBodyDrawn[row] * sz;
             double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ;
             return [.. new[] { (-side, maxY, front), (side, maxY, front), (-side, maxY, back), (side, maxY, back) }.Select(p =>
             {
@@ -1090,7 +1101,7 @@ public partial class GameView : Node2D
                 c = Math.Cos(pa); s = Math.Sin(pa); t = c * z + s * y; y = c * y - s * z; z = t;
                 c = Math.Cos(ya); s = Math.Sin(ya); t = c * x + s * z; z = c * z - s * x; x = t;
                 var far = Math.Sqrt((p.Item1 - ex) * (p.Item1 - ex) + (p.Item3 - ez) * (p.Item3 - ez)) * sz / 2;
-                return (e.UW(0x4A) + x / 2, baseY + y, e.UW(0x4E) + z / 2, far);   // model x, z are doubled world units
+                return (at.X + x / 2, baseY + y, at.Z + z / 2, far);   // model x, z are doubled world units
             })];
         }
         // a car's chains drawn only while the card draws the car (its in-view mark, +$1C): far off, out of the game's view, the
@@ -1683,6 +1694,7 @@ public partial class GameView : Node2D
             flaming.Clear();
             var parts = real3d.Gpu.RacerParts;
             Array.Clear(parts);
+            Array.Clear(real3d.Gpu.RacerLift);
             for (var r = 0; r < play.State.Entities.Count; r++)
             {
                 var e = play.State.Entities.All[r];
@@ -1732,6 +1744,7 @@ public partial class GameView : Node2D
                 }
                 if (r != 0) UndrawnTrace(r);
             }
+            real3d.Gpu.SendRacerParts();                                        // this frame's springs, lift, hand and spin, with this frame's place
             CraneStep();
             SparkStep();
             FlameStep();

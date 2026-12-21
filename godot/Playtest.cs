@@ -40,6 +40,7 @@ public sealed partial class Playtest : Node
         var ms = delta * 1000;
         frames++; totalMs += ms;
         if (ms > 20) slow++;
+        if (ms > 100 && frames > 5) GD.Print($"HUNTER: slow frame {ms:0} ms at {clock / 60:0.00} min");   // in the log, beside what was loading
         recent.Enqueue((clock, ms));
         while (recent.Count > 0 && recent.Peek().T < clock - Window) recent.Dequeue();
         if (frames > 50 && (worst.Count < 10 || ms > worst[^1].Ms))  // the first second is loading
