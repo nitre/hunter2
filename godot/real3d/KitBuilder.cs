@@ -304,12 +304,15 @@ public sealed class KitBuilder
 
     /// <summary>THE FRONT WHEELS STEER: the model's front axle is one spinning part (its pivot, then both discs' corners); the
     /// kit's is two steered wheels (kind 6, model.gdshaderinc: spin as before, then turned by the steering), each its own pivot at
-    /// its tyre's middle, then its disc's corners, then its tyre's (a turning part takes the unflagged corners after its pivot, so
-    /// the corners are put in that order and the edges renumbered). After the model's own corners come runOn's (parts of the kit
-    /// that run on from them); the rest of the kit stays still - its first corner ends the part before (CarInside.Plain).</summary>
+    /// its tyre's middle, then its disc's corners, then a second pivot in the same place that steers without the spin (kind 6,
+    /// axis bits 1) and its tyre's corners - the round tyre turns with the steering but does not roll, so its 16-sided band
+    /// keeps its lowest point (as the rear tyres, which stand still; GameView.WheelCheck fits that point to the road). A
+    /// turning part takes the unflagged corners after its pivot, so the corners are put in that order and the edges
+    /// renumbered. After the model's own corners come runOn's (parts of the kit that run on from them); the rest of the kit
+    /// stays still - its first corner ends the part before (CarInside.Plain).</summary>
     public void SteerFront(int nOld, int tyreIn, int wheelOut, Dictionary<(int Sign, int Pz), List<int>> tyreCorners, IEnumerable<int> runOn)
     {
-        const int SteerFlag = 6 << 4;
+        const int SteerFlag = 6 << 4, SteerOnly = 1 << 2;
         var order = new List<int>();
         int frontPivot = -1;
         for (var k = 0; k < nOld && frontPivot < 0; k++)
@@ -329,6 +332,7 @@ public sealed class KitBuilder
             if (s == System.Math.Sign(piv.X)) { Corners[frontPivot] = piv with { Flag = steered, X = mid * Fine }; order.Add(frontPivot); }   // the pivot's x is free)
             else { Corners.Add(new(steered, mid * Fine, piv.Y, piv.Z)); order.Add(Corners.Count - 1); }
             for (var k = frontPivot + 1; k < end; k++) if (System.Math.Sign(Corners[k].X) == s) order.Add(k);
+            Corners.Add(new(steered | SteerOnly, mid * Fine, piv.Y, piv.Z)); order.Add(Corners.Count - 1);   // the tyre: steered, not rolled
             order.AddRange(tyreCorners[(s, piv.Z / Fine)]);
         }
         for (var k = end; k < nOld; k++) order.Add(k);
