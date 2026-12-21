@@ -176,7 +176,9 @@ vec3 entity_extra_rot(sampler2D ent, sampler2D pent, int arow, int prow, int row
     }
     ivec3 ang = ivec3(_eb(ent, row, 0x80), _eb(ent, row, 0x7C), _eb(ent, row, 0x7E));
     low = model_min_y(trig_tex, at, entity_artic(ent, pent, anim_tex, arow, prow, row, base), ang, 0, ivec3(0, y, 0));
-    return corner_fine(pt, ang, entity_frac(ent, row), trig_tex);
+    ivec3 turn; vec3 frac;
+    entity_turn(ent, row, turn, frac);
+    return corner_fine(pt, turn, frac, trig_tex);
 }
 
 // PLANET (the worm's victim sinks into the sand): the record on sink_row is drawn sink_depth lower, the sand
@@ -398,5 +400,7 @@ vec3 entity_centre_rot(int row, int model) {
     vec4 c = texelFetch(model_tex, ivec2(model, 2), 0);
     ivec3 local = ivec3(int(round(c.r)), int(round(c.g)), int(round(c.b)));
     if (entity_unrotated(ent_tex, row)) return vec3(local);
-    return corner_fine(local, ivec3(_eb(ent_tex, row, 0x80), _eb(ent_tex, row, 0x7C), _eb(ent_tex, row, 0x7E)), entity_frac(ent_tex, row), trig_tex);
+    ivec3 turn; vec3 frac;
+    entity_turn(ent_tex, row, turn, frac);
+    return corner_fine(local, turn, frac, trig_tex);
 }

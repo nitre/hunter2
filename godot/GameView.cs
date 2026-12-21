@@ -182,6 +182,10 @@ public partial class GameView : Node2D
             GD.Print("HUNTER: Stuntin' demo - two AI drivers");                        // STUNTIN': his car on one driver, an AI car on another
         else if (scrTrack >= 0 && ScrLeagueRun.Race is { } opponent && ScrRace.League(play.State, opponent, autopilot: System.Environment.GetEnvironmentVariable("HUNTER_SCR_AUTO") is not null))
             GD.Print($"HUNTER: Stuntin' league race v {opponent.Name} (id {opponent.Id}, traits {opponent.Traits:X2}, cornering {opponent.Cornering:X2}, seed {opponent.Seed})");
+        // STUNTIN': the demo race's start line too: the track and its opponent, no division or round
+        if (scrTrack >= 0 && loaded is null && System.Environment.GetEnvironmentVariable("HUNTER_SCR_DEMO") is not null)
+            startTextDue = ScrRace.StartText = ScrLeagueRun.Race is { } against ? $"You've started {ScrIsland.Tracks[scrTrack]} vs {against.Name}"
+                : $"You've started {ScrIsland.Tracks[scrTrack]}";
         if (scrTrack >= 0) GD.Print($"HUNTER: Stuntin' view {(inCar ? "in-car" : "chase")}");   // STUNTIN VIEW (or HUNTER_SCR_VIEW) at the start
         // ENHANCEMENT: the demo follows the plain demo's route (rules/DemoFollow.cs)
         // - the recording's own input while he is exactly where it had him (nothing changed: the original, blank for blank), the
@@ -532,6 +536,14 @@ public partial class GameView : Node2D
                 lowest = Math.Min(lowest, cp * ry - sp * qz);
             }
         real3d.Free = new FreeCamera((ex, y - lowest + py, ez), turn, tilt, InCarZoom);
+        // for the screen's frames between two game frames (_Process): the racer's eye again from the slid place, lift and turn
+        inCarEye = jeepModel >= 0 || real3d.Gpu.RacerModel >= 0 ? (jeepModel >= 0, drop, lowest, headAt) : null;
+        if (wheelCheck && inCarEye is { } ie)                        // (the check: EyeIn from this frame's own values is this eye)
+        {
+            var (again, _) = EyeIn(ie, real3d.Gpu.ExactPlaceOf(0), racerLift[0], rollA, pitchA, me.UW(0x7E) / 256.0);
+            var off = Math.Abs(again.Eye.X - ex) + Math.Abs(again.Eye.Y - (y - lowest + py)) + Math.Abs(again.Eye.Z - ez) + Math.Abs(again.Yaw - turn) + Math.Abs(again.Pitch - tilt);
+            if (off > 1e-3) Check($"EYEINCHECK {play.State.BlankCount} off {off:0.0000}");
+        }
         if (wheelCheck) Check($"EYECHECK {play.State.BlankCount} {y - lowest + py:0.00} old {y - lowest + py + drop - BodyDrop(0):0.00} at {ex:0.00} {ez:0.00} lift {racerLift[0]} body {racerBodyDrawn[0]} card lift {real3d.Gpu.SentLift[0]} body {((((int)MathF.Round(real3d.Gpu.SentParts[1]) & 511) - 256 + (int)MathF.Round(real3d.Gpu.SentParts[2])) * 2 + (int)MathF.Round(real3d.Gpu.SentParts[3]) * 4 + 4) / 8 / (double)RacingKit.Fine}");   // the card's lift and body (its springs' mean, quarters: _racer_spring) must be the eye's
         real3d.Roll = -(float)(rollA / 256 * Math.Tau);
         real3d.NearScale = 0.25f;                                    // the steering wheel and the hands on it, 15 world units and less from the eye
@@ -540,6 +552,79 @@ public partial class GameView : Node2D
         real3d.Gpu.HideDriver = true;                                // but not the driver figure the eye is in
         real3d.Gpu.HideOwnGlass = real3d.Gpu.RacerModel < 0;          // the racer's own panes (windscreen, side windows) seen from inside
         ScrDrive.Listener = (ex, ez, turn);
+    }
+
+    /// <summary>The racer's in-car eye as InCarStep left it: which racer, the body's drop on its springs, its lowest corner at
+    /// rest and the head's way off the seat - what EyeIn needs besides the car's place, lift and turn. Null: no racer's eye.</summary>
+    (bool Jeep, double Drop, double Lowest, (double X, double Y) Head)? inCarEye;
+
+    /// <summary>The racer's in-car eye and the lens's roll from the car's place (unrounded), its lift and its roll, pitch and
+    /// heading in 256ths of a turn - InCarStep's sums, for a place and turn slid between two game frames (_Process).</summary>
+    static (FreeCamera Cam, float Roll) EyeIn((bool Jeep, double Drop, double Lowest, (double X, double Y) Head) eye, (double X, double Y, double Z) place, double lift, double roll, double pitch, double heading)
+    {
+        static double Signed(double a) { a = (a + 128) % 256; if (a < 0) a += 256; return a - 128; }
+        double rollA = Signed(roll), pitchA = Signed(pitch);
+        var sz = eye.Jeep ? RacingKit.Size * JeepKit.Size : RacingKit.Size;
+        var (hx, hy, hz) = eye.Jeep ? (JeepHeadX, JeepHeadY, JeepHeadZ) : (HeadX, HeadY, HeadZ);
+        double px = hx * sz + eye.Head.X, py = hy * sz - eye.Drop + eye.Head.Y, pz = hz * sz, c, sn, t;
+        c = Math.Cos(rollA * Math.Tau / 256); sn = Math.Sin(rollA * Math.Tau / 256); t = c * px + sn * py; py = c * py - sn * px; px = t;
+        c = Math.Cos(pitchA * Math.Tau / 256); sn = Math.Sin(pitchA * Math.Tau / 256); t = c * pz + sn * py; py = c * py - sn * pz; pz = t;
+        var h = heading / 256 * Math.Tau;
+        c = Math.Cos(h); sn = Math.Sin(h); t = c * px + sn * pz; pz = c * pz - sn * px; px = t;
+        return (new FreeCamera((place.X + px / 2, place.Y + lift - eye.Lowest + py, place.Z + pz / 2), -(float)(heading / 256 * Mathf.Tau), (float)(pitchA / 256 * Math.Tau), InCarZoom), -(float)(rollA / 256 * Math.Tau));
+    }
+
+    /// <summary>The camera at the last game frame and the one before (Real3DFrame), for the screen's frames in between;
+    /// tweenBy: 0 none (not racing), 1 the racer's in-car eye (EyeIn), 2 the chase camera (slid).</summary>
+    (FreeCamera Cam, float Roll) camWas, camNow;
+    int tweenBy;
+    bool scrCameraPlaced;
+    static readonly bool noTween = System.Environment.GetEnvironmentVariable("HUNTER_NOTWEEN") is not null;   // checks: the game frame's picture held, as before
+    long screenFrame;
+
+    /// <summary>EVERY SCREEN FRAME (ours): the game steps 50 times a second (_PhysicsProcess), a screen may draw more often -
+    /// each screen frame between two game frames shows the racers and the camera part of the way from the one before to the
+    /// last (GpuWorld.Tween, a game frame behind), so they move on every frame the screen draws. A stepped run draws one
+    /// picture a game frame and does none of this.</summary>
+    public override void _Process(double delta)
+    {
+        if (tweenBy == 0 || scripted || real3d is null || !InPlay) return;
+        var f = (float)Engine.GetPhysicsInterpolationFraction();
+        var (cam, roll) = camNow;
+        if (!noTween)
+        {
+            var gpu = real3d.Gpu;
+            gpu.Tween(f);
+            if (tweenBy == 1 && inCarEye is { } eye && gpu.TweenPlace[0].W > 0.5f)
+                (cam, roll) = EyeIn(eye, (gpu.TweenPlace[0].X, gpu.TweenPlace[0].Y, gpu.TweenPlace[0].Z), gpu.TweenLift[0], gpu.TweenTurn[0].X, gpu.TweenTurn[0].Y, gpu.TweenTurn[0].Z);
+            else
+            {
+                var (a, b) = (camWas.Cam, camNow.Cam);
+                double dx = b.Eye.X - a.Eye.X, dy = b.Eye.Y - a.Eye.Y, dz = b.Eye.Z - a.Eye.Z;
+                if (Math.Abs(dx) < 512 && Math.Abs(dy) < 512 && Math.Abs(dz) < 512)       // (further: put there, not slid)
+                {
+                    static float Turned(float from, float to, float f) => from + Mathf.Wrap(to - from, -Mathf.Pi, Mathf.Pi) * f;
+                    cam = new FreeCamera((a.Eye.X + dx * f, a.Eye.Y + dy * f, a.Eye.Z + dz * f), Turned(a.Yaw, b.Yaw, f), a.Pitch + (b.Pitch - a.Pitch) * f, b.Zoom);
+                    roll = Turned(camWas.Roll, camNow.Roll, f);
+                }
+            }
+            real3d.TweenCamera(cam, roll);
+            if (flaming.Count > 0 && !flamesStepped) FlameStep(between: true);   // the boost flames with the cars
+            if (!flamesStepped) ChainsBetween();                                  // the crane's chains with them
+            if (wheelCheck && chainsOnCars.Count > 0 && chainRows is not null)
+            {
+                var (_, row, _, _, _, first, _) = chainsOnCars[0];
+                var hook = chainRows.GetInstanceCustomData(first);
+                var car = gpu.TweenPlace[row];
+                Check($"CHAINTWEEN {screenFrame} f {f:0.000} hook from its car's place {Math.Sqrt((hook.R - car.X) * (hook.R - car.X) + (hook.B - car.Z) * (hook.B - car.Z)):0.000} at {hook.R:0.0} {hook.B:0.0}");
+            }
+            if (wheelCheck && flaming.Count > 0 && flameFoot is { } foot && foot.Row < 16)
+            {
+                var car = gpu.TweenPlace[foot.Row];
+                Check($"FLAMECHECK {screenFrame} f {f:0.000} foot from its car's place {Math.Sqrt((foot.At.X - car.X) * (foot.At.X - car.X) + (-foot.At.Z - car.Z) * (-foot.At.Z - car.Z)):0.000}");
+            }
+        }
+        if (wheelCheck) Check($"TWEENCHECK {screenFrame++} blank {play.State.BlankCount} f {f:0.000} eye {cam.Eye.X:0.000} {cam.Eye.Y:0.000} {cam.Eye.Z:0.000} yaw {cam.Yaw:0.00000}");
     }
 
     /// <summary>The driver's head against the seat (InCarStep): its way off across (+ right) and up, in the picture's units
@@ -942,8 +1027,10 @@ public partial class GameView : Node2D
         }
         var v = new System.Collections.Generic.List<Vector3>();
         var uv = new System.Collections.Generic.List<Vector2>();
+        var late = tweenBy != 0 && !scripted && !noTween;           // the cars are drawn a game frame behind (_Process)
         foreach (var s in sparks)
         {
+            if (late && s.Life >= s.Full - 1) continue;               // ...so a spark thrown this frame shows from the next: under its car, not ahead of it
             // a thin streak back along its flight from where it is, its length its speed's (a frame's travel), two crossed
             // triangles so it shows from any side
             double speed = Math.Sqrt(s.Vx * s.Vx + s.Vz * s.Vz + s.Vy * s.Vy / 4);
@@ -957,6 +1044,7 @@ public partial class GameView : Node2D
             var word = SparkWords[Math.Clamp(s.Life * SparkWords.Length / Math.Max(1, s.Full), 0, SparkWords.Length - 1)];
             for (var k = 0; k < 6; k++) uv.Add(new Vector2(word, 1f));
         }
+        if (v.Count == 0) { scrSparks.Visible = false; return; }
         var arrays = new Godot.Collections.Array();
         arrays.Resize((int)Mesh.ArrayType.Max);
         arrays[(int)Mesh.ArrayType.Vertex] = v.ToArray();
@@ -1024,7 +1112,12 @@ public partial class GameView : Node2D
     /// <summary>A racer model's units to drawn ones (RacingKit.Size; the jeep smaller, JeepKit.Size).</summary>
     double SizeOf(int model) => model == real3d?.Gpu.JeepRacerModel ? RacingKit.Size * JeepKit.Size : RacingKit.Size;
 
-    void FlameStep()
+    /// <summary>between: a screen frame between two game frames (_Process) - the same flames (the game frame's own flicker,
+    /// flameShapes) on each car where the card draws it now (GpuWorld.Tween's place, lift and turn).</summary>
+    readonly System.Collections.Generic.List<(double Len, double Lx, double Ly, double Twist)> flameShapes = [];
+    (int Row, Vector3 At)? flameFoot;
+    static readonly bool flamesStepped = System.Environment.GetEnvironmentVariable("HUNTER_FLAMES_STEPPED") is not null;   // checks: the flames left at the game frame's place
+    void FlameStep(bool between = false)
     {
         if (flaming.Count == 0 || shownFace != ScrIsland.Face || real3d is null) { if (scrFlames is not null) scrFlames.Visible = false; return; }
         var store = real3d.Gpu.Store;
@@ -1032,6 +1125,9 @@ public partial class GameView : Node2D
             : modelLow[model] = store.Models[model].Corners.Min(q => q.Y) / (double)RacingKit.Fine * SizeOf(model);
         var v = new System.Collections.Generic.List<Vector3>();
         var uv = new System.Collections.Generic.List<Vector2>();
+        var shape = 0;
+        if (!between) flameShapes.Clear();
+        var gpu = real3d.Gpu;
         foreach (var (e, r) in flaming)
         {
             var jeep = e.W(4) == ScrRace.Jeep;
@@ -1042,6 +1138,8 @@ public partial class GameView : Node2D
             var sz = SizeOf(model);
             double Ang(int word) => (ushort)word / 65536.0 * Math.Tau;
             double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
+            var slid = between && r < 16 && gpu.TweenPlace[r].W > 0.5f;
+            if (slid) (ra, pa, ya) = (gpu.TweenTurn[r].X / 256 * Math.Tau, gpu.TweenTurn[r].Y / 256 * Math.Tau, gpu.TweenTurn[r].Z / 256 * Math.Tau);
             (double X, double Y, double Z) Turn((double X, double Y, double Z) p)   // a model vector (units) turned as the card turns the car, x Size
             {
                 double x = p.X * sz, y = p.Y * sz, z = p.Z * sz, c, s, t;
@@ -1050,8 +1148,8 @@ public partial class GameView : Node2D
                 c = Math.Cos(ya); s = Math.Sin(ya); t = c * x + s * z; z = c * z - s * x; x = t;
                 return (x, y, z);
             }
-            var here = DrawnPlace(r);
-            double baseY = here.Y - Low(model) + racerLift[r];                // (the body's drop on its springs: off the point before the turn, as the card's)
+            var here = slid ? (gpu.TweenPlace[r].X, gpu.TweenPlace[r].Y, gpu.TweenPlace[r].Z) : DrawnPlace(r);
+            double baseY = here.Y - Low(model) + (slid ? gpu.TweenLift[r] : racerLift[r]);   // (the body's drop on its springs: off the point before the turn, as the card's)
             Vector3 World((double X, double Y, double Z) p) { var q = Turn((p.X, p.Y - racerBodyDrawn[r], p.Z)); return new((float)(here.X + q.X / 2), (float)(baseY + q.Y), (float)-(here.Z + q.Z / 2)); }
             foreach (var (tip, axis) in stacks)
             {
@@ -1063,9 +1161,11 @@ public partial class GameView : Node2D
                 if (ul < 1e-6) { ux = 1; uy = 0; ul = 1; }
                 ux /= ul; uy /= ul;
                 double vx = -dz * uy, vy = dz * ux, vz = dx * uy - dy * ux;
-                var len = FlameLength * k * (1 - FlameFlicker / 2 + flameDice.NextDouble() * FlameFlicker);
-                double lx = (flameDice.NextDouble() * 2 - 1) * FlameLean * k, ly = (flameDice.NextDouble() * 2 - 1) * FlameLean * k;
-                var twist = flameDice.NextDouble() * Math.Tau;
+                if (!between || shape >= flameShapes.Count)
+                    flameShapes.Add((FlameLength * k * (1 - FlameFlicker / 2 + flameDice.NextDouble() * FlameFlicker),
+                        (flameDice.NextDouble() * 2 - 1) * FlameLean * k, (flameDice.NextDouble() * 2 - 1) * FlameLean * k, flameDice.NextDouble() * Math.Tau));
+                var (len, lx, ly, twist) = flameShapes[shape++];
+                if (shape == 1) flameFoot = (r, World(tip));          // the check's: the first flame's foot
                 var rings = new Vector3[FlameRings.Length][];
                 for (var i = 0; i < FlameRings.Length; i++)
                 {
@@ -1175,45 +1275,75 @@ public partial class GameView : Node2D
         scrFlags.Visible = true;
     }
 
+    /// <summary>The chains still on their cars (CraneStep): the car, its first chain in chainRows and how many - placed again
+    /// on the screen's frames between game steps (ChainsBetween), where the card draws the car then.</summary>
+    readonly System.Collections.Generic.List<(Entity E, int Row, int Model, bool Jeep, double Rise, int First, int Count)> chainsOnCars = [];
+
+    // the racers' drawn corners - those of their faces (a kit leaves the corners of the faces it takes off, unused: the jeep's
+    // canvas top's stood over its cage), model units
+    static (double X, double Y, double Z)[] Drawn(CardModels.Model m) =>
+        [.. m.Faces.SelectMany(f => f.Edges).SelectMany(g => new[] { m.Edges[g].A, m.Edges[g].B }).Distinct()
+            .Select(k => (m.Corners[k].X / (double)RacingKit.Fine, m.Corners[k].Y / (double)RacingKit.Fine, m.Corners[k].Z / (double)RacingKit.Fine))];
+
+    /// <summary>The chains' four ends on the car as the card draws it (turned by its roll, pitch and heading, at its size,
+    /// lifted as WheelCheck lifts it; between game steps at GpuWorld.Tween's place, lift and turn), each with its way off from
+    /// the driver's eye: on the four corners of the cage's top (the front pair on the racer's front hooks - RacingKit.CraneFront,
+    /// JeepKit.CraneFront: from the driver's eye about where the original's two chains are in its windscreen - the cage's top
+    /// is out of the in-car view).</summary>
+    (double X, double Y, double Z, double Far)[] ChainEnds(Entity e, int row, int model, bool jeep, bool between)
+    {
+        var gpu = real3d!.Gpu;
+        var k = jeep ? jeepCorners ??= Drawn(gpu.Store.Models[model]) : racerCorners ??= Drawn(gpu.Store.Models[model]);
+        double maxY = k.Max(q => q.Y), minY = gpu.Store.Models[model].Corners.Min(q => q.Y) / (double)RacingKit.Fine;
+        var roof = k.Where(q => q.Y >= maxY - 4).ToArray();
+        double side = roof.Max(q => Math.Abs(q.X)), back = roof.Min(q => q.Z), front = roof.Max(q => q.Z);
+        var sz = SizeOf(model);
+        double Ang(int word) => (ushort)word / 65536.0 * Math.Tau;
+        double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
+        var slid = between && row < 16 && gpu.TweenPlace[row].W > 0.5f;
+        if (slid) (ra, pa, ya) = (gpu.TweenTurn[row].X / 256 * Math.Tau, gpu.TweenTurn[row].Y / 256 * Math.Tau, gpu.TweenTurn[row].Z / 256 * Math.Tau);
+        var at = slid ? (gpu.TweenPlace[row].X, gpu.TweenPlace[row].Y, gpu.TweenPlace[row].Z) : DrawnPlace(row);
+        double baseY = at.Y - minY * sz + (slid ? gpu.TweenLift[row] : racerLift[row]);   // (the body's drop on its springs: off each point before the turn, as the card's)
+        double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ;
+        var on = new[] { (-side, maxY, front), (side, maxY, front), (-side, maxY, back), (side, maxY, back) };
+        var hook = jeep ? JeepKit.CraneFront : RacingKit.CraneFront;
+        on[0] = (-hook.X, hook.Y, hook.Z); on[1] = (hook.X, hook.Y, hook.Z);
+        return [.. on.Select(p =>
+        {
+            double x = p.Item1 * sz, y = (p.Item2 - racerBodyDrawn[row]) * sz, z = p.Item3 * sz, c, s, t;
+            c = Math.Cos(ra); s = Math.Sin(ra); t = c * x + s * y; y = c * y - s * x; x = t;
+            c = Math.Cos(pa); s = Math.Sin(pa); t = c * z + s * y; y = c * y - s * z; z = t;
+            c = Math.Cos(ya); s = Math.Sin(ya); t = c * x + s * z; z = c * z - s * x; x = t;
+            var far = Math.Sqrt((p.Item1 - ex) * (p.Item1 - ex) + (p.Item3 - ez) * (p.Item3 - ez)) * sz / 2;
+            return (at.X + x / 2, baseY + y, at.Z + z / 2, far);   // model x, z are doubled world units
+        })];
+    }
+
+    /// <summary>The chains still on their cars, on a screen frame between game steps: each moved to where the card draws its
+    /// car now and turned with it (its heading from GpuWorld.Tween). The let-go chains and their swing stay as the game step left them.</summary>
+    void ChainsBetween()
+    {
+        if (chainsOnCars.Count == 0 || chainRows is null || scrChains is not { Visible: true }) return;
+        foreach (var (e, row, model, jeep, rise, first, count) in chainsOnCars)
+        {
+            var ends = ChainEnds(e, row, model, jeep, between: true);
+            var yaw = real3d!.Gpu.TweenPlace[row].W > 0.5f ? real3d.Gpu.TweenTurn[row].Z / 256 * Math.Tau : (ushort)e.HeadingFine / 65536.0 * Math.Tau;
+            for (var k = 0; k < count; k++)
+            {
+                var (ax, top, az, far) = ends[k];
+                var lift = 2 * far * Math.Tan(rise * 32 / 65536.0 * Math.Tau);
+                chainRows.SetInstanceCustomData(first + k, new Color((float)ax, (float)(top + lift), (float)az, (float)yaw));
+            }
+        }
+    }
+
     void CraneStep()
     {
         var st = play.State;
-        var hung = new System.Collections.Generic.List<(ScrDrive Car, (double X, double Y, double Z, double Far)[] Ends, int Yaw, double Rise)>();
+        var hung = new System.Collections.Generic.List<(ScrDrive Car, (double X, double Y, double Z, double Far)[] Ends, int Yaw, double Rise, (Entity E, int Row, int Model, bool Jeep) On)>();
         var gpu = real3d!.Gpu;
-        // the racers' drawn corners - those of their faces (a kit leaves the corners of the faces it takes off, unused: the jeep's
-        // canvas top's stood over its cage), model units
-        static (double X, double Y, double Z)[] Drawn(CardModels.Model m) =>
-            [.. m.Faces.SelectMany(f => f.Edges).SelectMany(g => new[] { m.Edges[g].A, m.Edges[g].B }).Distinct()
-                .Select(k => (m.Corners[k].X / (double)RacingKit.Fine, m.Corners[k].Y / (double)RacingKit.Fine, m.Corners[k].Z / (double)RacingKit.Fine))];
-        // the chains' four ends on the car as the card draws it this frame (turned by its roll, pitch and heading, at its size,
-        // lifted as WheelCheck lifts it), each with its way off from the driver's eye: on the four corners of the cage's top
-        // (the front pair on the racer's front hooks - RacingKit.CraneFront, JeepKit.CraneFront: from the driver's eye about
-        // where the original's two chains are in its windscreen - the cage's top is out of the in-car view)
-        (double X, double Y, double Z, double Far)[] Ends(Entity e, int row, int model, bool jeep)
-        {
-            var k = jeep ? jeepCorners ??= Drawn(gpu.Store.Models[model]) : racerCorners ??= Drawn(gpu.Store.Models[model]);
-            double maxY = k.Max(q => q.Y), minY = gpu.Store.Models[model].Corners.Min(q => q.Y) / (double)RacingKit.Fine;
-            var roof = k.Where(q => q.Y >= maxY - 4).ToArray();
-            double side = roof.Max(q => Math.Abs(q.X)), back = roof.Min(q => q.Z), front = roof.Max(q => q.Z);
-            var sz = SizeOf(model);
-            double Ang(int word) => (ushort)word / 65536.0 * Math.Tau;
-            double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
-            var at = DrawnPlace(row);
-            double baseY = at.Y - minY * sz + racerLift[row];                  // (the body's drop on its springs: off each point before the turn, as the card's)
-            double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ;
-            var on = new[] { (-side, maxY, front), (side, maxY, front), (-side, maxY, back), (side, maxY, back) };
-            var hook = jeep ? JeepKit.CraneFront : RacingKit.CraneFront;
-            on[0] = (-hook.X, hook.Y, hook.Z); on[1] = (hook.X, hook.Y, hook.Z);
-            return [.. on.Select(p =>
-            {
-                double x = p.Item1 * sz, y = (p.Item2 - racerBodyDrawn[row]) * sz, z = p.Item3 * sz, c, s, t;
-                c = Math.Cos(ra); s = Math.Sin(ra); t = c * x + s * y; y = c * y - s * x; x = t;
-                c = Math.Cos(pa); s = Math.Sin(pa); t = c * z + s * y; y = c * y - s * z; z = t;
-                c = Math.Cos(ya); s = Math.Sin(ya); t = c * x + s * z; z = c * z - s * x; x = t;
-                var far = Math.Sqrt((p.Item1 - ex) * (p.Item1 - ex) + (p.Item3 - ez) * (p.Item3 - ez)) * sz / 2;
-                return (at.X + x / 2, baseY + y, at.Z + z / 2, far);   // model x, z are doubled world units
-            })];
-        }
+        chainsOnCars.Clear();
+        (double X, double Y, double Z, double Far)[] Ends(Entity e, int row, int model, bool jeep) => ChainEnds(e, row, model, jeep, between: false);
         // a car's chains drawn only while the card draws the car (its in-view mark, +$1C): far off, out of the game's view, the
         // car is not drawn and the chains alone hung in the sky. On the car while it hangs; after the drop where it hung
         void Take(ScrDrive d)
@@ -1240,7 +1370,7 @@ public partial class GameView : Node2D
             else if (!chainSwings.ContainsKey(d) && chainFeet.TryGetValue(d, out var feet))
                 // let go: each chain free at its foot, moving as its hook was - all of it, less toward the top (it was taut)
                 chainSwings[d] = [.. feet.Speed.Select(s => new ChainSwing(s.X, s.Z, blank))];
-            hung.Add((d, chainEnds[d].Ends, chainEnds[d].Yaw, c.Rise));
+            hung.Add((d, chainEnds[d].Ends, chainEnds[d].Yaw, c.Rise, (e, row, model, jeep)));
             if (wheelCheck && d == st.ScrDrive && real3d!.Free is { } cam)   // the front pair from the eye: degrees to the side, degrees up
             {
                 var h = (ushort)e.HeadingFine / 65536.0 * Math.Tau;
@@ -1266,9 +1396,10 @@ public partial class GameView : Node2D
         // at this chain's way off; height units, two to a world unit across in the picture) and the car's heading
         var shown = 0;
         Array.Clear(chainSway);
-        foreach (var (d, ends, yaw, rise) in hung)
+        foreach (var (d, ends, yaw, rise, on) in hung)
         {
             chainSwings.TryGetValue(d, out var swings);
+            if (d.Hanging && on.Row < 16) chainsOnCars.Add((on.E, on.Row, on.Model, on.Jeep, rise, shown, Math.Min(ends.Length, ChainMost - shown)));
             for (var k = 0; k < ends.Length && shown < ChainMost; k++)
             {
                 var (ax, top, az, far) = ends[k];
@@ -1941,10 +2072,23 @@ public partial class GameView : Node2D
         {                                                            // in-between picture moves him after the game's pass - read earlier,
             scrCameraDue = false;                                    // the camera was a frame behind his drawn car: 39-55 units at speed)
             var me0 = play.State.Entities.All[0];
+            scrCameraPlaced = true;
+            var inHis = inCar && play.State.ScrDrive is not null;
             if (inCar && play.State.ScrDrive is { } drive) InCarStep(me0, drive); else ChaseStep(me0);
             if (liveCam is { } livePick) real3d!.Free = livePick;    // HUNTER_LIVE's cam stays over it (placed after, it lost)
+            // for the screen's frames in between (_Process): this camera and the one before
+            if (real3d!.Free is { } placed && liveCam is null)
+            {
+                var first = tweenBy == 0;
+                camWas = first ? (placed, real3d.Roll) : camNow;
+                camNow = (placed, real3d.Roll);
+                tweenBy = inHis && inCarEye is not null ? 1 : 2;
+            }
+            else tweenBy = 0;
             if (real3d!.Free is { } cam && carLogs.TryGetValue(0, out var mine)) mine.Metrics.Camera(cam.Eye.Y);
         }
+        if (!scrCameraPlaced) tweenBy = 0;                           // not in a race car this frame: nothing slid between frames
+        scrCameraPlaced = false;
         real3d!.Frame(play.PictureCamera ?? play.State.Camera, ViewDistanceNow().Distance, ViewDistanceNow().Lift, inside ? shell : 0, inside, play.State.Horizon1518, raw,
             play.SkySteps,                                                                  // SKY: SMOOTH - the stepped full-colour bands
             shownFace == ScrIsland.Face ? 0 : Settings.Haze, shownFace == ScrIsland.Face ? 1e6f : Hunter.Rules.ViewDistance.FarEdge(Hunter.Rules.ViewDistance.TurnedRows(play.State.Ground, Settings.ViewDistance)), Settings.LivingSea, clock / 50f, Settings.GroundPattern, Settings.Clouds, Settings.SeaCycling, Settings.SkyTime);   // SKY's time of day   // HAZE (none on Stuntin's face, nor a far edge: its whole island is drawn under its whole track), to the drawn ground's far edge (FAR VIEW's deeper patch at ORIGINAL); SEA

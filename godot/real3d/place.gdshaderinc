@@ -51,6 +51,7 @@ uniform float racer_parts[64];  // the Stuntin racers, per live row under 16 (Gp
 // A racer's lift this frame (GameView.WheelCheck: the body where its tilt and springs put it, the wheels on the road), height units, unrounded
 uniform float racer_lifts[16];    // (GpuWorld.RacerLift)
 uniform vec4 racer_place[16];     // the Stuntin racers' unrounded places (GpuWorld.RacerPlace), w 1 when set
+uniform vec4 racer_turn[16];      // their roll, pitch and yaw in 256ths of a turn (GpuWorld.RacerTurn), w 1 when set
 uniform bool racer_parts_live = true;   // false on the pieces' materials: their rows are blasts, not live rows (racer_parts is the live rows')
 bool racer_row(int row) { return racer_parts_live && row < 16; }
 float racer_lift(int row) { return racer_row(row) ? racer_lifts[row] : 0.0; }
@@ -143,6 +144,15 @@ vec3 entity_frac(sampler2D ent, int row) {
     return vec3(texelFetch(ent, ivec2(x + 0x81, y), 0).r, texelFetch(ent, ivec2(x + 0x7D, y), 0).r, texelFetch(ent, ivec2(x + 0x7F, y), 0).r);
 }
 
+// The record's turn for corner_fine: its angle bytes (roll, pitch, yaw) and their fractions - a Stuntin' racer's from
+// racer_turn (256ths of a turn, whole and part together: the same angles on a game frame, slid between two on the
+// screen's frames in between).
+void entity_turn(sampler2D ent, int row, out ivec3 ang, out vec3 frac) {
+    ang = ivec3(_eb(ent, row, 0x80), _eb(ent, row, 0x7C), _eb(ent, row, 0x7E));
+    frac = entity_frac(ent, row);
+    if (racer_row(row) && racer_turn[row].w > 0.5) { ang = ivec3(0); frac = racer_turn[row].xyz * 256.0; }
+}
+
 // Corner vidx of the record's model turned into place but not yet put at the record's position: the
 // vector from the record's centre (x and z still doubled on the game's scale). low = the lowest placed
 // corner of the whole model (the game's $1580), for the lift.
@@ -157,7 +167,9 @@ vec3 entity_corner_rot(sampler2D trig, sampler2D ent, sampler2D pent, sampler2D 
         rot = vec3(_corner(at, vidx).xyz);
         low = model_min_y_plain(at, y);
     } else {
-        rot = corner_fine(model_local(trig, at, vidx, artic), ang, entity_frac(ent, row), trig);
+        ivec3 turn; vec3 frac;
+        entity_turn(ent, row, turn, frac);
+        rot = corner_fine(model_local(trig, at, vidx, artic), turn, frac, trig);
         low = model_min_y(trig, at, artic, ang, 0, ivec3(0, y, 0));
     }
     return rot;
@@ -171,7 +183,9 @@ vec3 entity_corner_rot_thick(sampler2D trig, sampler2D ent, sampler2D pent, samp
     vec3 rot = entity_corner_rot(trig, ent, pent, anim, arow, prow, row, base, vidx, low);
     if (entity_unrotated(ent, row)) return rot - vec3(thick);
     ivec3 d = model_artic_dir(trig, _at(base), vidx, entity_artic(ent, pent, anim, arow, prow, row, base), thick);
-    return rot - corner_fine(d, ivec3(_eb(ent, row, 0x80), _eb(ent, row, 0x7C), _eb(ent, row, 0x7E)), entity_frac(ent, row), trig);
+    ivec3 turn; vec3 frac;
+    entity_turn(ent, row, turn, frac);
+    return rot - corner_fine(d, turn, frac, trig);
 }
 
 // A turned corner (entity_corner_rot) put at the record's place: world units, x and z halved back, y with the lift.

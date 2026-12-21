@@ -135,6 +135,42 @@ public sealed partial class GpuWorld : Node3D
     /// racer_place: the car drawn there, not at the whole-unit words - they juddered a unit each frame).</summary>
     public readonly Vector4[] RacerPlace = new Vector4[16];
 
+    /// <summary>STUNTIN': per live row under 16, the racer's roll, pitch and yaw in 256ths of a turn (whole and part), w 1 when
+    /// it is a racer's (place.gdshaderinc racer_turn).</summary>
+    public readonly Vector4[] RacerTurn = new Vector4[16];
+
+    // BETWEEN TWO GAME FRAMES (Tween): the racers' places, turns and lifts at the last game frame and the one before, and
+    // the mix last sent to the card
+    readonly Vector4[] placeWas = new Vector4[16], placeNow = new Vector4[16], turnWas = new Vector4[16], turnNow = new Vector4[16];
+    readonly float[] liftWas = new float[16], liftNow = new float[16];
+    /// <summary>The racers as the card has them after Tween: place, turn (256ths) and lift per live row under 16.</summary>
+    public readonly Vector4[] TweenPlace = new Vector4[16], TweenTurn = new Vector4[16];
+    public readonly float[] TweenLift = new float[16];
+    /// <summary>A racer moved further than this in one game frame is put where it is, not slid there (a restart, the crane).</summary>
+    const float TweenSnap = 256;
+
+    /// <summary>The screen's frames between two of the game's (50 a second): the racers drawn f of the way (0-1) from where
+    /// the game frame before had them to where the last one has - place, turn and lift, on every pass and the sun's pictures.
+    /// The springs, the hand and the spin stay the last game frame's.</summary>
+    public void Tween(float f)
+    {
+        if (RacerModel < 0) return;
+        for (var r = 0; r < 16; r++)
+        {
+            Vector4 a = placeWas[r], b = placeNow[r];
+            var slide = a.W > 0.5f && b.W > 0.5f && turnWas[r].W > 0.5f && turnNow[r].W > 0.5f
+                && Math.Abs(b.X - a.X) < TweenSnap && Math.Abs(b.Y - a.Y) < TweenSnap && Math.Abs(b.Z - a.Z) < TweenSnap;
+            if (!slide) { TweenPlace[r] = b; TweenTurn[r] = turnNow[r]; TweenLift[r] = liftNow[r]; continue; }
+            TweenPlace[r] = new Vector4(a.X + (b.X - a.X) * f, a.Y + (b.Y - a.Y) * f, a.Z + (b.Z - a.Z) * f, 1);
+            static float Turned(float from, float to, float f) { var d = (to - from + 128f) % 256f; if (d < 0) d += 256f; return from + (d - 128f) * f; }   // the short way round
+            TweenTurn[r] = new Vector4(Turned(turnWas[r].X, turnNow[r].X, f), Turned(turnWas[r].Y, turnNow[r].Y, f), Turned(turnWas[r].Z, turnNow[r].Z, f), 1);
+            TweenLift[r] = liftWas[r] + (liftNow[r] - liftWas[r]) * f;
+        }
+        foreach (var m in Materials) SendTween(m);
+        if (sunDepth is not null && nearDepth is not null) { SendTween(sunDepth); SendTween(nearDepth); }
+        void SendTween(ShaderMaterial m) { m.SetShaderParameter("racer_place", TweenPlace); m.SetShaderParameter("racer_turn", TweenTurn); m.SetShaderParameter("racer_lifts", TweenLift); }
+    }
+
     /// <summary>STUNTIN': the racers' parts as the card has them (SendRacerParts): the checks compare the eye with these.</summary>
     public readonly float[] SentParts = new float[64];
     public readonly float[] SentLift = new float[16];
@@ -151,6 +187,8 @@ public sealed partial class GpuWorld : Node3D
             foreach (var m in new[] { sunDepth, nearDepth }) { m.SetShaderParameter("racer_parts", RacerParts); m.SetShaderParameter("racer_lifts", RacerLift); }
         Array.Copy(RacerParts, SentParts, RacerParts.Length);
         Array.Copy(RacerLift, SentLift, RacerLift.Length);
+        Array.Copy(liftNow, liftWas, 16);
+        Array.Copy(RacerLift, liftNow, 16);
     }
 
     /// <summary>A live slot's place as the card draws it: a racer's unrounded place, else its words (PlaceOf).</summary>
@@ -2582,7 +2620,12 @@ public sealed partial class GpuWorld : Node3D
             for (var r = 0; r < RacerPlace.Length; r++)                         // the racers' unrounded places, as this upload's records hold them
                 RacerPlace[r] = r < entities.Count && RacerRows.Contains(r) && entities.All[r] is var re && re.ExactFits
                     ? new Vector4((float)re.ExactX, (float)re.ExactY, (float)re.ExactZ, 1) : Vector4.Zero;
-            foreach (var m in Materials) m.SetShaderParameter("racer_place", RacerPlace);
+            for (var r = 0; r < RacerTurn.Length; r++)                          // and their turns: the fine angle words (the bytes alone without FINE ANGLES)
+                RacerTurn[r] = r < entities.Count && RacerRows.Contains(r) && entities.All[r] is var te
+                    ? new Vector4((FineAngles ? te.RollFine : te.B[0x80] << 8) / 256f, (FineAngles ? te.PitchFine : te.B[0x7C] << 8) / 256f, (FineAngles ? te.HeadingFine : te.B[0x7E] << 8) / 256f, 1) : Vector4.Zero;
+            Array.Copy(placeNow, placeWas, 16); Array.Copy(RacerPlace, placeNow, 16);
+            Array.Copy(turnNow, turnWas, 16); Array.Copy(RacerTurn, turnNow, 16);
+            foreach (var m in Materials) { m.SetShaderParameter("racer_place", RacerPlace); m.SetShaderParameter("racer_turn", RacerTurn); }
         }
         // STUNTIN': the racing cars are drawn wherever they are. The box above is the Hunter camera's (facing north, turned only
         // by Q / E), not the chase or in-car camera's, which looks along the car: a car ahead on any other heading fell out of it.

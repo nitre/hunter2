@@ -210,6 +210,17 @@ public sealed partial class Real3DView : Node
         return ((float)elev, (float)(-System.Math.PI / 2 - az));
     }
 
+    /// <summary>A screen frame between two of the game's: the free camera and the lens's roll alone, on every material that
+    /// Frame gave them to (the rest of Frame's values stand).</summary>
+    public void TweenCamera(FreeCamera free, float roll)
+    {
+        if (viewed is null || painted is null) return;
+        camera.Rotation = new Vector3(0, 0, roll);
+        Sky.SetShaderParameter("cloud_yaw", free.Yaw);
+        foreach (var m in viewed) SetFree(m, free);
+        foreach (var m in painted) m.SetShaderParameter("tod_yaw", free.Yaw);
+    }
+
     /// <summary>Each frame: the game's camera ($1548 = 2x, $1544 = 2z - distance, $0E = the eye height) and
     /// the palettes the 2D views use; skySteps (SKY: SMOOTH) = the stepped full-colour bands, false = the flat bands.</summary>
     public void Frame(Rules.Camera c, int distance, int lift, int cameraRow, bool interior, int interiorHorizon, RawPalette pal, bool skySteps = false, int haze = 0, float hazeFar = 3200f, bool livingSea = false, float gameSeconds = 0f, bool groundPattern = false, bool clouds = false, bool seaCycling = false, bool skyTime = false)
