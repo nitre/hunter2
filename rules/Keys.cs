@@ -38,6 +38,9 @@ public static class Keys
     // ItemHotkeys ($A816): 8 entries of $A806 (the last is $FF); the item 8 bytes on
     static void ItemHotkeys(WorldState s, byte raw, byte ascii, int d7, int n)
     {
+        // STUNTIN' (ours): a race has no inventory - no item keys, no weapon change, no getting out of the car (in the air:
+        // the parachute). Esc alone
+        if (s.Ground.Road is not null) { if (raw == 0x45) QuitKey(s); return; }
         for (var k = 0; k < 8; k++)
         {
             if (s.Data.Main[KeyTable - 0x800 + k] != ascii) continue;
@@ -82,6 +85,9 @@ public static class Keys
     static void Run(WorldState s, int routine, int d0, int d7, int d1 = 0, int n = 0)
     {
         var p = s.Entities.All[n];
+        // STUNTIN' (ours): a race's panel is the racing console - of Hunter's play regions under it only QUIT and SAVE work
+        // (no items, weapons, giving or getting out)
+        if (s.Ground.Road is not null && routine is not (0x351C or 0x3508)) return;
         switch (routine)
         {
             case 0: return;                                                  // $AFB8: none
@@ -189,7 +195,7 @@ public static class Keys
             if (Clear(s, 0x10)) { s.Light184 = 0; s.Panel.Hour(s); return; } // FlareOut $A7D4: clr.l $184, PanelTimeAndLight $C45E
             if (Clear(s, 0x20)) { s.ScreenRoutine = 0xD2EC; return; }        // $34B4 -> LogBook (Play, Screens.cs)
         }
-        if (s.PointerY == 0) { s.ScreenRoutine = 0xA576; return; }           // $34C0 tst.w $E0: the pointer at the top -> ItemTable (USE)
+        if (s.PointerY == 0 && s.Ground.Road is null) { s.ScreenRoutine = 0xA576; return; }   // $34C0 tst.w $E0: the pointer at the top -> ItemTable (USE); not in a STUNTIN' race (ours: no inventory there)
         if ((s.Flags0A5 & 4) != 0) s.Flags0A5 &= 0xFB;                       // $34D2: still touching: keep bit 1
         else s.Flags0A5 &= 0xFD;
     }
