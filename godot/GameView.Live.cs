@@ -107,7 +107,7 @@ public partial class GameView
         wire on|off               Godot's own wireframe of the 3D view (a test)
         eye                       the camera's eye height, its place, the smooth and drawn ground there, the highest ground to the player
         flames                    Stuntin': each boost flame's foot (row, stack, x y z with Godot's z) and its pipe's open-end corner numbers
-        flamegap                  Stuntin': his car's flame feet less their pipes' drawn open ends (x y z each), one frame - true only frozen
+        flamegap                  Stuntin': the player's car's flame feet less their pipes' drawn open ends (x y z each), one frame - true only frozen
         corners ROW [shadow|raw|old]  where the card puts ROW's triangle corners (or its shadow's; raw = before the ground fit;
                                   old = the fit by heights only, as before vehicles turned, with the turned body's lift;
                                   ids = as drawn, the colour replaced by corner number x 8 + bake marks, + 100000 past the model's corners)
@@ -294,7 +294,7 @@ public partial class GameView
         return lines.Count == 0 ? "none" : string.Join("\n", lines);
     }
 
-    /// <summary>STUNTIN: each of his car's boost flames' foot against its pipe's open end as the card draws it, taken in the same
+    /// <summary>STUNTIN: each of the player's car's boost flames' foot against its pipe's open end as the card draws it, taken in the same
     /// frame (the feet copied and the card's inputs copied before the readback renders): "stack dx dy dz" in world units, and the
     /// slide's fraction then.</summary>
     async System.Threading.Tasks.Task<string> LiveFlameGap()
