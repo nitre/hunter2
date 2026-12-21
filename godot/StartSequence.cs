@@ -544,7 +544,7 @@ public partial class StartSequence : Node2D
             if (handler == Menus.CancelHandler) continue;
             var slot = menus.SlotMenu(new IndexedScreen(), directory, false).FindIndex(b => b.Text == picked!.Text && b.Y0 == picked.Y0) - 1;
             try { Loaded = SaveGame.Read(data, disk.ReadGame(slot) ?? [], null, Settings.FixSpikes); }
-            catch (InvalidDataException) { GD.PushWarning($"HUNTER: slot {slot} could not be loaded (checksum)"); continue; }
+            catch (InvalidDataException e) { GD.PushWarning($"HUNTER: slot {slot + 1} could not be loaded ({e.Message})"); continue; }   // a failed checksum or a damaged extension block; no message box on the title screen
             if (Settings.RestoreGameOptions(disk.OptionsPath(16 + slot)))   // the save's options back on before GameView builds the Play from them, as the in-play load does (GameViewDisk.LoadBlock; this load skipped it until 11-11)
                 GD.Print("HUNTER: the save's sound options take effect after a restart");   // no message box on the title screen
             yield break;

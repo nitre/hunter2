@@ -133,7 +133,7 @@ public partial class GameView
     /// <summary>$101F0 load: the block, its checksum ($1056E; a failure is $10464, the menu again),
     /// then $23BE StartAfterLoad over the rebuilt game: the soldier panel and briefing, a click.
     /// The quick load (easy_saves) reads the same kind of block from file 22.</summary>
-    void LoadSlot() => LoadBlock(saveDisk!.ReadGame(diskSlot), $"slot {diskSlot}", saveDisk.OptionsPath(16 + diskSlot));
+    void LoadSlot() => LoadBlock(saveDisk!.ReadGame(diskSlot), $"slot {diskSlot + 1}", saveDisk.OptionsPath(16 + diskSlot));
 
     void LoadBlock(byte[]? block, string what, string optionsPath)
     {
@@ -142,9 +142,10 @@ public partial class GameView
         {
             state = SaveGame.Read(data, block ?? [], play.State.Leftovers, Settings.FixSpikes);
         }
-        catch (System.IO.InvalidDataException)
+        catch (System.IO.InvalidDataException e)                      // a failed checksum or a damaged extension block
         {
-            GD.PushWarning($"HUNTER: {what} could not be loaded (checksum)");
+            GD.PushWarning($"HUNTER: {what} could not be loaded ({e.Message})");
+            Say($"Load failed: {what} is damaged");                     // ENHANCEMENT: the original says nothing ($10464)
             if (DiskUp) OpenDisk();                                     // $10464: from the disk menu, the menu again
             return;
         }
