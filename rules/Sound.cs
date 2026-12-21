@@ -19,13 +19,16 @@ public sealed class Channels(byte[] main, byte[] soundfile)
     public static event Action<int, int, int, int>? Changed;
 
     /// <summary>(SOUND VOICES: MORE): where the four channels leave a sound out - a one-shot no channel takes, a thing's engine that gets none
-    /// this pass - the speakers play it on a spare voice: (key, sound, volume 0-63, period), key = the thing's slot,
-    /// -1 a one-shot, -3 every spare voice silent. The game's four channels, the records' +$98 and bit 2, the save -
-    /// all exactly as the original: only the speakers hear it.</summary>
-    public static event Action<int, int, int, int>? Spare;
+    /// this pass - the speakers play it on a spare voice: (key, sound, volume 0-63, period, countdown), key = the thing's
+    /// slot, -1 a one-shot, -3 every spare voice silent, -4 one tick of the sample player (Tick). Countdown: the effect's
+    /// +$430 +4 byte, the ticks a channel would have played it (0 / $FF = no end), so a one-shot on a spare voice ends
+    /// on the tick its channel would have. The game's four channels, the records' +$98 and bit 2, the save - all
+    /// exactly as the original: only the speakers hear it.</summary>
+    public static event Action<int, int, int, int, int>? Spare;
     public static bool SpareVoices;
 
     int BasePeriod(int sound) => soundfile[0x422 + sound * 16] << 8 | soundfile[0x423 + sound * 16];   // as Set's +$422 row
+    int Countdown(int sound) => soundfile[0x430 + sound * 16 + 4];          // $11430: the driver's row, as Set's countdown
 
     // The sample player's own countdown per channel (1430: the effect record's +4 at soundfile
     // +$430, $114DE subq each tick, at 0 $114E4 clears AUDxVOL; $FF = no end, $114D8). Speaker state only.
@@ -40,6 +43,7 @@ public sealed class Channels(byte[] main, byte[] soundfile)
             if (_left[ch] is 0 or 0xFF) continue;
             if (--_left[ch] == 0) Changed?.Invoke(ch, -2, 0, 0);
         }
+        Spare?.Invoke(-4, -1, 0, 0, 0);                                     // the spare voices' one-shots count the same tick
     }
     /// <summary>$1CA: AllocChannel's cursor (StartState.MachineLeftovers). Machine state, not game
     /// state: the program never initialises it and ResetChannels $B186 does not clear it, so it
@@ -61,7 +65,7 @@ public sealed class Channels(byte[] main, byte[] soundfile)
     public static void Silence()
     {
         for (var ch = 0; ch < 4; ch++) Changed?.Invoke(ch, -1, 0, 0);
-        Spare?.Invoke(-3, -1, 0, 0);
+        Spare?.Invoke(-3, -1, 0, 0, 0);
     }
     sbyte Priority(int sound) => (sbyte)main[0xB164 - 0x800 + sound];
 
@@ -96,7 +100,7 @@ public sealed class Channels(byte[] main, byte[] soundfile)
         var at = 0x422 + sound * 16;                                          // sound file table, 16 bytes a sound
         _b[o + 4] = soundfile[at]; _b[o + 5] = soundfile[at + 1];
         _b[o] = 0;
-        _left[ch] = soundfile[0x430 + sound * 16 + 4];                        // $11430 (the driver's row, not +$422)
+        _left[ch] = Countdown(sound);                                         // $11430 (the driver's row, not +$422)
         Changed?.Invoke(ch, sound, volume, Period(ch));
     }
 
@@ -105,7 +109,7 @@ public sealed class Channels(byte[] main, byte[] soundfile)
     {
         var ch = Alloc(sound, t);
         if (ch >= 0) Set(sound, ch, volume);
-        else if (SpareVoices) Spare?.Invoke(-1, sound, volume, BasePeriod(sound));
+        else if (SpareVoices) Spare?.Invoke(-1, sound, volume, BasePeriod(sound), Countdown(sound));
     }
 
     /// <summary>SoundVolume ($2DA6): 63 - min(63, max(|+$56|, |+$5A|) >> 7).</summary>
@@ -128,9 +132,10 @@ public sealed class Channels(byte[] main, byte[] soundfile)
         if ((d7 >> 19 & 1) != 0 && e.W(0x3E) == 0) v = 0;
         if (ch < 0)
         {
-            if (SpareVoices)
-                Spare?.Invoke((d7 >> 19 & 1) != 0 ? slot : -1, sound, v,                                          // a held engine (every pass it goes
-                    (d7 >> 19 & 1) != 0 ? BasePeriod(sound) - 4 * e.W(0x3E) : BasePeriod(sound));               // without) or a one-shot of its own
+            if (SpareVoices && (d7 >> 19 & 1) != 0)                         // a held engine (every pass it goes without):
+                Spare?.Invoke(slot, sound, v, BasePeriod(sound) - 4 * e.W(0x3E), 0xFF);   // no end, Audio ages it out
+            else if (SpareVoices)                                           // a one-shot of its own (the gull's cry)
+                Spare?.Invoke(-1, sound, v, BasePeriod(sound), Countdown(sound));
             return;
         }
         e.SetW(0x98, ch);
