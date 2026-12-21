@@ -276,11 +276,18 @@ public static partial class Movement
         return (x, y, z);
     }
 
+    /// <summary>FIX: the highest a mover climbs to. The original has none: its height word +$4C runs on past 32767
+    /// to below the ground (a crash), and the camera's word (height + $5A + lift, Ground.Place) wraps first. Lift is
+    /// at most $FFFF >> 3 (Blank.Run), so up to here neither wraps. Something already higher stays where it is.</summary>
+    public const int Ceiling = 0x7FFF - 0x5A - (0xFFFF >> 3);
+
     // $2AF2: gravity, new position, ground, water and shore, landing
     static Step Settle(WorldState s, Entity e, int slot, int d7, short x, short y, short z, int ticks)
     {
         y = (short)(y - (short)M68.Muls(e.W(0x3A), ticks));                 // gravity
-        x = (short)(x + e.W(0x4A)); y = (short)(y + e.W(0x4C)); z = (short)(z + e.W(0x4E));
+        var climb = y + e.W(0x4C);                                           // FIX (Ceiling): no climb past the top
+        if (climb > Ceiling && climb > e.W(0x4C)) climb = Math.Max(Ceiling, (int)e.W(0x4C));
+        x = (short)(x + e.W(0x4A)); y = (short)climb; z = (short)(z + e.W(0x4E));
         e.SetW(0x4A, x); e.SetW(0x4C, y); e.SetW(0x4E, z);
         var (h, land, blocked) = s.Ground.Sample((ushort)x, (ushort)z, Ground.IsShot(e));   // $2B0E (FINER GROUND: shots the smooth ground)
         if (s.Ground.Road is { } road)                                      // STUNTIN': the road carries what is on it -
