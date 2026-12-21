@@ -62,6 +62,7 @@ bool model_clip(int id, mat4 mv, mat4 proj, bool contact, vec4 fit, vec2 fc, out
 }
 
 uniform int kit_glass_model = -1;                           // the Stuntin' racer (GpuWorld.RacerModel): its panes always glass, their own tints
+uniform int kit_open_model = -1;                            // the jeep racer (GpuWorld.JeepRacerModel): open, its inside always drawn
 #ifdef GLASS_PASS
 uniform bool hide_own_glass = false;                        // GpuWorld.HideOwnGlass
 #endif
@@ -79,7 +80,7 @@ void vertex() {
     vec3 w0, w1, w2;                                           // the corners' world points (SHADOWS: REAL)
     int gbits = glass_bits(first);                             // meta bits 12-15, told before the corners are worked out
     int per = tri_slots * 3, row0 = first / per, b25 = _eb(ent_tex, row0, 0x25);   // a slot past the main model's count (or no model): dropped
-    bool see = glass || b25 == kit_glass_model;                // the racer is drawn as with SEE-THROUGH whatever GLASS says (it has no painted windows)
+    bool see = glass || b25 == kit_glass_model || b25 == kit_open_model;   // the racers are drawn as with SEE-THROUGH whatever GLASS says (no painted windows: the seat and the driver show)
 #ifdef GLASS_PASS
     bool ok = see && (gbits & 0x1000) != 0 && (gbits & 0x4000) == 0;     // the glass pass: the glass faces and sunk panes, not a face that was sunk; none with ORIGINAL
 #else

@@ -493,7 +493,11 @@ public partial class GameView : Node2D
         var jeepModel = me.W(4) == ScrRace.Jeep ? real3d.Gpu.JeepRacerModel : -1;
         var sz = jeepModel >= 0 ? SizeOf(jeepModel) : RacingKit.Size;
         var (hx, hy, hz) = jeepModel >= 0 ? (JeepHeadX, JeepHeadY, JeepHeadZ) : (HeadX, HeadY, HeadZ);
-        double px = hx * sz, py = hy * sz, pz = hz * sz, c, sn, t;
+        // the eye rides with the body as the shader draws it down by the squashes' mean (_racer_spring) - as the original's camera
+        // rides its car's body. Down in the car's own frame, BEFORE the roll and pitch, as the card moves the body's corners:
+        // taken off the world height after the turn it left the cockpit off the eye by the drop x the tilt's sine
+        var drop = real3d.Gpu.RacerModel >= 0 ? racerBodyDrawn[0] * sz : 0;   // the body as the shader draws it this frame (WheelCheck)
+        double px = hx * sz, py = hy * sz - drop, pz = hz * sz, c, sn, t;
         c = Math.Cos(rollA * Math.Tau / 256); sn = Math.Sin(rollA * Math.Tau / 256); t = c * px + sn * py; py = c * py - sn * px; px = t;
         c = Math.Cos(pitchA * Math.Tau / 256); sn = Math.Sin(pitchA * Math.Tau / 256); t = c * pz + sn * py; py = c * py - sn * pz; pz = t;
         var h = me.UW(0x7E) / 65536.0 * Math.Tau;
@@ -516,11 +520,8 @@ public partial class GameView : Node2D
                 var ry = cr * qy0 - sr * qx;
                 lowest = Math.Min(lowest, cp * ry - sp * qz);
             }
-        // the eye rides with the body as the shader draws it down by the squashes' mean (_racer_spring) - as the original's camera
-        // rides its car's body
-        var drop = real3d.Gpu.RacerModel >= 0 ? racerBodyDrawn[0] * sz : 0;   // the body as the shader draws it this frame (WheelCheck)
-        real3d.Free = new FreeCamera((ex, y - lowest + py - drop, ez), turn, tilt, InCarZoom);
-        if (wheelCheck) GD.Print($"EYECHECK {play.State.BlankCount} {y - lowest + py - drop:0.00} old {y - lowest + py - BodyDrop(0):0.00} at {ex:0.00} {ez:0.00} lift {racerLift[0]} body {racerBodyDrawn[0]} card lift {real3d.Gpu.SentLift[0]} springs {((int)MathF.Round(real3d.Gpu.SentParts[1]) & 255) - 128}/{MathF.Round(real3d.Gpu.SentParts[2])}/{MathF.Round(real3d.Gpu.SentParts[3])}");   // the card's lift and springs must be the eye's
+        real3d.Free = new FreeCamera((ex, y - lowest + py, ez), turn, tilt, InCarZoom);
+        if (wheelCheck) GD.Print($"EYECHECK {play.State.BlankCount} {y - lowest + py:0.00} old {y - lowest + py + drop - BodyDrop(0):0.00} at {ex:0.00} {ez:0.00} lift {racerLift[0]} body {racerBodyDrawn[0]} card lift {real3d.Gpu.SentLift[0]} body {((((int)MathF.Round(real3d.Gpu.SentParts[1]) & 511) - 256 + (int)MathF.Round(real3d.Gpu.SentParts[2])) * 2 + (int)MathF.Round(real3d.Gpu.SentParts[3]) * 4 + 4) / 8 / (double)RacingKit.Fine}");   // the card's lift and body (its springs' mean, quarters: _racer_spring) must be the eye's
         real3d.Roll = -(float)(rollA / 256 * Math.Tau);
         real3d.NearScale = 0.25f;                                    // the steering wheel and the hands on it, 15 world units and less from the eye
         real3d.Gpu.NearCamera = (ex, ez, 120);
@@ -581,9 +582,12 @@ public partial class GameView : Node2D
         }
         var (tyreAt, minY, wheelR, size) = wm;
         if (!carLogs.TryGetValue(r, out var log)) carLogs[r] = log = new CarLog(r == 0 ? "P" : "A", ScrMetrics.Jump * RacingKit.Size / size);   // the jump as far on screen as the car racer's
-        int Sq(int w) => Math.Clamp((int)Math.Round(racerSquash[r, w]), -63, 63);
+        // the springs in QUARTER units from here on (Q to a unit: the racer's model is stored in quarters, RacingKit.Fine, so the
+        // card moves a wheel a quarter at a time; in whole units a wheel flicked a unit to and fro under the smooth body)
+        const int Q = RacingKit.Fine;
+        int Sq(int w) => Math.Clamp((int)Math.Round(racerSquash[r, w] * Q), -63 * Q, 63 * Q);
         int fl = Sq(0), fr = Sq(1), rr = Sq(2), tilt = Sq(3);
-        static int BodyOf(int fl, int fr, int rr) => ((fl + fr) * 2 + rr * 4 + 4) / 8;   // as _racer_spring
+        static int BodyOf(int fl, int fr, int rr) => ((fl + fr) * 2 + rr * 4 + 4) / 8;   // as _racer_spring (quarters in, quarters out)
         var body = BodyOf(fl, fr, rr);
         double Ang(int word) => (ushort)word / 65536.0 * Math.Tau;
         double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
@@ -599,7 +603,7 @@ public partial class GameView : Node2D
             {
                 var tyre = tyreAt[w];
                 var own = w == 0 ? fl : w == 1 ? fr : w == 2 ? rr - tilt : rr + tilt;
-                double x = tyre.X, y = tyre.Y + (own - body) * size, z = tyre.Z, c, s, t;
+                double x = tyre.X, y = tyre.Y + (own - body) * size / Q, z = tyre.Z, c, s, t;
                 c = Math.Cos(ra); s = Math.Sin(ra); t = c * x + s * y; y = c * y - s * x; x = t;
                 c = Math.Cos(pa); s = Math.Sin(pa); t = c * z + s * y; y = c * y - s * z; z = t;
                 c = Math.Cos(ya); s = Math.Sin(ya); t = c * x + s * z; z = c * z - s * x; x = t;
@@ -613,7 +617,7 @@ public partial class GameView : Node2D
         // Size height units: the whole car - and the in-car eye with it - hopped that far each time the mean ticked over)
         double C63(float v) => Math.Clamp(v, -63f, 63f);
         var bodyExact = ((C63(racerSquash[r, 0]) + C63(racerSquash[r, 1])) / 2 + C63(racerSquash[r, 2])) / 2;
-        var gap = Gaps(fl, fr, rr, tilt, (body - bodyExact) * size);
+        var gap = Gaps(fl, fr, rr, tilt, (body / (double)Q - bodyExact) * size);
         var gap0 = gap;
         // THE LIFT from the car's own tilt (smooth as the tilt): the card turns the racer about its axles' height (WheelR over the
         // road), so a tilt swings the tyres' contact down (R cos) and sideways onto the road's slope (R sin tan, across and along)
@@ -632,9 +636,19 @@ public partial class GameView : Node2D
         // (a spring unit moves the drawn wheel Size height units; the wheel's whole travel - the physics' squash and this
         // move together - kept to the spring's own Droop and Bump: a car hung in the air had each clamped alone, twice the droop)
         int[] has = [fl, fr, rr - tilt, rr + tilt];
-        for (var w = 0; w < 4; w++) d[w] = noRefit ? 0 : (int)Math.Round(Math.Clamp(has[w] - (gap[w] + geo) / (k * size), -sus.Droop, sus.Bump)) - has[w];
+        // (held: a wheel keeps the quarter it was drawn at until the road wants it WheelHold of a quarter off - where the
+        // smooth body sits on the line between two quarters, plain rounding stepped the wheel to and fro every frame)
+        for (var w = 0; w < 4 && !noRefit; w++)
+        {
+            var want = Math.Clamp(has[w] - (gap[w] + geo) * Q / (k * size), -sus.Droop * Q, sus.Bump * Q);
+            var was = racerWheelWas[r, w];
+            var now = racerWheelSet[r] && Math.Abs(want - was) < WheelHold ? was : (int)Math.Round(want);
+            racerWheelWas[r, w] = now;
+            d[w] = now - has[w];
+        }
+        racerWheelSet[r] = !noRefit;
         int fl2 = fl + d[0], fr2 = fr + d[1], rl = rr - tilt + d[2], rrw = rr + tilt + d[3];
-        if (wheelCheck && r == 0) GD.Print($"WHEELPARTS {play.State.BlankCount} fr_spring {fr} fr_fix {d[1]} gapFR {gap[1]:0.0} y74 {e.W(0x74)} x {e.UW(0x4A)} z {e.UW(0x4E)} roadFR {lastFR.Road:0} at {lastFR.X:0},{lastFR.Z:0} geo {geo:0.0} body {body} lift0 {baseLift:0.0}");
+        if (wheelCheck && r == 0) GD.Print($"WHEELPARTS {play.State.BlankCount} fr_spring {fr / (double)Q} fr_fix {d[1] / (double)Q} gapFR {gap[1]:0.0} y74 {e.W(0x74)} x {e.UW(0x4A)} z {e.UW(0x4E)} roadFR {lastFR.Road:0} at {lastFR.X:0},{lastFR.Z:0} geo {geo:0.0} body {body / (double)Q} lift0 {baseLift:0.0}");
         var rear2 = (int)Math.Round((rl + rrw) / 2.0);
         var tilt2 = rrw - rear2;
         // THE SPRINGS BOTTOMED: a wheel the road wants higher than its spring takes it (past its Bump - a hard landing, a deep
@@ -645,10 +659,10 @@ public partial class GameView : Node2D
         for (var w = 0; w < 4; w++) up = Math.Max(up, (-(gap[w] + geo) / (k * size) - sus.Bump) * k * size);
         up = noRefit ? 0 : Math.Min(up, RideUpMost);
         racerRideUp[r] += (up - racerRideUp[r]) * (up > racerRideUp[r] ? RideUpRise : RideUpFall);
-        var liftWanted = baseLift + (BodyOf(fl2, fr2, rear2) - bodyExact) * size + racerRideUp[r];
+        var liftWanted = baseLift + (BodyOf(fl2, fr2, rear2) / (double)Q - bodyExact) * size + racerRideUp[r];
         var lift = Math.Clamp(liftWanted, -64, 63);                         // unrounded, to the card as it is (GpuWorld.RacerLift)
         racerLift[r] = lift;
-        racerBodyDrawn[r] = BodyOf(fl2, fr2, rear2);
+        racerBodyDrawn[r] = BodyOf(fl2, fr2, rear2) / (double)Q;
         // the wheels' spin: the distance rolled along the heading this frame over the wheel's round (radius WheelR, drawn at Size),
         // in 256ths of a turn (Hunter's animation table turned them at its own pace, whatever the speed)
         int x = e.UW(0x4A), z = e.UW(0x4E);
@@ -661,14 +675,14 @@ public partial class GameView : Node2D
         }
         if (wheelCheck && r == 0) GD.Print($"SPINCHECK {play.State.BlankCount} spin {racerSpin[r]:0.0} speed {e.W(0x3E)}");
         racerSpinWas[r] = (x, z);
-        parts[r * 4 + 1] = fl2 + 128 + 256 * ((int)racerSpin[r] & 255); parts[r * 4 + 2] = fr2; parts[r * 4 + 3] = rear2;   // the spin over the front left spring's + 128
-        parts[r * 4] = racerHand[r] + 256 * racerFlame[r] + 1024 * (Math.Clamp(tilt2, -63, 63) + 64);
+        parts[r * 4 + 1] = fl2 + 256 + 512 * ((int)racerSpin[r] & 255); parts[r * 4 + 2] = fr2; parts[r * 4 + 3] = rear2;   // quarters; the spin over the front left spring's + 256
+        parts[r * 4] = racerHand[r] + 256 * racerFlame[r] + 1024 * (Math.Clamp(tilt2, -63 * Q, 63 * Q) + 256);
         real3d!.Gpu.RacerLift[r] = (float)lift;
         gap = Gaps(fl2, fr2, rear2, tilt2, lift);                           // the log: every car's
         (fl, fr, rr, tilt, body) = (fl2, fr2, rear2, tilt2, BodyOf(fl2, fr2, rear2));
         var blank = play.State.BlankCount;
-        log.Metrics.Car(blank, ey0 + lift - body * size, [fl - body, fr - body, rr - tilt - body, rr + tilt - body], gap, (int)Math.Round(lift));
-        if (wheelCheck && r == 0) GD.Print($"WHEELCHECK {blank} y {e.W(0x4C) + lift - body * size:0} p {(short)e.PitchFine} r {(short)e.RollFine} lift {lift} wants {liftWanted:0} move {string.Join('/', Enumerable.Range(0, 4).Select(w => (-(gap0[w] + geo) / (k * size)).ToString("0")))} sq {fl}/{fr}/{rr}/{tilt} body {body} | FL {gap[0]:0} FR {gap[1]:0} RL {gap[2]:0} RR {gap[3]:0} | h {e.UW(0x7E)} steer {(sbyte)e.B[0x18]} ride {racerRideUp[r]:0.0}");
+        log.Metrics.Car(blank, ey0 + lift - body * size / Q, [(fl - body) / Q, (fr - body) / Q, (rr - tilt - body) / Q, (rr + tilt - body) / Q], gap, (int)Math.Round(lift));
+        if (wheelCheck && r == 0) GD.Print($"WHEELCHECK {blank} y {e.W(0x4C) + lift - body * size / Q:0} p {(short)e.PitchFine} r {(short)e.RollFine} lift {lift} wants {liftWanted:0} move {string.Join('/', Enumerable.Range(0, 4).Select(w => (-(gap0[w] + geo) / (k * size)).ToString("0")))} sq {fl / (double)Q}/{fr / (double)Q}/{rr / (double)Q}/{tilt / (double)Q} body {body / (double)Q} | FL {gap[0]:0} FR {gap[1]:0} RL {gap[2]:0} RR {gap[3]:0} | h {e.UW(0x7E)} steer {(sbyte)e.B[0x18]} ride {racerRideUp[r]:0.0}");
         for (var w = 0; w < 4; w++)
         {
             var othersOn = Enumerable.Range(0, 4).Count(k => k != w && Math.Abs(gap[k]) <= WheelOn);
@@ -703,7 +717,12 @@ public partial class GameView : Node2D
     readonly (int X, int Z)[] racerSpinWas = new (int, int)[16];
     (double X, double Z, double Road) lastFR;   // checks
     /// <summary>Each racer's body drop as the shader draws it this frame (the springs' mean, _racer_spring; WheelCheck).</summary>
-    readonly int[] racerBodyDrawn = new int[16];
+    readonly double[] racerBodyDrawn = new double[16];
+    /// <summary>Each racer's four wheels as last drawn (quarter spring units; WheelCheck's hold), set once drawn, and how far
+    /// off (quarters) the road must want a wheel before it moves.</summary>
+    readonly int[,] racerWheelWas = new int[16, 4];
+    readonly bool[] racerWheelSet = new bool[16];
+    const double WheelHold = 0.75;
     /// <summary>STUNTIN's racers: each wheel's drawn squash against the body (front left, front right, rear) and the rear axle's tilt, eased, per live row.</summary>
     readonly float[,] racerSquash = new float[16, 4];
     /// <summary>The share of the way left a drawn squash moves each frame: the physics' 8 passes a second smoothed over a few frames.</summary>
@@ -993,8 +1012,8 @@ public partial class GameView : Node2D
                 return (x, y, z);
             }
             var here = DrawnPlace(r);
-            double baseY = here.Y - Low(model) + racerLift[r] - racerBodyDrawn[r] * sz;
-            Vector3 World((double X, double Y, double Z) p) { var q = Turn(p); return new((float)(here.X + q.X / 2), (float)(baseY + q.Y), (float)-(here.Z + q.Z / 2)); }
+            double baseY = here.Y - Low(model) + racerLift[r];                // (the body's drop on its springs: off the point before the turn, as the card's)
+            Vector3 World((double X, double Y, double Z) p) { var q = Turn((p.X, p.Y - racerBodyDrawn[r], p.Z)); return new((float)(here.X + q.X / 2), (float)(baseY + q.Y), (float)-(here.Z + q.Z / 2)); }
             foreach (var (tip, axis) in stacks)
             {
                 // out of the top, blown back (-z); across it u, and v = d x u
@@ -1141,14 +1160,14 @@ public partial class GameView : Node2D
             double Ang(int word) => (ushort)word / 65536.0 * Math.Tau;
             double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
             var at = DrawnPlace(row);
-            double baseY = at.Y - minY * sz + racerLift[row] - racerBodyDrawn[row] * sz;
+            double baseY = at.Y - minY * sz + racerLift[row];                  // (the body's drop on its springs: off each point before the turn, as the card's)
             double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ;
             var on = new[] { (-side, maxY, front), (side, maxY, front), (-side, maxY, back), (side, maxY, back) };
             var hook = jeep ? JeepKit.CraneFront : RacingKit.CraneFront;
             on[0] = (-hook.X, hook.Y, hook.Z); on[1] = (hook.X, hook.Y, hook.Z);
             return [.. on.Select(p =>
             {
-                double x = p.Item1 * sz, y = p.Item2 * sz, z = p.Item3 * sz, c, s, t;
+                double x = p.Item1 * sz, y = (p.Item2 - racerBodyDrawn[row]) * sz, z = p.Item3 * sz, c, s, t;
                 c = Math.Cos(ra); s = Math.Sin(ra); t = c * x + s * y; y = c * y - s * x; x = t;
                 c = Math.Cos(pa); s = Math.Sin(pa); t = c * z + s * y; y = c * y - s * z; z = t;
                 c = Math.Cos(ya); s = Math.Sin(ya); t = c * x + s * z; z = c * z - s * x; x = t;
@@ -1848,9 +1867,12 @@ public partial class GameView : Node2D
                     0,
                 ];
                 for (var w = 0; w < 4; w++) racerSquash[r, w] += (target[w] - racerSquash[r, w]) * SquashEase;
-                for (var w = 0; w < 3; w++) parts[r * 4 + 1 + w] = racerSquash[r, w];
-                // the hand's way (0-255), the flames' frame (256s) and the rear axle's tilt + 64 (1024s) in one
-                parts[r * 4] = racerHand[r] + 256 * racerFlame[r] + 1024 * (Math.Clamp((int)Math.Round(racerSquash[r, 3]), -63, 63) + 64);
+                // (to the card in quarter units, RacingKit.Fine to a unit: the front left's + 256 under the wheels' spin, the
+                // rear axle's tilt + 256 over the hand and the flames - WheelCheck then puts each wheel on its road)
+                for (var w = 0; w < 3; w++) parts[r * 4 + 1 + w] = MathF.Round(Math.Clamp(racerSquash[r, w], -63f, 63f) * RacingKit.Fine) + (w == 0 ? 256 : 0);
+                if (wheelCheck) GD.Print($"SPRINGCHECK {play.State.BlankCount} row {r} {(drive == play.State.ScrDrive ? "P" : "A")} words {drive.Car.W(ScrCar.clampedSuspensionFrontLeft)}/{drive.Car.W(ScrCar.clampedSuspensionFrontRight)}/{drive.Car.W(ScrCar.clampedSuspensionRear)} springs {sfl:0.00}/{sfr:0.00}/{srr:0.00} eased {racerSquash[r, 0]:0.00}/{racerSquash[r, 1]:0.00}/{racerSquash[r, 2]:0.00}");
+                // the hand's way (0-255), the flames' frame (256s) and the rear axle's tilt + 256 (1024s) in one
+                parts[r * 4] = racerHand[r] + 256 * racerFlame[r] + 1024 * (Math.Clamp((int)Math.Round(racerSquash[r, 3] * RacingKit.Fine), -63 * RacingKit.Fine, 63 * RacingKit.Fine) + 256);
                 var model = e.W(4) == ScrRace.Jeep ? real3d.Gpu.JeepRacerModel : real3d.Gpu.RacerModel;   // each car its own model's wheels
                 if (model >= 0) WheelCheck(e, model, r, parts);                 // the wheels onto the road, the body's lift
                 SparkEmit(e, r, drive);

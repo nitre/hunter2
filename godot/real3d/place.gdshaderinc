@@ -119,16 +119,18 @@ ivec4 entity_artic(sampler2D ent, sampler2D pent, sampler2D anim, int arow, int 
         if (row == steer_lean_row && steer_lean != 0) { now = steer_lean * steer_turn / 16; was = now; }   // the stick's own lean: as far as it leans
         a[2] = (was + int(round(float(now - was) * anim_frac))) & 0xFF;
     }
-    if (is_racer(base) && racer_row(row))                   // the Stuntin' racer: channel 3 its right hand's way to the boost
-        a[3] = (int(racer_parts[row * 4] + 0.5) & 255)                           // button (GpuWorld.RacerParts; RacingKit's hand part), and above
-            | ((clamp((int(round(racer_parts[row * 4 + 1])) & 255) - 128, -63, 63) + 64) << 8)   // it each wheel's squash, model units + 64: front left, front
-            | ((clamp(int(round(racer_parts[row * 4 + 2])), -63, 63) + 64) << 15)  // right, rear (model.gdshaderinc _racer_spring)
-            | ((clamp(int(round(racer_parts[row * 4 + 3])), -63, 63) + 64) << 22)
-            | (((int(racer_parts[row * 4] + 0.5) >> 8) & 3) << 29);                // the boost flames' frame, 256s over the hand (0: none)
-    if (is_racer(base) && racer_row(row))                   // and over channel 0's angle byte the rear axle's tilt + 64 (1024s over the flames)
-        a[0] = (a[0] & 255) | (((int(racer_parts[row * 4] + 0.5) >> 10) & 127) << 8);
-    if (is_racer(base) && racer_row(row))                   // and over channel 1's the wheels' rolled spin (GameView: 256ths of a turn, over the front left spring's + 128)
-        a[1] = (a[1] & 255) | (((int(round(racer_parts[row * 4 + 1])) >> 8) & 255) << 8);
+    if (is_racer(base) && racer_row(row)) {
+        // the Stuntin' racer (GpuWorld.RacerParts; model.gdshaderinc _racer_spring reads these): the springs in QUARTER units
+        // (the model's own, RacingKit.Fine to a unit) + 256, nine bits each
+        int p0 = int(racer_parts[row * 4] + 0.5), p1 = int(round(racer_parts[row * 4 + 1]));
+        a[3] = (p0 & 255)                                                          // channel 3: its right hand's way to the boost button (RacingKit's hand part),
+            | ((clamp((p1 & 511) - 256, -252, 252) + 256) << 8)                    // over it the front left's and the front right's squash,
+            | ((clamp(int(round(racer_parts[row * 4 + 2])), -252, 252) + 256) << 17)
+            | (((p0 >> 8) & 3) << 29);                                             // and the boost flames' frame (256s over the hand; 0: none)
+        a[2] = (a[2] & 255) | ((clamp(int(round(racer_parts[row * 4 + 3])), -252, 252) + 256) << 8);   // over channel 2's angle byte the rear's squash
+        a[0] = (a[0] & 255) | (((p0 >> 10) & 511) << 8);                           // over channel 0's the rear axle's tilt + 256 (1024s over the flames)
+        a[1] = (a[1] & 255) | (((p1 >> 9) & 255) << 8);                            // over channel 1's the wheels' rolled spin (256ths of a turn, 512s over the front left's)
+    }
     return a;
 }
 

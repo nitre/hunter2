@@ -30,6 +30,8 @@ render_mode unshaded, cull_disabled, depth_draw_always;
 #include "res://real3d/ground_contact.gdshaderinc"
 
 uniform bool glass = false;                        // as the model pass: which faces the opaque pass draws (GpuWorld copies it)
+uniform int kit_glass_model = -1;                  // the Stuntin' racers, as the model pass's (copied with it)
+uniform int kit_open_model = -1;
 uniform vec3 sun_box_centre = vec3(0.0);           // the box's centre: world units, x east, height (whole, not halved), z north
 uniform float sun_box_size = 4096.0;               // the ground square the picture covers, world units a side
 uniform float sun_box_depth = 8192.0;              // the depth range 0..1 covers, along the sun, in the shown units
@@ -55,8 +57,9 @@ void vertex() {
     int corner = vid - (vid / 3) * 3;
     int first = vid - corner;
     int gbits = glass_bits(first);
-    bool ok = glass ? (gbits & 0x9000) == 0 : (gbits & 0x2000) == 0;       // the opaque pass's own test (no glass faces)
     int per = tri_slots * 3, row0 = first / per, b25 = _eb(ent_tex, row0, 0x25);
+    bool see = glass || b25 == kit_glass_model || b25 == kit_open_model;   // the racers as with SEE-THROUGH, as the model pass draws them
+    bool ok = see ? (gbits & 0x9000) == 0 : (gbits & 0x2000) == 0;         // the opaque pass's own test (no glass faces)
     if (ok) ok = b25 != 0 && (first - row0 * per) / 3 < int(texelFetch(model_tex, ivec2(b25, 0), 0).b + 0.5);
     // with the in-view test gone, only a record within the big box (and a box's half more, for a tall thing's slant) is placed
     if (ok) ok = abs(float(_euw(ent_tex, row0, 0x4A)) - sun_box_centre.x) < sun_box_reach

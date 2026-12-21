@@ -698,7 +698,7 @@ public sealed partial class GpuWorld : Node3D
             m.SetShaderParameter("racer_ride_from", RacingKit.RideFrom);                                    // the racer's struts' rods ride with their wheels
             m.SetShaderParameter("racer_ride_to", RacingKit.RideTo);
         }
-        foreach (var m in new[] { models, glassFaces }) m.SetShaderParameter("kit_glass_model", RacerModel);   // the racer's panes: always glass, their own tints (gpumodels_body)
+        foreach (var m in new[] { models, glassFaces }) { m.SetShaderParameter("kit_glass_model", RacerModel); m.SetShaderParameter("kit_open_model", JeepRacerModel); }   // the racer's panes: always glass, their own tints; the jeep racer's inside always drawn (gpumodels_body)
         foreach (var m in new[] { models, glassFaces, shadows, lines })   // TANK TRACKS: the live table's materials (a blast's row is not a live row)
         {
             m.SetShaderParameter("track_on", true);
@@ -2577,8 +2577,7 @@ public sealed partial class GpuWorld : Node3D
             }
             else entFloats[r * 0xA0 + 0x1C] = Seen(entities.All[r].UW(0x4A), entities.All[r].UW(0x4E), entities.All[r].W(0x72)) ? 0xFF : 0;
         }
-        if (HideDriver && entities.Count > 0) entFloats[6] = (int)entFloats[6] | 0x10;
-        if (RacerModel >= 0)
+        if (HideDriver && entities.Count > 0) entFloats[6] = (int)entFloats[6] | 0x10;        if (RacerModel >= 0)
         {
             for (var r = 0; r < RacerPlace.Length; r++)                         // the racers' unrounded places, as this upload's records hold them
                 RacerPlace[r] = r < entities.Count && RacerRows.Contains(r) && entities.All[r] is var re && re.ExactFits

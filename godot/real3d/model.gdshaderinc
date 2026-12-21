@@ -84,8 +84,9 @@ const int STEER_FULL = 85, WHEEL_LOCK = 20;
 
 // Corner k of the model, given what the corners before it set up in w.
 // THE STUNTIN' RACER'S SPRINGS (RacingKit, place.gdshaderinc entity_artic): channel 3 carries the right hand's way (bits 0-7)
-// and above it each wheel's squash, model units + 64, 7 bits each - front left (8-14), front right (15-21), rear (22-28); 0 above
-// the hand on every other model. A corner of the racer out past the body's sides at rest (x beyond RACER_WHEEL_X: the tyres, the
+// and above it the front wheels' squash, in quarter units + 256, 9 bits each - front left (8-16), front right (17-25); the
+// rear's the same way over channel 2's angle byte, the rear axle's tilt over channel 0's; 0 above the hand on every other
+// model. A corner of the racer out past the body's sides at rest (x beyond RACER_WHEEL_X: the tyres, the
 // discs, the struts' lower ends) rides up by its wheel's squash (by its side and end at rest), stored Fine times its size.
 const int RACER_WHEEL_X = 132;   // 33 units x 4: the body (+-30), the coil-overs' mounts and middles inside it, the tyres from 36
 const int RACER2_WHEEL_X = 357;  // the jeep racer's (JeepKit.WheelSide 89.25 x 4): its body 80, brackets and springs to 88.9, tyres from 90
@@ -99,17 +100,17 @@ uniform int racer_ride_to = 0;
 // rear) / 2, as ScrDrive stands the car on the wheels' mean road height) - so the wheels meet the road and the body rises
 // between them in the air, comes down between them on a landing - and each riding corner up by its own wheel's squash (the
 // rear pair's from the one rear spring, tilted as the front pair).
-ivec3 _racer_spring(ivec3 raw, ivec3 v, int springs, int tilt, int at, int k) {
-    if (springs == 0) return v;
-    int fl = ((springs >> 0) & 127) - 64, fr = ((springs >> 7) & 127) - 64, rr = ((springs >> 14) & 127) - 64;
+ivec3 _racer_spring(ivec3 raw, ivec3 v, ivec4 parts, int at, int k) {
+    if ((parts.w >> 8) == 0) return v;                                   // no springs: not a racer's row
+    int fl = ((parts.w >> 8) & 511) - 256, fr = ((parts.w >> 17) & 511) - 256, rr = ((parts.z >> 8) & 511) - 256;
     int body = ((fl + fr) * 2 + rr * 4 + 4) / 8;                         // ((fl + fr) / 2 + rr) / 2, rounded
     bool ride = abs(raw.x) > (at == racer2_at ? RACER2_WHEEL_X : RACER_WHEEL_X) || (at == racer_at && k >= racer_ride_from && k < racer_ride_to);
     // the rear pair: a beam pivoted at the physics' one rear point (its middle) - each rear wheel the rear's squash and the axle's
     // tilt (ScrDrive.RearAcross: the road under each wheel against the body's tilt across) its own side's way, their mean the
     // rear's; so into a banking both meet the road, none hanging in the air
-    int across = (tilt & 127) - 64;
+    int across = ((parts.x >> 8) & 511) - 256;
     int own = !ride ? 0 : raw.z < 0 ? (raw.x > 0 ? rr + across : rr - across) : (raw.x > 0 ? fr : fl);
-    return ivec3(v.x, v.y + (own - body) * 4, v.z);
+    return ivec3(v.x, v.y + own - body, v.z);                            // (quarters, as the corners are stored)
 }
 
 ivec3 _walk_step(inout _Walk w, sampler2D trig, int at, int k, ivec4 artic_in) {
@@ -194,7 +195,7 @@ ivec3 _walk_step(inout _Walk w, sampler2D trig, int at, int k, ivec4 artic_in) {
         float t = dot(s, run) / max(dot(run, run), 1.0);
         v = w.piv + ivec3(round(s - (t - clamp(t, 0.0, 1.0)) * run));
     }
-    return _racer_spring(c.xyz, v, artic_in.w >> 8, artic_in.x >> 8, at, k);
+    return _racer_spring(c.xyz, v, artic_in, at, k);
 }
 
 // The walk as it stands before corner idx, from the start of its own part (CardModels.PartStarts), not from the model's
