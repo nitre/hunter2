@@ -132,7 +132,8 @@ ivec3 _walk_step(inout _Walk w, sampler2D trig, int at, int k, ivec4 artic_in) {
             w.off = ivec3(_wrap16(w.off.x - v.x), _wrap16(w.off.y - v.y), _wrap16(w.off.z - v.z));
             w.mode = 2;
         } else if (kind == 6) {                                          // ENHANCEMENT, card only (RacingKit): a STEERED WHEEL - turns about
-            int d = at == racer_at || at == racer2_at ? (artic_in.y >> 8) & 255 : artic[which];   // this pivot as kind 1 (its spin - a racer's rolled spin -, axis x: pitch), then about y by the
+            int d = axis == 1 ? 0                                        // (axis bits 1: the tyre round it - steered, not rolled, KitBuilder.SteerFront)
+                  : at == racer_at || at == racer2_at ? (artic_in.y >> 8) & 255 : artic[which];   // this pivot as kind 1 (its spin - a racer's rolled spin -, axis x: pitch), then about y by the
             int s = artic[2] >= 128 ? artic[2] - 256 : artic[2];         // steering (channel 2: the steering wheel's angle, +-STEER_FULL at full
             w.art = ivec3(d, (s * WHEEL_LOCK / STEER_FULL) & 255, 0);    // lock) - _subrotate spins first, so the spin stays in the wheel's
             w.piv = v;                                                   // plane; + turns it the way + steering turns the heading (corner_fine's

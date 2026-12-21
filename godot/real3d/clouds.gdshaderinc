@@ -11,12 +11,13 @@ uniform float cloud_clock = 0.0;        // the game's seconds, paused with the g
 
 // The cirrus sheet: a flat layer high over the eye, its pattern in units of its own height (1 = straight up to it)
 const vec2 CIRRUS_WIND = vec2(0.8, 0.6);        // the way its bands lie and drift, world x (east) and z (north): across the view, not at it
-const float CIRRUS_DRIFT = 0.15;                // sheet heights a game second along the wind: about 7 game pixels a second 10 degrees up
-const float CIRRUS_BAND = 1.1;                  // bands across the wind a sheet height
+const float CIRRUS_DRIFT = 0.005;               // sheet heights a game second along the wind: too slow to see move (a fifth of a game pixel a second 10 degrees up)
+const float CIRRUS_BAND = 0.5;                  // bands across the wind a sheet height: a few broad ribbons, not many thin ones
 const float CIRRUS_BAND_LEN = 0.12;             // and how slowly a band changes along it (long ribbons)
+const float CIRRUS_PATCH = 0.15;                // open sky between groups of bands: the patches' size, a sheet height (they drift with the bands)
 const float CIRRUS_FIBRE = 18.0;                // fibres across the wind a sheet height (the hair-like streaks)
 const float CIRRUS_FIBRE_LEN = 0.9;             // and along it
-const float CIRRUS_FAR = 14.0;                  // gone this many sheet heights out (a few degrees over the horizon)
+const float CIRRUS_FAR = 12.0;                  // gone this many sheet heights out (about 5 degrees over the horizon)
 
 uint _cloud_hash(uint a) {
 	a = (a ^ 61u) ^ (a >> 16u);
@@ -41,9 +42,9 @@ float _cirrus_noise(vec2 p) {
 // 0 = blue sky, 1 = cloud, 3 = its faint parts. gx: the game pixel column (0..319), gy: the game row. High CIRRUS
 // (docs/clouds-reference.md "High layer"): a flat sheet high over the eye. The pixel's ray (focal length 256, the
 // view's yaw; fixed to world directions, not to where the eye stands) meets the sheet; there, bands lying along the
-// wind, each made of fine fibres stretched along it, drift down the wind on the game's clock. The sheet's perspective
-// makes the bands run diagonally across the view and fan out from the horizon's two vanishing points (radiatus);
-// far out, near the horizon, it thins away.
+// wind, each made of fine fibres stretched along it, drift down the wind on the game's clock, too slowly to see; wide
+// patches of open sky lie between groups of bands. The sheet's perspective makes the bands run diagonally across the
+// view and fan out from the horizon's two vanishing points (radiatus); far out, near the horizon, it thins away.
 int cloud_in(int gx, int gy, float yaw) {
 	int e = sky_horizon(height0e) - gy;                                    // rows above the horizon
 	if (e < 1) return 0;
@@ -58,7 +59,8 @@ int cloud_in(int gx, int gy, float yaw) {
 	float c = dot(p, vec2(-w.y, w.x));                                     // across it
 	float band = 0.65 * _cirrus_noise(vec2(c * CIRRUS_BAND, s * CIRRUS_BAND_LEN))
 	           + 0.35 * _cirrus_noise(vec2(c * CIRRUS_BAND * 2.3 + 17.0, s * CIRRUS_BAND_LEN * 2.5));
-	band = smoothstep(0.5, 0.75, band);
+	band = smoothstep(0.6, 0.8, band)
+	     * smoothstep(0.45, 0.65, _cirrus_noise(vec2(c * CIRRUS_PATCH + 31.0, s * CIRRUS_PATCH + 7.0)));   // open sky between groups of bands
 	float fibre = _cirrus_noise(vec2(c * CIRRUS_FIBRE, s * CIRRUS_FIBRE_LEN));
 	fibre = mix(fibre, 0.6, smoothstep(3.0, 10.0, d));                    // far out a game pixel spans many fibres: their mean
 	float v = band * mix(0.35, 1.0, fibre) * (1.0 - smoothstep(0.5 * CIRRUS_FAR, CIRRUS_FAR, d));
