@@ -551,12 +551,14 @@ public sealed class ScrBrain
     // THIS DRIVER (Probe: its lane, steering and boost, set to that speed), and takes the highest speed that lands soft (damage
     // at most SoftDamage, on the road, no shorter than the listed speed's own landing) with its neighbours soft too (a speed
     // whose neighbour is hard is a knife-edge). A speed under the listed one - or any, in a run of jumps - is then the limit
-    // from there until the car has flown and come down (the table's limit stays where it is lower, and the caps stay). None
+    // from there until the car has flown and come down, or is on the road past the piece it was for (a crest it drove over
+    // without leaving the road), whichever is first; a restart drops the plan and any trial (the car is back on the crane).
+    // The table's limit stays where it is lower, and the caps stay. None
     // soft: the piece limits drive it. Not within BridgeAway pieces of the draw bridge (the copy leaves its leaves still) nor at a
     // spike jump. A trial is run a few speeds a pass (RehearsePerPass), from the car as it was at the trigger, from the top down,
     // down to RehearseLow. A crest that is no listed jump is rehearsed from CrestFrom strips (a car leaves the road over it, and
     // a long descent costs a hard landing at any speed above a crawl); the table's limit there is the top speed tried.
-    int _plan = -1, _planListed, _planPiece = -1, _planAir;
+    int _plan = -1, _planListed, _planPiece = -1, _planAir, _planRestarts;
     /// <summary>Checks: HUNTER_SCR_REHEARSE=0 leaves the rehearsed run-up off (the piece limits alone).</summary>
     static readonly bool NoRehearse = Environment.GetEnvironmentVariable("HUNTER_SCR_REHEARSE") == "0";
     /// <summary>Checks: HUNTER_SCR_CRESTS=0 rehearses the listed jumps only, not the crests between them.</summary>
@@ -565,10 +567,23 @@ public sealed class ScrBrain
     {
         if (NoRehearse) return;
         var n = road.Sections.Count;
+        if (drive.Restarts != _planRestarts)                                 // put back on the crane: what was planned is for a car no longer there
+        {
+            _planRestarts = drive.Restarts;
+            if (_plan >= 0 || _trial is not null) Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} plan for piece {_planPiece} dropped: restart");
+            (_plan, _planAir, _planPiece, _trial) = (-1, 0, -1, null);
+        }
         if (_plan >= 0)
         {
+            var m = road.Steer.Count;
+            var past = (road.Piece[strip] - _planPiece + m) % m;                // pieces the car is beyond the planned one
             if (!grounded) _planAir++;
             else if (_planAir >= 2) { _plan = -1; _planAir = 0; }
+            else if (past is > 0 and <= 4)
+            {
+                Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} plan for piece {_planPiece} ended: past it on the road");
+                (_plan, _planAir) = (-1, 0);
+            }
         }
         if (_trial is not null) { TrialPass(s, drive, road); return; }
         var ahead = -1; var crest = false;
