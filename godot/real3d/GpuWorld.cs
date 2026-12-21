@@ -147,6 +147,8 @@ public sealed partial class GpuWorld : Node3D
     {
         if (RacerModel < 0) return;
         foreach (var m in Materials) { m.SetShaderParameter("racer_parts", RacerParts); m.SetShaderParameter("racer_lifts", RacerLift); }
+        if (sunDepth is not null && nearDepth is not null)           // the sun's pictures too (their copy of the model pass's uniforms was made in Update)
+            foreach (var m in new[] { sunDepth, nearDepth }) { m.SetShaderParameter("racer_parts", RacerParts); m.SetShaderParameter("racer_lifts", RacerLift); }
         Array.Copy(RacerParts, SentParts, RacerParts.Length);
         Array.Copy(RacerLift, SentLift, RacerLift.Length);
     }

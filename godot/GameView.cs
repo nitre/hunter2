@@ -590,7 +590,7 @@ public partial class GameView : Node2D
         string[] names = ["FL", "FR", "RL", "RR"];
         // each tyre's lowest point over the road, the car drawn with these springs and this lift
         // (the car's place unrounded, as the card draws it: RacerPlace)
-        var (ex0, ey0, ez0) = DrawnPlace(e);
+        var (ex0, ey0, ez0) = DrawnPlace(r);
         double[] Gaps(int fl, int fr, int rr, int tilt, double lift)
         {
             var g = new double[4];
@@ -687,8 +687,9 @@ public partial class GameView : Node2D
         else if (scrape <= 0.5f && log.ScrapeSince >= 0) { GD.Print($"SCRTRACE {blank} {log.Who} scrape ends after {blank - log.ScrapeSince} blanks, deepest {log.ScrapeMost:0}"); log.ScrapeSince = -1; }
         return lift;
     }
-    /// <summary>A racer's place as the card draws it: unrounded when ScrDrive's holds (GpuWorld.RacerPlace), else its words.</summary>
-    static (double X, double Y, double Z) DrawnPlace(Entity e) => e.ExactFits ? (e.ExactX, e.ExactY, e.ExactZ) : (e.UW(0x4A), e.W(0x74), e.UW(0x4E));
+    /// <summary>A racer's place as the card was given it this frame (its live row): unrounded (GpuWorld.RacerPlace), or the
+    /// uploaded words where that does not hold.</summary>
+    (double X, double Y, double Z) DrawnPlace(int row) => real3d!.Gpu.ExactPlaceOf(row);
     /// <summary>The lowest drawn wheel's clearance over the road (model height units).</summary>
     const double WheelClear = 1;
     /// <summary>Each racer's drawn lift this frame (WheelCheck).</summary>
@@ -945,7 +946,7 @@ public partial class GameView : Node2D
                 c = Math.Cos(ya); s = Math.Sin(ya); t = c * x + s * z; z = c * z - s * x; x = t;
                 return (x, y, z);
             }
-            var here = DrawnPlace(e);
+            var here = DrawnPlace(r);
             double baseY = here.Y - Low(model) + racerLift[r] - racerBodyDrawn[r] * sz;
             Vector3 World((double X, double Y, double Z) p) { var q = Turn(p); return new((float)(here.X + q.X / 2), (float)(baseY + q.Y), (float)-(here.Z + q.Z / 2)); }
             foreach (var (tip, axis) in stacks)
@@ -1091,7 +1092,7 @@ public partial class GameView : Node2D
             var sz = SizeOf(model);
             double Ang(int word) => (ushort)word / 65536.0 * Math.Tau;
             double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
-            var at = DrawnPlace(e);
+            var at = DrawnPlace(row);
             double baseY = at.Y - minY * sz + racerLift[row] - racerBodyDrawn[row] * sz;
             double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ;
             return [.. new[] { (-side, maxY, front), (side, maxY, front), (-side, maxY, back), (side, maxY, back) }.Select(p =>
