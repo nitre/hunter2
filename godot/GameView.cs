@@ -423,6 +423,7 @@ public partial class GameView : Node2D
     /// <summary>Another car this near the chase camera (world units) is not drawn: the camera would be inside it.</summary>
     const double ChaseClear = 200 * RacingKit.Size;
     bool chasing, scrCameraDue;
+    bool scrDriven;                                               // STUNTIN': he has been in his race car this game (Real3DFrame's shadows)
     float chaseTurn;
     /// <summary>STUNTIN's in-car view (V switches, and is kept as STUNTIN VIEW): the original's only view. The start:
     /// HUNTER_SCR_VIEW=car in the car, chase / corner / behind (checks and films) the chase camera, unset the setting.</summary>
@@ -1821,7 +1822,12 @@ public partial class GameView : Node2D
         // SHADOWS: MORE or REAL - in the 3D view both are the sun's real shadows (MORE's flat
         // pressed-down copy stood apart from the Allied HQ's wall like a foundation the building had slid off; a settings file
         // from before REAL had it). MORE's pressed shadows stay the flat picture's. A play without own shadows (a replay): never.
-        real3d.Gpu.RealShadows = play.OwnShadows;
+        // Not in STUNTIN's in-car view (little of them shows from the seat; the sun's pictures are then never made or drawn -
+        // the flat shadow pass takes their place, as with shadows not REAL)
+        // (from a track game's first frame, before the race has put him in his car: else the pictures were made, then dropped)
+        var inHisCar = ScrDrive.Takes(play.State, play.State.Entities.All[0], 0);
+        scrDriven |= inHisCar;
+        real3d.Gpu.RealShadows = play.OwnShadows && !(inCar && !Demo && ScrTrack >= 0 && (inHisCar || !scrDriven));
         play.WithInBetweenPoses(() => WithPose(() =>                                    // the card reads the records itself: at their in-between places, as the camera
             real3d!.Gpu.Update(play.State.Entities, play.State.Anim, inside, shell, play.State.Models.Buf, play.State.DebrisPos, real3d.Gpu is { Ready: true } ? WithWorm(play.StoredLooks()) : null,
                 play.State, Settings.SunShading, play.OwnShadows, Settings.ViewDistance, play.PictureCamera ?? play.State.Camera,
