@@ -42,6 +42,9 @@ public static class JeepKit
     /// <summary>The in-car eye (units, lifted; GameView.JeepHead): in the driver's head (x 0 in the centre seat, the head's box
     /// y 100-106 and z -38 to -24 before the lift), its height 1.2 over the old wheel's rim top.</summary>
     public const double EyeX = -42 + Centre, EyeY = 84 + 14 + Lift + 1.2, EyeZ = -31;
+    /// <summary>The start crane's front hooks: on the front panel's top edge, its corners 46 either side of the middle (the
+    /// built model's units, lifted; GameView.CraneStep) - from the eye 15 degrees to the side, 14 down.</summary>
+    public static readonly (double X, double Y, double Z) CraneFront = (46, 72, 140);
     const int Fine = RacingKit.Fine;
 
     /// <summary>Appends the jeep racer to the store (after the jeep's interior is built) and returns its number.</summary>

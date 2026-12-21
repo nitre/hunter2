@@ -1129,8 +1129,8 @@ public partial class GameView : Node2D
                 .Select(k => (m.Corners[k].X / (double)RacingKit.Fine, m.Corners[k].Y / (double)RacingKit.Fine, m.Corners[k].Z / (double)RacingKit.Fine))];
         // the chains' four ends on the car as the card draws it this frame (turned by its roll, pitch and heading, at its size,
         // lifted as WheelCheck lifts it), each with its way off from the driver's eye: on the four corners of the cage's top
-        // (the car racer's front pair on its deck's front corners, RacingKit.CraneFront: from the driver's eye where the
-        // original's two chains are in its windscreen - the cage's top is out of the in-car view)
+        // (the front pair on the racer's front hooks - RacingKit.CraneFront, JeepKit.CraneFront: from the driver's eye about
+        // where the original's two chains are in its windscreen - the cage's top is out of the in-car view)
         (double X, double Y, double Z, double Far)[] Ends(Entity e, int row, int model, bool jeep)
         {
             var k = jeep ? jeepCorners ??= Drawn(gpu.Store.Models[model]) : racerCorners ??= Drawn(gpu.Store.Models[model]);
@@ -1144,7 +1144,8 @@ public partial class GameView : Node2D
             double baseY = at.Y - minY * sz + racerLift[row] - racerBodyDrawn[row] * sz;
             double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ;
             var on = new[] { (-side, maxY, front), (side, maxY, front), (-side, maxY, back), (side, maxY, back) };
-            if (!jeep) { var f = RacingKit.CraneFront; on[0] = (-f.X, f.Y, f.Z); on[1] = (f.X, f.Y, f.Z); }
+            var hook = jeep ? JeepKit.CraneFront : RacingKit.CraneFront;
+            on[0] = (-hook.X, hook.Y, hook.Z); on[1] = (hook.X, hook.Y, hook.Z);
             return [.. on.Select(p =>
             {
                 double x = p.Item1 * sz, y = p.Item2 * sz, z = p.Item3 * sz, c, s, t;
