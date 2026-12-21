@@ -221,22 +221,6 @@ public partial class StartSequence : Node2D
             Settings.StartChoice = chosen == 2 ? "as_it_could_be" : "as_it_was";
             StartAnswered?.Invoke();
         }
-        // the loading screen (picture file 6, loadpic2): shown before the game runs - most likely by the boot loader,
-        // which is not ported (docs/port-gaps.md). From game_data/pics/loadpic2.json when it exists (made from a
-        // screenshot of the original by tools/loading_screen.py until a disk image has file 6). Fades in, waits for a
-        // click, fades out - how the loader really showed it is not known yet. Scripted runs skip it.
-        var loading = Path.Combine(data.Directory, "pics", "loadpic2.json");
-        if (entry == StartEntry.Boot && !scripted && File.Exists(loading))
-        {
-            using (var pic = JsonDocument.Parse(File.ReadAllText(loading)))
-            {
-                Convert.FromHexString(pic.RootElement.GetProperty("pixels_hex").GetString()!).CopyTo(screen.Pixels, 0);
-                fade.SetBank(pic.RootElement.GetProperty("palette12").EnumerateArray().Select(c => (ushort)c.GetInt32()).ToArray());
-            }
-            foreach (var _ in FadeTo(15)) yield return "loading";
-            foreach (var _ in WaitClick()) yield return "loading";
-            foreach (var _ in FadeTo(0)) yield return "loading";
-        }
         if (entry == StartEntry.League)
         {
             foreach (var f in League()) yield return f;
