@@ -397,8 +397,8 @@ public sealed class WorldState
     /// new one); $A3 bit 6 low-energy warning.</summary>
     public short Energy = 0x20;
     /// <summary>ENHANCEMENT, NOT THE ORIGINAL (Refinery): what the refinery has paid for loads brought in (credits; each
-    /// harvester's own load is its Entity.Load), spent on its shelf. A harvester is at the refinery (the "too little" line
-    /// said once as they come in); "the harvester is full" said (till one takes a flower again or is unloaded). What was
+    /// harvester's own load is its Entity.Load), spent on its shelf. A harvester with too little is at the refinery (the
+    /// "too little" line said once as one comes in); "the harvester is full" said (till one takes a flower again or is unloaded). What was
     /// bought of each store item this visit (only that can be put back for its price).</summary>
     public int SpiceBank;
     public bool SpiceAtRefinery, SpiceFullTold;

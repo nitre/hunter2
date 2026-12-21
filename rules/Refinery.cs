@@ -75,17 +75,16 @@ public static class Refinery
     public static void Say(WorldState s, string line) => s.Panel.Text.Print(System.Text.Encoding.ASCII.GetBytes("]" + line + "*"));
 
     /// <summary>Once a pass on the sand face (Planet.Pass): each live harvester within Radius of the refinery with MinLoad or
-    /// more aboard is unloaded, its own load paid for; one with less is told once, as harvesters first come in.</summary>
+    /// more aboard is unloaded, its own load paid for; one with less is told once, as it comes in.</summary>
     public static void Pass(WorldState s)
     {
         if (!Here(s)) return;
         var (rx, rz) = Spot(s.Planet!.Faces[s.Planet.Current].Sand!);
-        bool near = false, paid = false, little = false;
+        bool paid = false, little = false;
         foreach (var e in s.Entities.All)
         {
             if (!e.Alive || e.W(4) != ExtraKinds.Harvester) continue;
             if (Math.Max(Math.Abs(e.UW(0x4A) - rx), Math.Abs(e.UW(0x4E) - rz)) > Radius) continue;
-            near = true;
             if (e.Load <= 0) continue;
             if (e.Load < MinLoad) { little = true; continue; }
             s.SpiceBank = Math.Min(MaxBank, s.SpiceBank + e.Load * Pay);
@@ -93,10 +92,10 @@ public static class Refinery
             e.Load = 0;
             paid = true;
         }
-        var came = near && !s.SpiceAtRefinery;
-        s.SpiceAtRefinery = near;
+        var came = little && !s.SpiceAtRefinery;                             // keyed on a too-light one near: an empty one parked by it does not hush the line
+        s.SpiceAtRefinery = little;
         if (paid) s.SpiceFullTold = false;
-        else if (came && little) Say(s, $"The refinery takes {MinLoad} {Stuff} or more");
+        else if (came) Say(s, $"The refinery takes {MinLoad} {Stuff} or more");
     }
 
     /// <summary>K: a knocker into the sand where he stands - when he has one, and only on sand the worm can reach.</summary>
