@@ -748,6 +748,10 @@ public partial class GameView : Node2D
     readonly System.Collections.Generic.Dictionary<ScrDrive, ((double X, double Y, double Z, double Far)[] Ends, int Yaw)> chainEnds = [];
     const int ChainDark = 0x444, ChainLight = 0x777;
     const double ChainLink = 12, ChainWide = 3, ChainThick = 1, ChainUp = 1500;
+    /// <summary>The in-car view's own front pair of chains (CraneStep): world units ahead of the eye, and the original's
+    /// picture as angles - 88 columns to the side and 64 rows down from its window's middle, 32 of its angle units each.</summary>
+    const double ChainSeenAhead = 72;
+    static readonly double ChainSeenSide = Math.Tan(88 * 32 / 65536.0 * Math.Tau), ChainSeenDown = Math.Tan(64 * 32 / 65536.0 * Math.Tau);
 
     /// <summary>STUNTIN's SPARKS: while a racer scrapes (racerScrape), sparks thrown from under its floor - anywhere along its
     /// underside (SparkAlong of its half length, SparkAcross of its half width), more the deeper the scrape - at a share of the
@@ -1083,7 +1087,10 @@ public partial class GameView : Node2D
                 .Select(k => (m.Corners[k].X / (double)RacingKit.Fine, m.Corners[k].Y / (double)RacingKit.Fine, m.Corners[k].Z / (double)RacingKit.Fine))];
         // the chains' four ends on the car as the card draws it this frame (turned by its roll, pitch and heading, at its size,
         // lifted as WheelCheck lifts it), each with its way off from the driver's eye: on the four corners of the cage's top
-        (double X, double Y, double Z, double Far)[] Ends(Entity e, int row, int model, bool jeep)
+        // seen: the player's own car in the in-car view - its front pair where the original's two chains are in the windscreen
+        // (its picture's columns 72 and 248: ChainSeenSide either side of straight ahead; down to its window's bottom row:
+        // ChainSeenDown under the eye's level), ChainSeenAhead in front of the eye; the cage's top is out of that view
+        (double X, double Y, double Z, double Far)[] Ends(Entity e, int row, int model, bool jeep, bool seen)
         {
             var k = jeep ? jeepCorners ??= Drawn(gpu.Store.Models[model]) : racerCorners ??= Drawn(gpu.Store.Models[model]);
             double maxY = k.Max(q => q.Y), minY = gpu.Store.Models[model].Corners.Min(q => q.Y) / (double)RacingKit.Fine;
@@ -1094,8 +1101,15 @@ public partial class GameView : Node2D
             double ra = Ang(e.RollFine), pa = Ang(e.PitchFine), ya = Ang(e.HeadingFine);
             var at = DrawnPlace(row);
             double baseY = at.Y - minY * sz + racerLift[row] - racerBodyDrawn[row] * sz;
-            double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ;
-            return [.. new[] { (-side, maxY, front), (side, maxY, front), (-side, maxY, back), (side, maxY, back) }.Select(p =>
+            double ex = jeep ? JeepHeadX : HeadX, ez = jeep ? JeepHeadZ : HeadZ, ey = jeep ? JeepHeadY : HeadY;
+            var on = new[] { (-side, maxY, front), (side, maxY, front), (-side, maxY, back), (side, maxY, back) };
+            if (seen)                                                // (model units: x and z doubled world units, all x its size)
+            {
+                // (a height unit shows as half a world unit across: the picture's units are x and z doubled, y whole)
+                double a = ChainSeenAhead * ChainSeenSide * 2 / sz, low = ey - ChainSeenAhead * ChainSeenDown * 2 / sz, ahead = ez + ChainSeenAhead * 2 / sz;
+                on[0] = (ex - a, low, ahead); on[1] = (ex + a, low, ahead);
+            }
+            return [.. on.Select(p =>
             {
                 double x = p.Item1 * sz, y = p.Item2 * sz, z = p.Item3 * sz, c, s, t;
                 c = Math.Cos(ra); s = Math.Sin(ra); t = c * x + s * y; y = c * y - s * x; x = t;
@@ -1115,8 +1129,17 @@ public partial class GameView : Node2D
             var jeep = e.W(4) == ScrRace.Jeep;
             var model = jeep ? gpu.JeepRacerModel : gpu.RacerModel;
             if (model < 0) return;
-            if (d.Hanging || !chainEnds.ContainsKey(d)) chainEnds[d] = (Ends(e, row, model, jeep), e.HeadingFine);
+            if (d.Hanging || !chainEnds.ContainsKey(d)) chainEnds[d] = (Ends(e, row, model, jeep, inCar && d == st.ScrDrive), e.HeadingFine);
             hung.Add((chainEnds[d].Ends, chainEnds[d].Yaw, c.Rise));
+            if (wheelCheck && d == st.ScrDrive && real3d!.Free is { } cam)   // the front pair from the eye: degrees to the side, degrees up
+            {
+                var h = (ushort)e.HeadingFine / 65536.0 * Math.Tau;
+                GD.Print($"CHAINCHECK {st.BlankCount} hanging {d.Hanging} rise {c.Rise:0.0} front pair " + string.Join(' ', chainEnds[d].Ends.Take(2).Select(q =>
+                {
+                    double dx = q.X - cam.Eye.X, dz = q.Z - cam.Eye.Z, across = dx * Math.Cos(h) - dz * Math.Sin(h), ahead = dx * Math.Sin(h) + dz * Math.Cos(h);
+                    return $"[side {Math.Atan2(across, ahead) * 360 / Math.Tau:0.0} up {Math.Atan2((q.Y - cam.Eye.Y) / 2, ahead) * 360 / Math.Tau:0.0} ahead {ahead:0.0}]";
+                })));
+            }
         }
         if (st.ScrDrive is { } me) Take(me);
         foreach (var ai in st.ScrAi.Values) Take(ai.Drive);
@@ -1140,7 +1163,7 @@ public partial class GameView : Node2D
             foreach (var (ax, top, az, far) in ends)
             {
                 // the lift: the original's rows (32 of its angle units a row) seen from the driver's eye at this chain's way off
-                var lift = far * Math.Tan(rise * 32 / 65536.0 * Math.Tau);
+                var lift = 2 * far * Math.Tan(rise * 32 / 65536.0 * Math.Tau);   // (height units: two to a world unit across in the picture)
                 var n = 0;
                 for (var b = top + lift; b < top + ChainUp; b += ChainLink, n++)
                 {
