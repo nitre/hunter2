@@ -1114,6 +1114,8 @@ public partial class GameView : Node2D
     /// flameShapes) on each car where the card draws it now (GpuWorld.Tween's place, lift and turn).</summary>
     readonly System.Collections.Generic.List<(double Len, double Lx, double Ly, double Twist)> flameShapes = [];
     (int Row, Vector3 At)? flameFoot;
+    /// <summary>Every flame's foot as the last FlameStep placed it: the car's row, its stack (RacingKit/JeepKit.Stacks) - live "flames".</summary>
+    readonly System.Collections.Generic.List<(int Row, int Stack, Vector3 At)> flameFeet = [];
     static readonly bool flamesStepped = System.Environment.GetEnvironmentVariable("HUNTER_FLAMES_STEPPED") is not null;   // checks: the flames left at the game frame's place
     void FlameStep(bool between = false)
     {
@@ -1126,6 +1128,7 @@ public partial class GameView : Node2D
         var shape = 0;
         if (!between) flameShapes.Clear();
         var gpu = real3d.Gpu;
+        flameFeet.Clear();
         foreach (var (e, r) in flaming)
         {
             var jeep = e.W(4) == ScrRace.Jeep;
@@ -1164,6 +1167,7 @@ public partial class GameView : Node2D
                         (flameDice.NextDouble() * 2 - 1) * FlameLean * k, (flameDice.NextDouble() * 2 - 1) * FlameLean * k, flameDice.NextDouble() * Math.Tau));
                 var (len, lx, ly, twist) = flameShapes[shape++];
                 if (shape == 1) flameFoot = (r, World(tip));          // the check's: the first flame's foot
+                flameFeet.Add((r, Array.IndexOf(stacks, (tip, axis)), World(tip)));
                 var rings = new Vector3[FlameRings.Length][];
                 for (var i = 0; i < FlameRings.Length; i++)
                 {

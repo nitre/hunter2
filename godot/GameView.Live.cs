@@ -106,6 +106,8 @@ public partial class GameView
         frame                     the frame number, clock, player place
         wire on|off               Godot's own wireframe of the 3D view (a test)
         eye                       the camera's eye height, its place, the smooth and drawn ground there, the highest ground to the player
+        flames                    Stuntin': each boost flame's foot (row, stack, x y z with Godot's z) and its pipe's open-end corner numbers
+        flamegap                  Stuntin': his car's flame feet less their pipes' drawn open ends (x y z each), one frame - true only frozen
         corners ROW [shadow|raw|old]  where the card puts ROW's triangle corners (or its shadow's; raw = before the ground fit;
                                   old = the fit by heights only, as before vehicles turned, with the turned body's lift;
                                   ids = as drawn, the colour replaced by corner number x 8 + bake marks, + 100000 past the model's corners)
@@ -290,6 +292,47 @@ public partial class GameView
         for (var y = 0; y < size.Y; y++)
             if (V(3, y) > 0) lines.Add($"{y} {V(0, y)} {V(1, y)} {V(2, y)} {V(3, y) - 1}");
         return lines.Count == 0 ? "none" : string.Join("\n", lines);
+    }
+
+    /// <summary>STUNTIN: each of his car's boost flames' foot against its pipe's open end as the card draws it, taken in the same
+    /// frame (the feet copied and the card's inputs copied before the readback renders): "stack dx dy dz" in world units, and the
+    /// slide's fraction then.</summary>
+    async System.Threading.Tasks.Task<string> LiveFlameGap()
+    {
+        if (real3d is null) return "ERROR no 3D view";
+        var f = Engine.GetPhysicsInterpolationFraction();
+        var feet = flameFeet.Where(t => t.Row == 0).ToList();
+        if (feet.Count == 0) return "no flames";
+        var model = play.State.Entities.All[0].W(4) == ScrRace.Jeep ? real3d.Gpu.JeepRacerModel : real3d.Gpu.RacerModel;
+        var stacks = play.State.Entities.All[0].W(4) == ScrRace.Jeep ? JeepKit.Stacks : RacingKit.Stacks;
+        var cs = real3d.Gpu.Store.Models[model].Corners;
+        var text = await LiveCorners(0, false, 3);
+        var drawn = new System.Collections.Generic.Dictionary<int, System.Collections.Generic.List<(double X, double Y, double Z)>>();
+        foreach (var l in text.Split('\n'))
+        {
+            var p = l.Split(' ');
+            if (p.Length != 6) continue;
+            var id = (int)double.Parse(p[5], System.Globalization.CultureInfo.InvariantCulture);
+            if (id >= 100000) continue;
+            double P(int i) => double.Parse(p[i], System.Globalization.CultureInfo.InvariantCulture);
+            if (!drawn.TryGetValue(id / 8, out var list)) drawn[id / 8] = list = [];
+            list.Add((P(2), P(3), P(4)));
+        }
+        var lines = new System.Collections.Generic.List<string> { $"f {f:0.000}" };
+        foreach (var (_, stack, at) in feet)
+        {
+            var (tip, _) = stacks[stack];
+            var pts = Enumerable.Range(0, cs.Length).Where(k =>
+            {
+                double dx = cs[k].X / (double)RacingKit.Fine - tip.X, dy = cs[k].Y / (double)RacingKit.Fine - tip.Y, dz = cs[k].Z / (double)RacingKit.Fine - tip.Z;
+                return Math.Abs(Math.Sqrt(dx * dx + dy * dy + dz * dz) - RacingKit.StackR) < 0.3;
+            }).SelectMany(k => drawn.TryGetValue(k, out var q) ? q : []).ToList();
+            if (pts.Count == 0) { lines.Add($"{stack} not drawn"); continue; }
+            double cx = pts.Average(q => q.X), cy = pts.Average(q => q.Y), cz = pts.Average(q => q.Z);
+            static string S(double v) => (v >= 0 ? "+" : "") + v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+            lines.Add($"{stack} {S(at.X - cx)} {S(at.Y - cy)} {S(-at.Z - cz)}");
+        }
+        return string.Join("\n", lines);
     }
 
     /// <summary>Where the card puts record row's triangle corners this frame: "slot corner x y z colour" a line,
@@ -549,6 +592,7 @@ public partial class GameView
         if (a[0] == "breakstars") return LiveBreakStars(a.Length > 1 ? ParseNum(a[1]) : -1, a.Length > 2 ? float.Parse(a[2], System.Globalization.CultureInfo.InvariantCulture) : float.NaN, a.Length > 3 ? float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture) : float.NaN, a.Length > 4 ? float.Parse(a[4], System.Globalization.CultureInfo.InvariantCulture) : float.NaN);
         if (a.Length > 1 && a[0] == "corners") return LiveCorners(ParseNum(a[1]), a.Length > 2 && a[2] == "shadow", a.Length < 3 ? 0 : a[2] == "raw" ? 1 : a[2] == "old" ? 2 : a[2] == "ids" ? 3 : a[2] == "fit" ? 4 : 0);
         if (a.Length > 1 && a[0] == "parts") return LiveParts(ParseNum(a[1]));
+        if (a[0] == "flamegap") return LiveFlameGap();
         return System.Threading.Tasks.Task.FromResult(LiveCommand(line));
     }
 
@@ -829,6 +873,26 @@ public partial class GameView
                 if (real3d is null) return "ERROR no 3D view";
                 real3d.Viewport.DebugDraw = a.Length > 1 && a[1] == "on" ? Viewport.DebugDrawEnum.Wireframe : Viewport.DebugDrawEnum.Disabled;
                 return $"wire {real3d.Viewport.DebugDraw}";
+            case "flames":   // STUNTIN: each boost flame's foot as FlameStep placed it (world, Godot's z) and its pipe's open-end corners (model numbers)
+            {
+                if (real3d is null) return "ERROR no 3D view";
+                var lines = new System.Collections.Generic.List<string>();
+                foreach (var (row, stack, at) in flameFeet)
+                {
+                    var jeep = ents[row].W(4) == ScrRace.Jeep;
+                    var model = jeep ? real3d.Gpu.JeepRacerModel : real3d.Gpu.RacerModel;
+                    var (tip, _) = (jeep ? JeepKit.Stacks : RacingKit.Stacks)[stack];
+                    var cs = real3d.Gpu.Store.Models[model].Corners;
+                    // the open end's ring: the corners StackR from the tip (the kit's units, RacingKit.Fine to a unit)
+                    var ring = Enumerable.Range(0, cs.Length).Where(k =>
+                    {
+                        double dx = cs[k].X / (double)RacingKit.Fine - tip.X, dy = cs[k].Y / (double)RacingKit.Fine - tip.Y, dz = cs[k].Z / (double)RacingKit.Fine - tip.Z;
+                        return Math.Abs(Math.Sqrt(dx * dx + dy * dy + dz * dz) - RacingKit.StackR) < 0.3;
+                    });
+                    lines.Add($"{row} {stack} {at.X:0.000} {at.Y:0.000} {at.Z:0.000} tip {tip.X:0.00} {tip.Y:0.00} {tip.Z:0.00} ring {string.Join(",", ring)}");
+                }
+                return lines.Count == 0 ? "no flames" : string.Join("\n", lines);
+            }
             case "eye":   // the camera's eye (Ground.Place: $0E = max(y, smooth ground there) + $5A + lift) against the drawn ground
             {
                 var s = play.State; var c = s.Camera; var g = s.Ground; var p = ents[0];
