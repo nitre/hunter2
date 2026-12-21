@@ -9,6 +9,6 @@ if errorlevel 1 (
   exit /b 1
 )
 rem the desktop shortcut's icon (the soldier's face) comes from the game data: make it again if it is missing
-if not exist "%~dp0game_data\hunters_loading.ico" python -I "%~dp0tools\make_icon.py"
+if not exist "%~dp0game_data\hunters_face.ico" python -I "%~dp0tools\make_icon.py"
 if "%GODOT%"=="" set GODOT=godot.exe
 start "" "%GODOT%" --path "%~dp0godot"

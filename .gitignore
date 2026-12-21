@@ -3,7 +3,7 @@
 *.adf
 *.stx
 *.st
-game_data/hunters_loading.ico
+game_data/hunters_face.ico
 
 # Build output
 __pycache__/

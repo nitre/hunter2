@@ -169,25 +169,12 @@ public partial class Main : Node2D
         }
     }
 
-    /// <summary>ENHANCEMENT: the window's icon is the loading screen's picture, logo and all
-    /// (rules/GameIcon.Loading) when game_data/pics/loadpic2.json exists, else the soldier screen's face - from
-    /// the player's own game data, the largest whole scale that fits a 256 x 256 square, nearest neighbour.</summary>
+    /// <summary>ENHANCEMENT: the window's icon is the soldier screen's face (rules/GameIcon.Face) - from the
+    /// player's own game data, the largest whole scale that fits a 256 x 256 square, nearest neighbour.</summary>
     void SetWindowIcon(string dir)
     {
-        ushort[] colours; int w, h;
-        var loading = System.IO.Path.Combine(dir, "pics", "loadpic2.json");
-        if (System.IO.File.Exists(loading))
-        {
-            using var pic = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(loading));
-            colours = GameIcon.Loading(System.Convert.FromHexString(pic.RootElement.GetProperty("pixels_hex").GetString()!),
-                pic.RootElement.GetProperty("palette12").EnumerateArray().Select(c => (ushort)c.GetInt32()).ToArray());
-            w = h = GameIcon.LoadingSide;
-        }
-        else
-        {
-            colours = GameIcon.Face(Ui.Load(dir), Data!.PaletteBanks);
-            (w, h) = (GameIcon.Width, GameIcon.Height);
-        }
+        var colours = GameIcon.Face(Ui.Load(dir), Data!.PaletteBanks);
+        int w = GameIcon.Width, h = GameIcon.Height;
         const int Side = 256;
         var k = System.Math.Max(1, System.Math.Min(Side / w, Side / h));
         var img = Image.CreateEmpty(Side, Side, false, Image.Format.Rgb8);
