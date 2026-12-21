@@ -1038,7 +1038,7 @@ public sealed partial class Play
             View.Clear();
             s.Ground.Draw(View, _raster, s.Camera, row => _objects.DrawRow(View, s.Camera, s.Entities, row));
             if (s.MapMarks) s.Log.DrawMarks(View, s.Entities.All[0],           // $25A4 btst #2,$99 -> $3FFE;
-                s.Graves ? s.GraveStore : null);                             // the grave marks (Play.Graves) after them
+                s.Graves ? Rules.Graves.OnFace(s) : null);                             // the grave marks (Play.Graves) after them
         }
         else
         {

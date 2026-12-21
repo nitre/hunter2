@@ -338,7 +338,7 @@ public sealed class Panel
         }
         if (s.Graves)                                                        // (Play.Graves):
             foreach (var g in s.GraveStore)                                  // one dot per grave not taken, mapped exactly
-                if (!g.Taken) RadarDot(s, d5, d6, (ushort)g.X, (ushort)g.Z);    // like a live thing. A grave live as a $7C entity
+                if (!g.Taken && g.Face == Graves.CurrentFace(s)) RadarDot(s, d5, d6, (ushort)g.X, (ushort)g.Z);   // like a live thing (its own face only). A grave live as a $7C entity
     }                                                                        // gets no second dot: the kind-table entry its
                                                                              // spawn reads ($ED8E) has +$06 = $00850000, bit 27
                                                                              // clear, and nothing in the port sets that bit on a
