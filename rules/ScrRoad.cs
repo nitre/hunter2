@@ -56,8 +56,9 @@ public sealed class ScrRoad
     public int Finish { get; private init; }
     public IReadOnlyList<int> Damage { get; private init; } = [6, 6];
     public IReadOnlyList<int> Boost { get; private init; } = [60, 60];
-    /// <summary>Laps in a race (the original's maxLapsForRace 4: its counter runs 1 to 4).</summary>
-    public const int Laps = 3;
+    /// <summary>Laps in a race (the original's maxLapsForRace 4: its counter runs 1 to 4). Checks only: HUNTER_SCR_LAPS=n
+    /// races n laps (1 to 3).</summary>
+    public static readonly int Laps = int.TryParse(System.Environment.GetEnvironmentVariable("HUNTER_SCR_LAPS"), out var n) ? Math.Clamp(n, 1, 3) : 3;
     /// <summary>The lap's length in the original's distance units (startWorldPosition, set by its loader): its race distances
     /// (the slipstream's reach) scale to ours by LapLength / LapUnits.</summary>
     public int LapUnits { get; private init; } = 12736;
