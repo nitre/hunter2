@@ -396,11 +396,10 @@ public sealed class WorldState
     /// <summary>$22A: the soldier's energy ($87A0: word +6 of the soldier record $85E2, $20 for a
     /// new one); $A3 bit 6 low-energy warning.</summary>
     public short Energy = 0x20;
-    /// <summary>ENHANCEMENT, NOT THE ORIGINAL (Spice): the spice flowers the harvester has taken this game.</summary>
-    public int Spice;
-    /// <summary>ENHANCEMENT (Refinery): Spice above is the load aboard the harvester; this is what the refinery has paid for
-    /// loads brought in (credits), spent on its shelf. A harvester is at the refinery (the "too little" line said once as it
-    /// comes in). What was bought of each store item this visit (only that can be put back for its price).</summary>
+    /// <summary>ENHANCEMENT, NOT THE ORIGINAL (Refinery): what the refinery has paid for loads brought in (credits; each
+    /// harvester's own load is its Entity.Load), spent on its shelf. A harvester with too little is at the refinery (the
+    /// "too little" line said once as one comes in); "the harvester is full" said (till one takes a flower again or is unloaded). What was
+    /// bought of each store item this visit (only that can be put back for its price).</summary>
     public int SpiceBank;
     public bool SpiceAtRefinery, SpiceFullTold;
     public readonly int[] SpiceBought = new int[10];
@@ -981,6 +980,7 @@ public static class StartState
             e.SetW(0x2A, rec[4] << 8 | rec[5]);
             e.SetW(0x34, rec[0x0D] << 8);
             e.SetW(0x32, (sbyte)rec[0x0E]);
+            if (type == ExtraKinds.Harvester) e.Load = rec[0x0F];           // ENHANCEMENT (Refinery): its load, as Spawn reads it
             return e;
         }
 
