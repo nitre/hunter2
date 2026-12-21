@@ -38,11 +38,15 @@ public partial class Audio : Node
     /// <summary>SOUND VOICES: MORE (Channels.Spare): spare players for what the four channels leave out, centred on the
     /// master bus at the channels' level; logged as channels 4.. (make_video plays them centred). Key: the thing's slot
     /// for an engine (kept while it goes without a channel, silent 3 frames after the last pass that asked), -1 a
-    /// one-shot, -2 free.</summary>
+    /// one-shot, -2 free. A one-shot counts down the ticks its channel would have played it (_spareLeft, the
+    /// sample player's countdown $114DE: 0 / $FF = no end) - a looping effect (the gull's cry) ends there too.</summary>
     const int Spares = 8;
     readonly AudioStreamPlayer[] _spare = new AudioStreamPlayer[Spares];
     readonly int[] _spareKey = Enumerable.Repeat(-2, Spares).ToArray();
     readonly int[] _spareSeen = new int[Spares];
+    readonly int[] _spareLeft = new int[Spares];
+    /// <summary>The manual is up (Pause): every effect player holds where it is; the music plays on.</summary>
+    bool _paused;
 
     public static Audio? Instance { get; private set; }
     /// <summary>Verification only: HUNTER_AUDIO_LOG=1 prints every sound started.</summary>
@@ -51,7 +55,7 @@ public partial class Audio : Node
     /// headless frame it happened in (Frame, set by Main's capture loop), so tools/make_video.py can mix
     /// the soundtrack the run would have played. Lines: frame play ch sound volume pitch | frame stop ch |
     /// frame music song - and, only when the enhancements are on: frame pan ch pan | frame tail ch |
-    /// frame musicdb db | 0 smooth | 0 slowmo from to factor.</summary>
+    /// frame musicdb db | 0 smooth | 0 slowmo from to factor - and frame pause | frame resume (the manual up / down).</summary>
     static readonly System.IO.StreamWriter? SoundLog = System.Environment.GetEnvironmentVariable("HUNTER_SOUND_LOG") is { } sl
         ? new System.IO.StreamWriter(sl) { AutoFlush = true } : null;
     /// <summary>The sound clock, one a game frame: the log's frame numbers and the voices' ages (a Stuntin' car or a
@@ -67,7 +71,26 @@ public partial class Audio : Node
 
     public override void _PhysicsProcess(double delta)
     {
-        if (!_clockSet) _frame++;
+        if (!_clockSet && !_paused) _frame++;                               // the manual up: no game frames
+    }
+
+    /// <summary>The manual up / down (Main.ToggleManual): the game's step does not run, so nothing would end or move
+    /// the effects - every effect player (the four channels, the spare voices, a Stuntin' car's) holds where it is and
+    /// carries on from there after; a fading tail just ends. The music keeps playing. Log: frame pause | frame resume.</summary>
+    public void Pause(bool on)
+    {
+        if (on == _paused) return;
+        _paused = on;
+        SoundLog?.WriteLine($"{Frame} {(on ? "pause" : "resume")}");
+        foreach (var p in _ch) if (p is not null) p.StreamPaused = on;
+        foreach (var p in _spare) if (p is not null) p.StreamPaused = on;
+        foreach (var v in _scrCars.Values) foreach (var p in v.Ch) p.StreamPaused = on;
+        if (on)
+            for (var i = 0; i < _tail.Length; i++)
+                if (_tail[i] is { } t && _tailAt[i] != 0) { t.Stop(); _tailAt[i] = 0; }
+        if (on) return;
+        for (var i = 0; i < Spares; i++) _spareSeen[i] = Frame;             // the time the manual was up does not age a voice
+        foreach (var v in _scrCars.Values) v.Seen = Frame;
     }
 
     public void Init(string gameData)
@@ -436,9 +459,15 @@ public partial class Audio : Node
     }
 
     /// <summary>Channels.Spare: a sound the four channels left out, on a spare voice (see _spare).</summary>
-    void OnSpare(int key, int sound, int volume, int period)
+    void OnSpare(int key, int sound, int volume, int period, int countdown)
     {
         if (key == -3) { for (var i = 0; i < Spares; i++) StopSpare(i); return; }   // LeavePlaySound: all quiet
+        if (key == -4)
+        {                                                                   // the sample player's tick ($114DE subq, $114E4 at 0)
+            for (var i = 0; i < Spares; i++)
+                if (_spareKey[i] == -1 && _spareLeft[i] is not (0 or 0xFF) && --_spareLeft[i] == 0) StopSpare(i);
+            return;
+        }
         if (sound < 0 || sound >= _fx.Length || _fx[sound] is not { } wav || sound == HighWind) return;
         var gain = volume <= 0 ? -80f : Mathf.LinearToDb(volume / 64f) + ChannelDb;
         var pitch = period > 0 && sound < _ownPeriod.Length ? _ownPeriod[sound] / period : 1f;
@@ -465,6 +494,7 @@ public partial class Audio : Node
         p.Play();
         _spareKey[at] = key;
         _spareSeen[at] = Frame;
+        _spareLeft[at] = countdown;
         SoundLog?.WriteLine(System.FormattableString.Invariant($"{Frame} play {4 + at} {sound} {volume} {p.PitchScale}"));
     }
 
@@ -536,6 +566,7 @@ public partial class Audio : Node
 
     public override void _Process(double delta)
     {
+        if (_paused) return;                                                // a paused player reads as not playing: nothing ages or ends
         // sound_tails' fades: 80 ms from the gain at handoff down to -60 dB (then silence), real
         // time so it sounds the same however fast the game runs.
         for (var i = 0; i < Spares; i++)                                    // SOUND VOICES: an engine that has its channel back

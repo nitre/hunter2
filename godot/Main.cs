@@ -60,7 +60,7 @@ public partial class Main : Node2D
     /// end screens - Main._Input runs on them all); F3 or Esc closes it. While it is up the game
     /// does NOT run: the shell steps the manual instead of the game's step - no VerticalBlank, no
     /// Frame, no blank counted, no sound tick (Channels.Tick runs per blank in the rules) - while
-    /// the music keeps looping as it was (Audio.Music is its own looping player). Closing it
+    /// the music keeps looping as it was (Audio.Music is its own looping player) and every effect holds (Audio.Pause). Closing it
     /// carries on from the same frame: the game's step is the very next one, nothing skipped.</summary>
     public void ToggleManual()
     {
@@ -78,6 +78,7 @@ public partial class Main : Node2D
         // is suspended while the manual is up and resumed after
         if (manual.Up) shown?.SetPhysicsProcess(false);
         else if (!capturing) shown?.SetPhysicsProcess(true);
+        Audio.Instance?.Pause(manual.Up);                                   // the effects hold with the game, the music plays on
     }
 
     /// <summary>The headless script's manual verbs ("manual" = F3, "page:left|right").</summary>
