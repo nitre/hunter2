@@ -81,6 +81,7 @@ public static class Store
             case 0x9BF0: Auto(s); return;
             case 0x9D26:                                                                    // lsr.w #5,d0: carry = bit 4 of x
                 if ((d0 >> 4 & 1) == 0) return;                                             // the cell's left half says nothing
+                if (Refinery.Here(s)) return;                                               // ENHANCEMENT (Refinery): its goods have no entry in the store's item texts
                 s.StorePicture?.Info(d0 >> 5);                                              // $9D2A-$9D32: $242 = cell + page * 10
                 return;
             default: throw new NotSupportedException($"${routine:X}: store region routine not read");

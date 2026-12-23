@@ -172,7 +172,7 @@ public partial class GameView
             return;
         }
         saveDisk!.Save(diskSlot, nothing ? AutoName() : typedName, SaveGame.Write(play.State));
-        Settings.GameOptions().Save(saveDisk.OptionsPath(16 + diskSlot));    // the options ride the save, in the file beside it
+        Settings.Write(Settings.GameOptions(), saveDisk.OptionsPath(16 + diskSlot));    // the options ride the save, in the file beside it
         CloseDisk();
         play.Resume();
         options = null; confirm = null; screenFade = null; quitHandled = false;
@@ -187,7 +187,7 @@ public partial class GameView
         if (!Settings.EasySaves || MenuUp || play.Mode != PlayMode.Play) return;
         saveDisk ??= new SaveDisk(SavesDir);
         saveDisk.SaveQuick(play.SaveInPlay());                          // play goes on as it was
-        Settings.GameOptions().Save(saveDisk.OptionsPath(SaveDisk.QuickFile));   // the options ride the quick save too
+        Settings.Write(Settings.GameOptions(), saveDisk.OptionsPath(SaveDisk.QuickFile));   // the options ride the quick save too
         Say("Game saved");
     }
 

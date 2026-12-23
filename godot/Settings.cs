@@ -55,14 +55,35 @@ public static class Settings
     static void Set(string key, Variant v)
     {
         File().SetValue(Section, key, v);
-        File().Save(Path);
+        Write(File(), Path);
+        Forget(key);
+    }
+
+    /// <summary>A key's read value dropped, and HIT BOXES' with the old BULLET BOX key its default comes from.</summary>
+    static void Forget(string key)
+    {
         read.Remove(key);
+        if (key == "bullet_box") read.Remove("hit_boxes");
+    }
+
+    /// <summary>A settings file written whole: to a file beside it, then moved over the old one, so a cut write leaves the
+    /// old file as it was.</summary>
+    public static void Write(ConfigFile f, string path)
+    {
+        var real = ProjectSettings.GlobalizePath(path);
+        var temp = real + ".tmp";
+        if (f.Save(temp) != Error.Ok) { GD.PushWarning($"HUNTER: {path} could not be written"); return; }
+        try { System.IO.File.Move(temp, real, true); }
+        catch (System.Exception e) when (e is System.IO.IOException or System.UnauthorizedAccessException)
+        {
+            GD.PushWarning($"HUNTER: {path} could not be written ({e.Message})");
+        }
     }
 
     /// <summary>"pal" (the original's TV look), "centred" (default: the same pixels, no spare TV lines) or "stretched" (square pixels).</summary>
     public static string Look
     {
-        get => (string)Get("look", "centred");
+        get => (string)Get("look", "centred") is "pal" or "stretched" ? (string)Get("look", "centred") : "centred";   // a word the file should not hold: the default
         set => Set("look", value);
     }
 
@@ -658,8 +679,8 @@ public static class Settings
     public static void SetString(string section, string key, string value)
     {
         File().SetValue(section, key, value);
-        File().Save(Path);
-        if (section == Section) read.Remove(key);
+        Write(File(), Path);
+        if (section == Section) Forget(key);
     }
 
     // ---- text size (F8) ----
@@ -757,9 +778,9 @@ public static class Settings
             {
                 restart |= System.Array.IndexOf(SoundKeys, k) >= 0;
                 File().EraseSectionKey(Section, k);
-                read.Remove(k);
+                Forget(k);
             }
-        File().Save(Path);
+        Write(File(), Path);
         foreach (var k in keys)
         {
             if (System.Array.IndexOf(PcKeys, k) >= 0) continue;                // the PC's own rows stay as they are

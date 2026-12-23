@@ -150,6 +150,7 @@ public partial class GameView : Node2D
         // fullest world, groups beside its own route and the way kept clear (Wild, DemoRoute) - its route holds to pass 13782
         // of 16054 (DemoRouteTests), then the last part plays out its own way
         var fuller = demo ? (Settings.WildDemo || System.Environment.GetEnvironmentVariable("HUNTER_WILD") is not null ? 4 : 0) : Settings.FullerWorld;
+        if (loaded is { Overflow.Count: > 0 }) fuller = Math.Max(fuller, 1);    // a loaded fuller grid needs the room, as the in-play load gives it (GameViewDisk)
         // ENHANCEMENT (GROUND SEED): a new game with finer ground grows its detail from the world's own seed
         // (WORLD), a fresh one (RANDOM: drawn here, remembered for LAST, printed so it can be typed back) or the last one
         // (LAST; none yet: the world's). Never the demo (its own ground is the original's). The relief (2X / HILLS / CLIFFS)

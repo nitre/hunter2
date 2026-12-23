@@ -84,9 +84,12 @@ public sealed partial class Play
         set
         {
             State.RoomyMemory = value;
-            if (!value || State.KillsWideLoaded) return;
-            for (var t = 0; t < State.Kills.Length; t++) State.KillsWide[t] = State.Kills[t];   // a save with no extension: the bytes are the whole truth
-            State.KillsWideLoaded = true;
+            if (!value) return;
+            if (!State.KillsWideLoaded)
+            {
+                for (var t = 0; t < State.Kills.Length; t++) State.KillsWide[t] = State.Kills[t];   // a save with no extension: the bytes are the whole truth
+                State.KillsWideLoaded = true;
+            }
             State.Entities.All[0].B[0x35] = State.PlayerFuelLow;                 // a loaded game's player: his fuel low byte back
         }
     }
