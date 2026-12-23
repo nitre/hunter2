@@ -1147,7 +1147,7 @@ public sealed partial class GpuWorld : Node3D
 
     /// <summary>Each frame, once the camera stands (Real3DView.Frame): the squares the ground pass draws, in map order - the
     /// view distance's, else the whole map's; on a track's island only those that reach into the free camera's picture
-    /// (InPicture: no far edge there, so a square outside it draws nothing).</summary>
+    /// (PictureSides: no far edge there, so a square outside it draws nothing).</summary>
     public void ListCells(FreeCamera? free, float roll)
     {
         var n = 0;

@@ -200,7 +200,8 @@ public sealed class ScrRoadSurface
     /// <summary>One edge's height between cross-section i and the next, at v: a monotone cubic through the cross-sections
     /// (Fritsch-Carlson - it passes through every one, never overshoots, is flat where the road is flat and at a crest's or a
     /// dip's own cross-section) by distance along the edge; a face stays a straight step, and the strips either side of a face
-    /// keep their own slope up to it (a kicker's lip launches as before).</summary>
+    /// keep their own slope up to it (that lip launches as before). A smaller drop after a lip is a crest: the curve is level at
+    /// its cross-section.</summary>
     public static double Edge(IReadOnlyList<(double X, double Y, double Z)> e, int i, double v)
     {
         var n = e.Count;

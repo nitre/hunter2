@@ -62,14 +62,15 @@ An unofficial remake of Hunter (Activision, 1991, Amiga), written in C# with God
 
 The settings menu is grouped into pages:
 
-- Screen: TV look, brightness, fullscreen, text size, the 3D world on or off, 3D sharpness, demo camera
-  and world
-- Land and sky: view distance, ground, sky, sea
-- Models: model colours, see-through glass, sharks and subs, animation, shadows, explosions
-- World: more objects and a living world, finer ground, ground seed, vehicle exit side, hit boxes (small bullets, or every box turned with its thing)
+- Picture: TV look, fullscreen, brightness, text size
+- 3D world: the 3D world on or off, 3D sharpness, anti-aliasing, view distance
+- Looks: ground, sky, sea, model colours, see-through glass, shadows, explosions, animation, sharks and subs
+- Game: more objects and a living world, finer ground, ground seed, vehicle handling, vehicle exit side, hit boxes
+  (small bullets, or every box turned with its thing)
 - Sound: Amiga filter, extra sound effects and voices
-- Controls: message log, pause in background, manual and quit buttons, vehicle handling, Stuntin' opponent and drivers,
-  analog steering
+- Controls: keys, stick steering, message log, pause in background
+- Title screen: demo camera and world
+- Stuntin': opponent, drivers, view
 
 The release build starts with these changes turned on (vehicle handling stays off). A build run from source asks on first start whether to
 turn them on.
@@ -97,8 +98,8 @@ dotnet build
 
 On Windows, `hunter2.bat` does the same if the `GODOT` environment variable points at the Godot executable.
 
-To export a build, open `godot/project.godot` in the Godot editor and use Project > Export (Windows Desktop, Linux and
-macOS presets are included). On Windows and Linux, copy `game_data/` next to the exported program. The macOS export
+To export a build, open `godot/project.godot` in the Godot editor and use Project > Export (add a Windows Desktop,
+Linux or macOS preset there first: the presets are not in the repository). On Windows and Linux, copy `game_data/` next to the exported program. The macOS export
 puts it inside `Hunter.app` by itself (`addons/mac_game_data`).
 
 ### On a Mac

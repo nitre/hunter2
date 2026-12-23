@@ -3,8 +3,8 @@ using Godot;
 namespace Hunter;
 
 /// <summary>The player's window settings, kept in user://settings.cfg (a Godot ConfigFile). Only
-/// the shell reads them: the game's rules never see a setting, so the original's behaviour is the
-/// default and the recordings are untouched. HUNTER_LOOK still wins over the file when set.
+/// the shell reads them: the game's rules never see a setting (the shell hands them each value), so the recordings are
+/// untouched. Most rows default to the original's; some do not (hit boxes, music in play, the Stuntin' opponent). HUNTER_LOOK still wins over the file when set.
 /// HUNTER_SETTINGS points the file elsewhere (a verification run's own copy); unset = user:// as ever.</summary>
 public static class Settings
 {

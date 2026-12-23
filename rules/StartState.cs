@@ -641,6 +641,7 @@ public static class StartState
         if (planet) s.Planet = Planet.Build(s, d, fixSpikes, fullerWorld, Math.Max(scrTrack, 0));   // ENHANCEMENT (PLANET): the five faces round this one,
                                                                    // the folds stitched, the sampler routed (after the
                                                                    // spawn: the start is never at a fold)
+        ScrDrive.Events.Clear();                                             // a new game: the last race's hits, restarts and wrecks go
         if (planet) s.ScrDrive = ScrDrive.Load(d.Directory);              // STUNTIN': runs only on a ground with a road (ScrDrive.Takes)
         if (sandIsland && saved is null) { ShaiHulud.Start(s.Planet!); Refinery.NewGame(s); }
         if (scrTrack >= 0 && saved is null) ScrIsland.Start(s.Planet!);

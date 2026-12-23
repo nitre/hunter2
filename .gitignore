@@ -4,6 +4,7 @@
 *.stx
 *.st
 game_data/hunters_face.ico
+game_data/hunters_loading.ico
 
 # Build output
 __pycache__/

@@ -201,7 +201,7 @@ public sealed class ScrDrive
         if (what.StartsWith("hit ") || what.StartsWith("restart ") || what.StartsWith("wreck")) Events.Add($"{Who(s)} {what}");
     }
     /// <summary>The race's hits, restarts and wrecks so far, both cars ("P ..." the player's, "A ..." the other's): the
-    /// league log's (cleared after each round).</summary>
+    /// league log's (cleared after each round, and at each new game).</summary>
     public static readonly List<string> Events = [];
     string Who(WorldState s) => this == s.ScrDrive ? "P" : "A";
     static readonly string[]? TraceSpan = Environment.GetEnvironmentVariable("HUNTER_TRACE")?.Split(':');
