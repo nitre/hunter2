@@ -276,7 +276,7 @@ public partial class GameView : Node2D
         play.SkySteps = Settings.SkySteps;                                       // ENHANCEMENT: the stepped sky gradient, every play (game and demo)
         play.WeightyHandling = !demo && Settings.WeightyHandling;               // ENHANCEMENT: momentum and a reverse gear for the player's land vehicle; never the attract demo
         ScrRace.RailOpponent = System.Environment.GetEnvironmentVariable("HUNTER_SCR_RAIL") is { } railSwitch ? railSwitch != "0" : Settings.ScrRailOpponent;   // (the switch for checks: 0 the real car, else the original's)
-        ScrDrive.SmoothRoad = System.Environment.GetEnvironmentVariable("HUNTER_SMOOTHROAD") is { } roadSwitch ? roadSwitch != "0" : Settings.ScrSmoothRoad;   // ROAD (checks: 0 the original's)
+        ScrDrive.SmoothRoad = System.Environment.GetEnvironmentVariable("HUNTER_SMOOTHROAD") != "0";   // the smooth road (checks only: 0 the original's stepped lookup)
         play.AnalogSteering = !demo && Settings.AnalogSteering;                 // ENHANCEMENT: a stick's lean turns a vehicle by as much; never the attract demo
         // The attract demo is the recording exactly: the four extras that change
         // play (bullet box, fine tilt, A500 pace, straight moves) are never in it - each loses the recording its way and the
@@ -3370,7 +3370,6 @@ public partial class GameView : Node2D
             case "leave_behind": Settings.LeaveBehind = label == "BEHIND"; if (play is not null && !play.State.DemoMode) play.LeaveBehind = Settings.LeaveBehind; break;   // read at each exit; never into the attract demo
             case "handling": Settings.WeightyHandling = label == "WEIGHTY"; if (play is not null && !play.State.DemoMode) play.WeightyHandling = Settings.WeightyHandling; break;   // how land vehicles drive; never the attract demo
             case "scr_opponent": Settings.ScrRailOpponent = label == "ORIGINAL"; break;   // read at the next race
-            case "scr_road": Settings.ScrSmoothRoad = label == "SMOOTH"; ScrDrive.SmoothRoad = Settings.ScrSmoothRoad; break;   // at once
             case "scr_drivers": Settings.ScrHunterDrivers = label == "HUNTER"; ScrLeagueRun.CastChanged(); break;   // the league's names and faces at once
             case "scr_chase": Settings.ScrChase = label == "CHASE"; break;       // a race's view switches at once (SettingsApply)
             case "analog_steering": Settings.AnalogSteering = label == "ANALOG"; if (play is not null && !play.State.DemoMode) play.AnalogSteering = Settings.AnalogSteering; break;   // input, not a look; never the attract demo
@@ -3444,7 +3443,6 @@ public partial class GameView : Node2D
         "leave_behind" => Settings.LeaveBehind ? "BEHIND" : "ORIGINAL",
         "handling" => Settings.WeightyHandling ? "WEIGHTY" : "ORIGINAL",
         "scr_opponent" => Settings.ScrRailOpponent ? "ORIGINAL" : "REAL CAR",
-        "scr_road" => Settings.ScrSmoothRoad ? "SMOOTH" : "ORIGINAL",
         "scr_drivers" => Settings.ScrHunterDrivers ? "HUNTER" : "ORIGINAL",
         "scr_chase" => Settings.ScrChase ? "CHASE" : "IN-CAR",
         "analog_steering" => Settings.AnalogSteering ? "ANALOG" : "ORIGINAL",

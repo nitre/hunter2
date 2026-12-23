@@ -461,8 +461,8 @@ public sealed class ScrDrive
 
     static double Mean((int FL, int FR, int Rear) h) => ((h.FL + h.FR) / 2.0 + h.Rear) / 2;
 
-    /// <summary>ROAD (the STUNTIN page): the physics on the smooth road (Smooth) - the default - or the original's stepped lookup.
-    /// Set by the shell from the settings each race (HUNTER_SMOOTHROAD=0 / 1 for checks).</summary>
+    /// <summary>The physics on the smooth road (Smooth), or the original's stepped lookup - for checks only, set by the shell
+    /// from HUNTER_SMOOTHROAD=0 (the drawn road stays the smooth one).</summary>
     public static bool SmoothRoad { get; set; } = true;
 
     /// <summary>THE SMOOTH ROAD under the three contact points: the original's lookup (updateWheelHeightsFromTrack) knows a point's

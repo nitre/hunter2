@@ -411,14 +411,6 @@ public static class Settings
         set => Set("scr_drivers", value);
     }
 
-    /// <summary>STUNTIN ROAD - the physics on the smooth road (the default) or the original's
-    /// lookup, which knows a wheel's place across the road in whole 256ths (a staircase on steep banking). Smooth / original.</summary>
-    public static bool ScrSmoothRoad
-    {
-        get => (bool)Get("scr_road", true);
-        set => Set("scr_road", value);
-    }
-
     /// <summary>STUNTIN VIEW - a race starts in the car (the original's only view, the default) or in the chase camera
     /// behind it; V switches in a race and is kept here. In-car / chase.</summary>
     public static bool ScrChase
