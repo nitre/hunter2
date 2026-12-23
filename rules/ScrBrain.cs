@@ -594,7 +594,11 @@ public sealed class ScrBrain
         }
         var crests = Crests(road);                                           // else a crest, far enough ahead to brake for (a car leaves the road
         for (var k = 1; k <= CrestFrom && ahead < 0; k++)                    // over it, and a long descent costs a hard landing at any speed)
-            if (crests[(strip + k) % n] && !crests[(strip + k - 1) % n]) (ahead, crest) = (road.Piece[(strip + k) % n], true);
+        {
+            var pc = road.Piece[(strip + k) % n];
+            if (road.Obstacles.Any(o => o.Piece == pc)) break;               // up to the next listed jump only: its lip and what lies past it
+            if (crests[(strip + k) % n] && !crests[(strip + k - 1) % n]) (ahead, crest) = (pc, true);   // wait for that jump's own trial (RehearseFrom)
+        }
         if (ahead < 0) { if (_plan < 0) _planPiece = -1; return; }
         // the draw bridge's leaves move (the copy leaves them still): not near them
         var nearBridge = bridge && ahead >= ScrBridge.First - BridgeAway && ahead <= ScrBridge.Last + BridgeAway;
