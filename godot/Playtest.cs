@@ -9,7 +9,7 @@ namespace Hunter;
 /// <summary>Playtest notes for the lead, on every real-window play (not the scripted or headless runs):
 /// Esc holds the moment (Hold) and the pause menu's DEBUG page saves it (SaveNote) - a save of it (when in
 /// play), a picture, the settings and the last 30 s of input and frame times - into the repo's
-/// playtest\&lt;session&gt;\mark_N, with note.txt and a line in playtest\notes.md; the frame times are kept all
+/// playtest\&lt;session&gt;\mark_N (an exported build: user://playtest, beside Godot's own logs), with note.txt and a line in playtest\notes.md; the frame times are kept all
 /// session; at quit, session.txt (how long, how smooth, the worst moments) and a copy of the settings and
 /// of Godot's own log (the errors).</summary>
 public sealed partial class Playtest : Node
@@ -30,7 +30,10 @@ public sealed partial class Playtest : Node
     {
         this.main = main;
         ProcessMode = ProcessModeEnum.Always;                         // the pause and the focus pause too
-        dir = System.IO.Path.GetFullPath(ProjectSettings.GlobalizePath("res://../playtest/" + started.ToString("yyyy-MM-dd_HHmm")));   // the repo's own playtest (not AppData: the lead reads it)
+        // a run from source: the repo's own playtest folder (the lead reads it there); an exported build: the game's own user
+        // folder beside its logs - res://.. there is the folder the game was unpacked into
+        var root = OS.HasFeature("editor") ? "res://../playtest/" : "user://playtest/";
+        dir = System.IO.Path.GetFullPath(ProjectSettings.GlobalizePath(root + started.ToString("yyyy-MM-dd_HHmm")));
         Directory.CreateDirectory(dir);
     }
 

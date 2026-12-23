@@ -17,3 +17,6 @@ game_data/scr/
 
 # export presets name this PC's template folders - kept local
 godot/export_presets.cfg
+
+# playtest notes of runs from source (godot/Playtest.cs)
+/playtest/
