@@ -81,15 +81,20 @@ public sealed partial class GpuWorld : Node3D
     /// <summary>How far a model really reaches from its middle, in x and in z (its corners' largest, the record's units), never
     /// less than the record's own box (+$6E, +$72). For "the camera stands inside it" at VIEW DISTANCE ALL
     /// (ViewDistance.AroundCamera): the box is the game's touch box, and a building's walls stand well outside it - the Allied HQ
-    /// (+$72 240) filled the whole view with its wall while the camera was up to 250 world units past its box, 2026-12-08.</summary>
-    (int X, int Z) Reach(int model, int half6E, int half72)
+    /// (+$72 240) filled the whole view with its wall while the camera was up to 250 world units past its box, 2026-12-08.
+    /// The model's reach is turned with the thing's heading (+$7E, 256 a turn) onto the map's axes, as the box AroundCamera
+    /// tests stands on them: a boat lying across the view reaches its length to the sides, not its beam.</summary>
+    (int X, int Z) Reach(int model, int half6E, int half72, int heading)
     {
         if ((uint)model >= (uint)Store.Models.Length) return (half6E, half72);
         reach ??= new (int X, int Z)?[Store.Models.Length];
         if (reach.Length != Store.Models.Length) reach = new (int X, int Z)?[Store.Models.Length];
         var (mx, mz) = reach[model] ??= Store.Models[model].Corners is { Length: > 0 } cs
             ? (cs.Max(c => Math.Abs((int)(short)c.X)), cs.Max(c => Math.Abs((int)(short)c.Z))) : (0, 0);
-        return (Math.Max(half6E, mx), Math.Max(half72, mz));
+        var a = (heading & 0xFF) * Math.Tau / 256;
+        double c = Math.Abs(Math.Cos(a)), s = Math.Abs(Math.Sin(a));
+        int tx = (int)Math.Ceiling(c * mx + s * mz), tz = (int)Math.Ceiling(s * mx + c * mz);   // the turned box's half sides
+        return (Math.Max(half6E, tx), Math.Max(half72, tz));
     }
     (int X, int Z)?[]? reach;
 
@@ -2610,7 +2615,7 @@ public sealed partial class GpuWorld : Node3D
             if (viewRows == 0)                                       // ALL: beside or behind the old camera too (the free camera may see it),
             {                                                         // but not a thing the camera stands inside (ViewDistance.AroundCamera)
                 var e = entities.All[r];
-                var (hx, hz) = Reach((int)entFloats[r * 0xA0 + 0x25], e.W(0x6E), e.W(0x72));
+                var (hx, hz) = Reach((int)entFloats[r * 0xA0 + 0x25], e.W(0x6E), e.W(0x72), e.B[0x7E]);
                 entFloats[r * 0xA0 + 0x1C] = viewCamera != null && ViewDistance.AroundCamera(viewCamera, e.UW(0x4A), e.UW(0x4E), hx, hz) ? 0 : 0xFF;
             }
             else entFloats[r * 0xA0 + 0x1C] = Seen(entities.All[r].UW(0x4A), entities.All[r].UW(0x4E), entities.All[r].W(0x72)) ? 0xFF : 0;
@@ -2656,7 +2661,7 @@ public sealed partial class GpuWorld : Node3D
             // hid it whenever it came within 1024 of the camera - always under the player, the camera 704 behind him; at ALL never
             // hidden as a thing the camera stands inside (the camera is nearly always inside that reach)
             var near72 = worm ? -(short)U(0x72) : (short)U(0x72);
-            var (sx, sz) = worm ? (0, 0) : Reach(model, (short)U(0x6E), (short)U(0x72));
+            var (sx, sz) = worm ? (0, 0) : Reach(model, (short)U(0x6E), (short)U(0x72), storedBytes[at + 0x7E]);
             seenBytes[r] = (byte)(viewRows == 0 ? (!worm && viewCamera != null && ViewDistance.AroundCamera(viewCamera, U(0x4A), U(0x4E), sx, sz) ? 0 : 0xFF)
                 : (viewRows != 7 || worm) && !insideView && Seen(U(0x4A), U(0x4E), (short)near72) ? 0xFF : 0);
         }
