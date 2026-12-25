@@ -22,6 +22,18 @@ public sealed class SandZone
     /// <summary>Per map point, row-major 128 x 128: 0 sea, 1 sand, 2 rock.</summary>
     public readonly byte[] Kind = new byte[Terrain.Size * Terrain.Size];
     public const byte Sea = 0, Sand = 1, Rock = 2;
+    /// <summary>A mission's desert (Desert) has two more: MOUNTAIN, where nothing is built, no machine goes and the worm
+    /// does not come; and DUNES, sand in every rule (IsSand), rolling.</summary>
+    public const byte Mountain = 3, Dune = 4;
+
+    /// <summary>A mission's ground: the kinds as its desert grew them (no sea on the face).</summary>
+    public SandZone(Desert d)
+    {
+        d.Kind.CopyTo(Kind, 0);
+        Array.Fill(SeaSteps, int.MaxValue);
+        OnPlateau = true;
+        (Plateau, Plateau2) = (d.Bases[0], d.Bases[1]);
+    }
 
     public SandZone(Terrain t)
     {
@@ -67,6 +79,9 @@ public sealed class SandZone
     public const int WormKeepsOffSea = 3;
     /// <summary>Per map point: steps to the nearest sea point (int.MaxValue: no sea on the face).</summary>
     public readonly int[] SeaSteps = new int[Terrain.Size * Terrain.Size];
+    /// <summary>Wormie as a command game: the start (and so the base) is the middle of the island's big rock (ShaiHulud.StartSpot).</summary>
+    public bool OnPlateau;
+    internal (int X, int Z)? Plateau, Plateau2;
 
     /// <summary>ONE BIG ISLAND: every piece of land that does not join the biggest piece goes under the sea (height 0, type 0) -
     /// the islets the generator leaves round the main land. Before the ground is built on the map.</summary>
@@ -95,7 +110,7 @@ public sealed class SandZone
 
     /// <summary>The ground at a world position of the face (the original's cell: 512 units a map point).</summary>
     public byte At(int x, int z) => Kind[((z & 0xFFFF) >> 9) * Terrain.Size + ((x & 0xFFFF) >> 9)];
-    public bool IsSand(int x, int z) => At(x, z) == Sand;
+    public bool IsSand(int x, int z) => At(x, z) is Sand or Dune;
     /// <summary>Sand the worm goes on and hunts over: sand at least WormKeepsOffSea map points from the sea.</summary>
     public bool IsWormSand(int x, int z) => IsSand(x, z) && SeaSteps[((z & 0xFFFF) >> 9) * Terrain.Size + ((x & 0xFFFF) >> 9)] >= WormKeepsOffSea;
     public bool IsRock(int x, int z) => At(x, z) == Rock;

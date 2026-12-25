@@ -50,6 +50,8 @@ public sealed class ScrDrive
     /// <summary>A lap was counted this pass (the new lap number), 0 otherwise: the messages.</summary>
     public int LapJustDone { get; private set; }
     ScrRoad? _raced;
+    /// <summary>This car is set up for a race on this road (its first Pass there has run: the race's values, the crane).</summary>
+    public bool Racing(ScrRoad road) => _raced == road;
     /// <summary>The damage bar's pictures (game_data/scr/damage_bar.bin, ScrCar.LoadBar).</summary>
     byte[]? _bar;
 
@@ -481,8 +483,8 @@ public sealed class ScrDrive
     }
 
     /// <summary>What a run-up came to: the damage from the flight and landing, whether the car ended off the road, the passes
-    /// it flew (0: no flight), the strip it ended on (-1: none).</summary>
-    public readonly record struct Rehearsal(int Damage, bool Off, int Air, int End);
+    /// it flew (0: no flight), the strip it ended on (-1: none), the strip its last counted flight came down on (-1: no flight).</summary>
+    public readonly record struct Rehearsal(int Damage, bool Off, int Air, int End, int Land);
 
     /// <summary>The car as it is now and the height Pass would hand the rail: what a look-ahead starts from (taken once, so a trial
     /// spread over passes judges every speed from the same place).</summary>
@@ -499,7 +501,7 @@ public sealed class ScrDrive
         var rail = new ScrRail();
         var drawn = from.Drawn;                                                 // the rail's height: the drawn car's, as in Pass
         var damage = g.B(ScrCar.accumulatedCarDamage);
-        int air = 0, run = 0, landings = 0, since = 0, settle = 0; var flew = false;
+        int air = 0, run = 0, landings = 0, since = 0, settle = 0, land = -1; var flew = false;
         for (var p = 0; p < RehearsePasses; p++)
         {
             double gx = g.L(ScrCar.cameraWorldX) / 4096.0, gz = g.L(ScrCar.cameraWorldZ) / 4096.0;
@@ -517,12 +519,16 @@ public sealed class ScrDrive
             drawn = Math.Max(under, stretch) * ScrRoad.Rise / 32;
             var up = g.L(ScrCar.suspensionTravelFrontLeft) < 0 && g.L(ScrCar.suspensionTravelFrontRight) < 0 && g.L(ScrCar.suspensionTravelRear) < 0;
             if (up) { air++; run++; flew |= run >= RehearseMinAir; }
-            else { if (run >= RehearseMinAir) landings++; run = 0; }
+            else
+            {
+                if (run >= RehearseMinAir) { landings++; land = road.StripAt((int)ToWorld(gx), (int)ToWorld(gz), (int)Math.Round(drawn), Reach); }
+                run = 0;
+            }
             if (landings > 0 && landings < want && ++since > RehearseChain) break;   // no next flight in a chain's reach: the first landing is the last
             if (landings >= want && ++settle > RehearseSettle) break;
         }
         var end = road.StripAt((int)ToWorld(g.L(ScrCar.cameraWorldX) / 4096.0), (int)ToWorld(g.L(ScrCar.cameraWorldZ) / 4096.0), (int)Math.Round(drawn), Reach);
-        return new Rehearsal(g.B(ScrCar.accumulatedCarDamage) - damage, end < 0 || flew && landings == 0, air, end);
+        return new Rehearsal(g.B(ScrCar.accumulatedCarDamage) - damage, end < 0 || flew && landings == 0, air, end, land);
     }
     const int RehearsePasses = 900, RehearseSettle = 6, RehearseMinAir = 3, RehearseChain = 90;
 

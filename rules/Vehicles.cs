@@ -211,7 +211,8 @@ public static class Vehicles
         if (ExtraKinds.IsEnd(type))                                          // $2EC4: the player's record became an end
         {
             if (type == 0x7C) return d7;                                     // already dead
-            if (AddEnergy(s, -4))                                            // $2ECA: a life costs 4 energy
+            if (s.Duel) { me.Energy = 0; AddEnergy(s, 0x20, player); }       // ENHANCEMENT (two players): no lives to lose, back at his base whole
+            if (s.Duel || AddEnergy(s, -4, player))                                         // $2ECA: a life costs 4 energy
             {
                 if (s.Graves) Graves.Capture(s, e, player: player);   // ENHANCEMENT (Play.Graves): the kit into a grave at the death spot, out of play
                 me.Respawn1536 = 0x1E;                                       // $2ED2: a new soldier next pass
@@ -248,7 +249,12 @@ public static class Vehicles
                 ScrRace.StartText = null;
                 s.Panel.Text.Say(started);
             }
-            else Messages.Show(s, 0xB539, type);                             // $2EAE $2EB4 $C1B2: "boarded a X" (d0 = $254)
+            else
+            {
+                s.MessageFor = player;
+                Messages.Show(s, 0xB539, type);                              // $2EAE $2EB4 $C1B2: "boarded a X" (d0 = $254)
+                s.MessageFor = 0;
+            }
         }
         WeaponOnSetUp(s, e, d7);                                             // $2EBA $A34E
         return d7;
@@ -256,13 +262,14 @@ public static class Vehicles
 
     /// <summary>AddEnergy ($A42C): energy += d0, not below 0, the panel bar ($A43A); false when
     /// it is 0 (exhausted); else $A3 bit 6 (the lamp flashes) when 6 or less.</summary>
-    public static bool AddEnergy(WorldState s, int d0)
+    public static bool AddEnergy(WorldState s, int d0, int n = 0)
     {
-        int v = (short)(s.Energy + d0);                                      // $A42C add.w: wraps at 16 bits
+        var me = s.PlayerAt(n);
+        int v = (short)(me.Energy + d0);                                    // $A42C add.w: wraps at 16 bits
         if (v < 0) v = 0;                                                    // $A430 bpl
         if (s.PlotArmour && d0 < 0 && v < 1) { v = 1; s.ArmourSaves.Add("drowning"); }                          // ENHANCEMENT (PLOT ARMOUR, bot films only): never empty
-        s.Energy = (short)v;
-        s.Panel.EnergyBar(v);
+        me.Energy = (short)v;
+        (n == 0 ? s.Panel : s.Panel2)?.EnergyBar(v);
         if (v == 0) return false;
         s.Flags0A3 = (byte)(v <= 6 ? s.Flags0A3 | 0x40 : s.Flags0A3 & ~0x40);   // $A468-$A472
         return true;
@@ -279,13 +286,14 @@ public static class Vehicles
         var e = s.Entities.All[player];
         var type = s.PlayerAt(player).Respawn1536;                           // mp_life: this player's own $1536
         e.B[0] = 0;                                                          // st then sf $250
+        if (s.Duel && type == 0) type = 0x1E;                                // ENHANCEMENT (two players): drowned, he comes back too
         if (s.Graves && type == 0) return;                                   // the drowned soldier stays dead
         var d3 = KindAndType(s.Data.Main, type);                             // $2E3C $8158 (the low word only)
         e.SetL(2, d3);
         int x = e.UW(0x4A), y = e.W(0x4C), z = e.UW(0x4E);
         var d4 = e.B[0x7E] << 16;
         var inside = s.InsideView;                                           // $2E2C $99 bit 0, read before AtHome
-        if (s.Graves && type == 0x1E)                                        // ENHANCEMENT (Play.Graves): the next soldier
+        if ((s.Graves || s.Duel) && type == 0x1E)                            // ENHANCEMENT (Play.Graves): the next soldier
             (x, y, z, d4) = Graves.AtHome(s, player);                        // starts at his own home, his own kit loaded
         var f24F = (byte)(inside ? 0xFF : 0);                                // - the respawn runs mid inside pass ($25C8 in
         if (s.Players == 1)
@@ -317,14 +325,15 @@ public static class Vehicles
     // WeaponOnSetUp ($A34E)
     static void WeaponOnSetUp(WorldState s, Entity e, int d7)
     {
-        var t = s.PlayerAt(Of(s, e)).Items;                                  // mp_life: this player's own pack
+        var me = s.PlayerAt(Of(s, e));
+        var t = me.Items;                                                    // mp_life: this player's own pack
         short Iw(int o) => (short)(t[o] << 8 | t[o + 1]);
         void Iset(int o, int v) { t[o] = (byte)(v >> 8); t[o + 1] = (byte)v; }
         int d0;
         if (Bit(d7, 15)) d0 = OnFoot();
         else
         {
-            s.WeaponBefore = s.Weapon;                                       // $A35C
+            me.WeaponBefore = me.Weapon;                                     // $A35C
             d0 = e.W(0x26) - 0x52;
             if (d0 < 0) d0 = OnFoot();
             else
@@ -334,7 +343,7 @@ public static class Vehicles
                 else Iset(Item(d0), Iw(Item(d0)) + rounds);                  // $A376
             }
         }
-        s.Weapon = (short)d0;                                                // $A378
+        me.Weapon = (short)d0;                                               // $A378
         LoadWeapon(s, e);
         return;
 
@@ -342,7 +351,7 @@ public static class Vehicles
         {
             for (var i = 0; i < 9; i++)                                      // $A302 ClampItemCounts
                 if (Iw(Item(i)) > Iw(Item(i) + 2)) Iset(Item(i), Iw(Item(i) + 2));
-            return s.WeaponBefore;
+            return me.WeaponBefore;
         }
     }
 
@@ -352,11 +361,12 @@ public static class Vehicles
     public static void LoadWeapon(WorldState s, Entity e)
     {
         var n = Of(s, e);
-        var t = s.PlayerAt(n).Items;
+        var me = s.PlayerAt(n);
+        var t = me.Items;
         short Iw(int o) => (short)(t[o] << 8 | t[o + 1]);
-        var o = Item(s.Weapon);
+        var o = Item(me.Weapon);
         e.SetW(0x32, Iw(o)); e.SetW(0x26, Iw(o + 0x1E)); e.SetW(0x2E, Iw(o + 0x1C));
-        (n == 0 ? s.Panel : s.Panel2)?.WeaponIcon(s, s.Weapon, n);
+        (n == 0 ? s.Panel : s.Panel2)?.WeaponIcon(s, me.Weapon, n);
     }
 
     // RoundsBackToVehicle ($A2DA). mp_life: the leaving driver's own pack.
@@ -366,7 +376,7 @@ public static class Vehicles
         var t = s.PlayerAt(player).Items;
         short Iw(int o) => (short)(t[o] << 8 | t[o + 1]);
         void Iset(int o, int x) { t[o] = (byte)(x >> 8); t[o + 1] = (byte)x; }
-        var o = Item(s.Weapon);
+        var o = Item(s.PlayerAt(player).Weapon);
         var d2 = 0;
         var d1 = Iw(o + 2) - Iw(o);
         if (d1 < 0) { Iset(o, Iw(o) + d1); d2 = -d1; }
@@ -394,6 +404,8 @@ public static class Vehicles
     public static (Entity, int) End(WorldState s, Entity e, int slot, int d7)
     {
         var type = e.W(4);
+        if (s.Commander) Structures.Destroyed(s, e);                         // ENHANCEMENT (the command game): a building falls
+        else if (type == Refinery.StoreType) Refinery.Destroyed(s, e);       // ENHANCEMENT (two players): a refinery falls
         s.Kills[type]++;                                                     // $3078 $9288[type]
         if (s.RoomyMemory) s.KillsWide[type]++;   // ENHANCEMENT (Play.RoomyMemory): the count past a byte, beside the wrapped one
         if (Bit(d7, 2)) s.Channels.StopEntity(e, ref d7);

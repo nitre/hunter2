@@ -12,6 +12,8 @@ uniform float smoke_step = 4.0;          // frames a step of its rise and size
 uniform float smoke_next = 2.0;          // frames between one shape starting and the next
 uniform float smoke_rise = 1.6;          // how high it goes by its end, in the star's reach
 uniform float smoke_puff = 0.16;         // a shape's size, in the star's reach
+uniform float smoke_trail_life = 50.0;   // step 9, a missile's trail: the frames one of its shapes lasts (a second)
+uniform float smoke_trail_rise = 1.5;    // and how high it goes by its end, in its own size
 const int SMOKE_PUFFS = 12;              // shapes a star at most (GpuWorld.SmokePuffs); a small star has 8
 const int SMOKE_TRIS = 8;                // triangles a shape
 const float SMOKE_UP = 2.0;              // height units a world unit along the ground
@@ -23,7 +25,15 @@ int smoke_count(float size) { return size >= 120.0 ? SMOKE_PUFFS : 8; }
 // star reaching size, t frames after the star went out: where its middle is and how big it is. False = not there now.
 bool smoke_puff_at(vec4 at, float size, float t, int puff, out vec3 mid, out float radius, out float age) {
     mid = vec3(0.0); radius = 0.0; age = 0.0;
-    if (size <= 0.0 || puff >= smoke_count(size)) return false;
+    if (size < 0.0) {                                                 // A MISSILE'S TRAIL (step 9): one shape of that size where it flew,
+        if (puff != 0 || t < 0.0 || t >= smoke_trail_life) return false;   // rising a little in steps and thinning away
+        age = floor(t / smoke_step) * smoke_step / smoke_trail_life;
+        mid = at.xyz + vec3(0.0, SMOKE_UP * -size * smoke_trail_rise * age, 0.0);
+        radius = -size * (1.0 - age);
+        mid.y = max(mid.y, float(ground_height(cam_map, int(mid.x) & 0xFFFF, int(mid.z) & 0xFFFF)) + SMOKE_UP * radius);
+        return radius > 0.0;
+    }
+    if (size == 0.0 || puff >= smoke_count(size)) return false;
     vec3 h = _piece_hash(puff * 37 + int(at.w) * 11 + 5) * 0.5 + 0.5;
     float life = smoke_life * (0.7 + 0.3 * h.x);
     float s = t - float(puff) * smoke_next;

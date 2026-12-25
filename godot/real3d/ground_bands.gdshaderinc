@@ -47,16 +47,27 @@ int ground_band_word(int h, int bend, int slope, int shore, int brown64) {
 // GroundBands.Brown64: how brown the land is at (x, z), 0..64, the squares' kinds blended between square middles
 int band_brown_at(sampler2D types, int c, int r, int own) {
     int t = ground_cell_colour(types, clamp(c, 0, 127), clamp(r, 0, 127));
-    if (sand_face) return (t < 9 || t > 14) ? own : (t == 9 ? 64 : 0);
+    if (sand_face) return (t < 9 || t > 14) ? own : (t == 9 || t == 10 ? 64 : 0);
     return (t < 9 || t > 14) ? own : (t <= 11 ? 64 : 0);
 }
 int band_brown64(sampler2D types, int x, int z) {
     int t = ground_cell_colour(types, clamp(x / 512, 0, 127), clamp(z / 512, 0, 127));
-    int own = sand_face ? (t == 9 ? 64 : 0) : (t >= 9 && t <= 11) ? 64 : 0;
+    int own = sand_face ? (t == 9 || t == 10 ? 64 : 0) : (t >= 9 && t <= 11) ? 64 : 0;
     int gx = x + 256, gz = z + 256, c0 = gx / 512 - 1, r0 = gz / 512 - 1, fx = gx % 512, fz = gz % 512;
     return ((band_brown_at(types, c0, r0, own) * (512 - fx) + band_brown_at(types, c0 + 1, r0, own) * fx) * (512 - fz)
           + (band_brown_at(types, c0, r0 + 1, own) * (512 - fx) + band_brown_at(types, c0 + 1, r0 + 1, own) * fx) * fz) / (512 * 512);
 }
+
+// A mission's desert (rules Desert): how much of one kind of square the land is at (x, z), 0..64, blended between
+// square middles as the brown is. tag: the kind's cell colour - 10 mountain, 12 dunes (GpuWorld.SetGround).
+int band_tag_at(sampler2D types, int c, int r, int tag) { return ground_cell_colour(types, clamp(c, 0, 127), clamp(r, 0, 127)) == tag ? 64 : 0; }
+int band_tag64(sampler2D types, int x, int z, int tag) {
+    int gx = x + 256, gz = z + 256, c0 = gx / 512 - 1, r0 = gz / 512 - 1, fx = gx % 512, fz = gz % 512;
+    return ((band_tag_at(types, c0, r0, tag) * (512 - fx) + band_tag_at(types, c0 + 1, r0, tag) * fx) * (512 - fz)
+          + (band_tag_at(types, c0, r0 + 1, tag) * (512 - fx) + band_tag_at(types, c0 + 1, r0 + 1, tag) * fx) * fz) / (512 * 512);
+}
+const int DUNE_COLOUR = 0xEC8;                    // dunes: paler and yellower than the sand's keys
+const int MOUNTAIN_COLOUR = 0x766;                // a mountain's top: greyer than the rock's keys (its sides are the steep-side grey)
 
 // GroundBands.PointSlope and Slope: the corners' slopes blended across the square
 int band_point_slope(sampler2D hmap, int c, int r) {
@@ -86,7 +97,12 @@ int ground_point_word(sampler2D hmap, sampler2D types, ivec2 mid, int h) {
     int slope = band_slope(hmap, mid.x, mid.y);
     int shore = int(texture(band_shore, vec2(mid) / 65536.0).r * shore_far);
     if (dust_face) return dust_word(mid, shore, h);
-    return ground_band_word(h, bend, slope, shore, band_brown64(types, mid.x, mid.y));
+    int word = ground_band_word(h, bend, slope, shore, band_brown64(types, mid.x, mid.y));
+    if (sand_face && slope < 256) {                                    // a mission's desert: its dunes and mountain tops in their own colours
+        word = band_mix(word, DUNE_COLOUR, (band_tag64(types, mid.x, mid.y, 12) * 4 + 32) / 64, 4);
+        word = band_mix(word, MOUNTAIN_COLOUR, (band_tag64(types, mid.x, mid.y, 10) * 4 + 32) / 64, 4);
+    }
+    return word;
 }
 
 // The checker (GroundBands.Checker): every second square times 60 / 64

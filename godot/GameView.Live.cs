@@ -611,6 +611,7 @@ public partial class GameView
         switch (a[0])
         {
             case "help": return LiveHelp;
+            case "rts": return OverheadLive(a);                                            // Wormie's overhead view, as the mouse drives it
             case "ents":
                 return string.Join("\n", Enumerable.Range(0, ents.Length).Where(r => ents[r].B[0] != 0).Select(r =>
                 {

@@ -12,7 +12,7 @@ shader_type canvas_item;
 
 uniform sampler2D marks_tex : filter_nearest;    // 128 x 128 Rf: the mark's colour index + 1, 0 where the mask is clear
 uniform ivec2 player_at = ivec2(-1, -1);         // the player's pixel (x >> 9, 128 - (z >> 9)), $400C / $4020
-uniform sampler2D graves_tex : filter_nearest;   // (x, y, taken) a texel, grave_count of them
+uniform sampler2D graves_tex : filter_nearest;   // (x, y, taken) a texel, grave_count of them; the drone's places first (x, y, colour 5 or 7)
 uniform int grave_count = 0;
 
 void fragment() {
@@ -22,6 +22,10 @@ void fragment() {
     if (p == player_at) idx = 4;
     for (int n = 0; n < grave_count && p.y < 128; n++) {
         vec3 g = texelFetch(graves_tex, ivec2(n, 0), 0).rgb;
+        if (g.b > 2.0) {                                                          // a drone's place: its one pixel, under the player's
+            if (p == ivec2(g.rg + 0.5) && p != player_at) idx = int(g.b + 0.5);
+            continue;
+        }
         if (g.b > 0.5) continue;                                                  // a taken grave draws nothing
         if (abs(p.x - int(g.r + 0.5)) + abs(p.y - int(g.g + 0.5)) <= 1) idx = 6;  // the plus: the centre and its 4 neighbours
     }

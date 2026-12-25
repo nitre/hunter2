@@ -31,6 +31,7 @@ public static class Buildings
         if (x < d0 || x > d3) return;                                        // $45BA blt, $45BE bgt
         if (s.InsideView) return;                                            // $45C0
         s.BuildingSlot = slot1;                                              // $45C8
+        s.Visitor = Math.Max(0, s.PlayerOf(a0));                             // whose visit (0 with one player)
         s.VisitRequest = true;                                               // $45CC bset #1,$99
     }
 

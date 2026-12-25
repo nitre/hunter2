@@ -69,6 +69,7 @@ public sealed class SettingsMenu
             new Row("planet", "PLANET", Effect.NewGame),                // off / on: the world one face of six, the sand zone and its worm past the east edge (docs/planet-plan.md; drawn on the card; the release hides it, Hidden)
             new Row("handling", "VEHICLE HANDLING", Effect.Now),        // original (a set speed, held) / weighty: your land vehicle gathers speed, coasts, brakes then reverses, and hills pull on it (Handling.cs)
             new Row("leave_behind", "LEAVING A VEHICLE", Effect.Now),   // original (you step out on its east side first) / behind: on the side away from its heading, so a moving boat does not run you down (LeaveBehind)
+            new Row("drone_log", "DRONE AUTO-ADD", Effect.Now),        // off (Add Item, by hand) / on: what a drone's map shows goes into the log book and the M map (LogBook.Drone)
             new Row("hit_boxes", "HIT BOXES", Effect.Now),             // original (along the map's axes, bullets model 0's 0 x 288 - they jam on north-south lines) / small bullets: 16 across, the height kept / turned: every box turned with its thing (HitBox), bullets small
         ]),
         ("SOUND",
@@ -276,6 +277,7 @@ public sealed class SettingsMenu
         ["a500_filter"] = "which Amiga's sound filter - a choice of machine, not an extra",
         ["planet"] = "the planet and its sand zone are being built (step 4 of docs/planet-plan.md): the films play the missions' own world",
         ["message_log"] = "a control, nothing on screen in play",
+        ["drone_log"] = "what the log book holds, not a look - and never the attract demo",
         ["pause_on_focus_loss"] = "a control",
         ["analog_steering"] = "play input, not a look - films replay recorded input; never the attract demo",
         ["handling"] = "how the player's land vehicles drive - films replay recorded input; never the attract demo",

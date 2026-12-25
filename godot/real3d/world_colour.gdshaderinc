@@ -219,13 +219,23 @@ vec3 sky_flat(float y, float fx) {    // the original's six flat bands at viewpo
 // turned in the picture's own square measure (a viewport column is 1 / gpu_wide of the world a row is: wide_projection).
 uniform float lens_roll = 0.0;
 uniform vec2 lens_pivot = vec2(0.0);
+// A FREE CAMERA'S SKY (Real3DView.Free: the in-car view, a recording's camera): the sky's rows are the game camera's -
+// level, its horizon row dropping below the eye line ($2E) as the camera climbs (sky_horizon: the original's own
+// picture). A free camera draws the world in true perspective: its far horizon stays by the eye line whatever its
+// height, and a tilt down by an angle lifts it 256 x zoom x tan(angle) game rows (its lens: 256 game pixels to the unit
+// ahead). So with one (sky_free) a pixel's sky place is the game's drop further down, and sky_tilt_rows (the tilt's
+// rows) with it: the sky's horizon lies on the one the camera sees.
+uniform bool sky_free = false;
+uniform float sky_tilt_rows = 0.0;
 
 vec4 sky_frag(vec4 f) {
-    if (lens_roll == 0.0) return f;
-    vec2 d = f.xy - lens_pivot;
-    d.x /= gpu_wide;
-    float c = cos(lens_roll), s = sin(lens_roll);
-    f.xy = lens_pivot + vec2((c * d.x + s * d.y) * gpu_wide, c * d.y - s * d.x);
+    if (lens_roll != 0.0) {
+        vec2 d = f.xy - lens_pivot;
+        d.x /= gpu_wide;
+        float c = cos(lens_roll), s = sin(lens_roll);
+        f.xy = lens_pivot + vec2((c * d.x + s * d.y) * gpu_wide, c * d.y - s * d.x);
+    }
+    if (sky_free) f.y += (float(sky_horizon(height0e) - 0x2E) + sky_tilt_rows) * gpu_px;
     return f;
 }
 

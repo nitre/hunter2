@@ -25,13 +25,18 @@ stencil_mode read, write, compare_not_equal, 1;
 // ENHANCEMENT: on a sea square (type 0)
 // the darkening is SEA_SHADOW of the land's, times the water's own brightness against SEA_BRIGHT - a lit patch
 // shows the shadow, a dark one hardly - so the shadow breaks up with the sea's own pattern.
+// ENHANCEMENT (SHADOWS: REAL): the sun's depth picture covers a square round the player, and the land alone reads it. Land
+// inside that square is left to it here; land past it, and all the sea, takes this shadow. Past it the land keeps the light
+// the picture's shadow would leave it (sunshadow.gdshaderinc SHADOW_K), so a shadow does not change as it comes into the square.
 
 #include "res://real3d/place.gdshaderinc"
 #include "res://real3d/world_colour.gdshaderinc"
+#include "res://real3d/sunshade.gdshaderinc"
 #include "res://real3d/gpumodels.gdshaderinc"
 #include "res://real3d/view.gdshaderinc"
 #include "res://real3d/ground_cell.gdshaderinc"
 #include "res://real3d/ground_drawn.gdshaderinc"
+#include "res://real3d/sunshadow.gdshaderinc"
 
 uniform sampler2D under_tex : hint_screen_texture, filter_nearest;
 uniform sampler2D shadow_types : filter_nearest;  // 128 x 128: the cell type bytes (0 = sea)
@@ -48,6 +53,8 @@ varying flat int paint_;                          // the face's own colour (SHAD
 varying vec2 ground_xz;                           // where on the map the shadow lies, world units
 varying float ground_h;                           // and its height there (the flat triangle's)
 varying vec3 ray_;                                // from the eye to that point: x, height, z
+
+int cell_at(float v) { return int(floor(v)) & 0xFFFF; }     // a world place as the map's own 16 bits
 
 void vertex() {
     PROJECTION_MATRIX = wide_projection(PROJECTION_MATRIX);   // the TV looks' wide game pixels (world_colour.gdshaderinc)
@@ -78,6 +85,8 @@ void vertex() {
 }
 
 void fragment() {
+    vec3 spot = vec3(ground_xz.x, ground_h, ground_xz.y);           // where the shadow lies: the shown ground, outdoors
+    bool water = false;
     float d = texture(scene_depth, SCREEN_UV).r;
     vec4 v = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
     float shown = -v.z / v.w;                                       // the picture's depth here, as POSITION.w
@@ -89,7 +98,7 @@ void fragment() {
         vec3 off = ray_ * (t - 1.0);                                // from this flat point to the shown one
         vec3 at = vec3(ground_xz.x, ground_h, ground_xz.y) + off;
         float under;
-        if (!drawn_height(cam_map, shadow_types, at.xz, under) || abs(at.y - under) > GROUND_SLACK) discard;   // a thing, not the ground
+        if (!drawn_ground(cam_map, shadow_types, at.xz, under, water) || abs(at.y - under) > GROUND_SLACK) discard;   // a thing, not the ground
         if (t < 1.0) {                                              // the ground first: under it all the way to this point?
             int n = min(int(length(off) / HILL_STEP), 8);
             for (int i = 1; i <= n; i++) {
@@ -98,7 +107,12 @@ void fragment() {
                 if (drawn_height(cam_map, shadow_types, s.xz, g) && s.y > g + GROUND_SLACK) discard;   // over open ground: a hill in front
             }
         }
+        spot = at;
     }
+    ivec2 cell = (ivec2(floor(spot.xz)) & ivec2(0xFFFF)) / 512;
+    bool sea = !cam_interior && (int(texelFetch(shadow_types, cell, 0).r + 0.5) == 0 || real_shadows && water);   // a coast square's water too: the picture is not read there
+    bool real = real_shadows && cam_on && !inside_view && !sea;
+    if (real && in_sun_picture(spot)) discard;
     if (!own_shadows)
         ALBEDO = world_hazed(paint_, FRAGCOORD, cam_interior ? 0.0 : depth_);
     else {
@@ -107,13 +121,16 @@ void fragment() {
         bool word = all(equal(nib * 17.0, c));                                           // a 16-level colour: its $0RGB word
         vec3 half_ = word ? floor(nib / 2.0) * 17.0 : floor(c / 2.0);
         float f = haze_amount(cam_interior ? 0.0 : depth_);
-        ivec2 cell = (ivec2(floor(ground_xz)) & ivec2(0xFFFF)) / 512;
-        if (!cam_interior && int(texelFetch(shadow_types, cell, 0).r + 0.5) == 0) {
+        if (real) {
+            ivec4 n = ground_point_sides(cam_map, cell_at(spot.x), cell_at(spot.z));
+            half_ = c * min(ground_sun_level(SHADOW_K) / ground_sun_level(ground_point_k(n.x, n.y, n.z, n.w)), 1.0);
+        }
+        if (sea) {
             float lit = clamp(dot(c / 255.0, vec3(0.299, 0.587, 0.114)) / SEA_BRIGHT, 0.0, 1.0);
             f = 1.0 - (1.0 - f) * SEA_SHADOW * lit;
         }
         vec3 m = mix(half_, c, f);
-        if (f > 0.0) m = floor(m + 0.5);                                                 // full colour, as world_hazed8
+        if (f > 0.0 || real) m = floor(m + 0.5);                                                 // full colour, as world_hazed8
         ALBEDO = to_linear(m / 255.0);
     }
 }

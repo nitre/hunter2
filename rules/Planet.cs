@@ -36,6 +36,29 @@ public sealed partial class Planet
     readonly WorldState _s;
     int _ax, _az;                                                   // the anchor: the player's last live position
     int _px, _pz;                                                   // the player's last position inside the current face (Pass)
+    readonly (int X, int Z)[] _at = new (int, int)[2];              // TWO PLAYERS: each one's
+    int _risen;                                                     // TWO PLAYERS: worms so far (they rise by each in turn)
+    /// <summary>TWO PLAYERS: the worm goes straight at its prey and waits at rock, so from one base it may never reach the other. When it
+    /// has come no nearer for WormGivesUp passes it goes down and rises again by the prey itself (WormStuck), from another side.</summary>
+    public const int WormGivesUp = 600;
+    int _hunted = -1, _nearest, _noNearer;
+    (int X, int Z)? _riseBy;
+    int? _mealsLeft;                                                // the same worm, so the meals it has left
+
+    /// <summary>TWO PLAYERS: counts the passes the worm has come no nearer to what it is after; true when it gives up.</summary>
+    bool WormStuck(Sandworm worm, List<Sandworm.Prey> prey)
+    {
+        var at = prey.FindIndex(p => p.Id == worm.Target);
+        if (at < 0 || worm.Rising || worm.Backing) { _hunted = -1; return false; }
+        var cells = Sandworm.Cells(worm.X, worm.Z, prey[at].X, prey[at].Z);
+        if (_hunted != worm.Target || cells < _nearest) { (_hunted, _nearest, _noNearer) = (worm.Target, cells, 0); return false; }
+        if (++_noNearer < WormGivesUp) return false;
+        _riseBy = (prey[at].X, prey[at].Z);
+        _hunted = -1;
+        return true;
+    }
+    /// <summary>Two players on the sand island (WorldState.Duel).</summary>
+    public bool Duel => _s.Duel;
 
     /// <summary>The played world is always face 0 (the top); the other five are GROWN from these seeds (bytes doubled
     /// like the worlds' own $B2B2 / $0909 / $3737; placeholders - the other game modes' worlds are NOT
@@ -66,10 +89,12 @@ public sealed partial class Planet
         foreach (var (i, seed) in GrownSeeds)
         {
             var scr = i == ScrIsland.Face;                                  // STUNTIN': its own flat land, a car, nothing else
-            var terrain = scr ? ScrIsland.Land() : Terrain.Generate(seed, i == SandZone.Face ? SandZone.SeaLevel : (short)0x80);   // all three worlds use sea level $80 (terrain.md); THE SAND ZONE a lower one: one big island
-            if (fixSpikes && !scr) FineGround.Unwrapped(terrain, seed).CopyTo(terrain.Map, 0);
-            if (!scr) SeaBorder(terrain, Band);                              // (STUNTIN': land to the face's edge, no sea)
-            if (i == SandZone.Face) SandZone.OneIsland(terrain);              // THE SAND ZONE: the islets round the main land go under
+            var desert = i == SandZone.Face && s.Sortie is { } m ? Desert.Grow(m.Seed, m.Mine, m.Theirs) : null;   // A MISSION: the sand face is its own desert, land to the edge
+            var shaped = scr || desert is not null;
+            var terrain = scr ? ScrIsland.Land() : desert is not null ? desert.Land() : Terrain.Generate(seed, i == SandZone.Face ? SandZone.SeaLevel : (short)0x80);   // all three worlds use sea level $80 (terrain.md); THE SAND ZONE a lower one: one big island
+            if (fixSpikes && !shaped) FineGround.Unwrapped(terrain, seed).CopyTo(terrain.Map, 0);
+            if (!shaped) SeaBorder(terrain, Band);                           // (STUNTIN', a mission: land to the face's edge, no sea)
+            if (i == SandZone.Face && desert is null) SandZone.OneIsland(terrain);              // THE SAND ZONE: the islets round the main land go under
             var ground = new Ground(new MapMemory(terrain, d.Objfile, d.Sinfile)) { Maths32 = s.Maths32 };
             if (scr)                                                        // STUNTIN' (TALL GROUND): its full heights, past the byte's
             {                                                               // 4080, in the stores - at the game's N (1 without finer ground)
@@ -78,20 +103,26 @@ public sealed partial class Planet
                 ground.Smooth = FineGround.FromHeights(heights, 1);
                 if (ScrRoad.Load(d.Directory, scrTrack) is { } road) ground.Road = new ScrRoadSurface(road);   // the game's track (ScrIsland.Tracks)
             }
-            else if (s.FineN > 0)
+            else if (desert is not null && s.FineN > 0)                     // a mission's ground is its own heights, not the seed's
+            {
+                var heights = ScrIsland.Heights(terrain);
+                ground.Fine = FineGround.FromHeights(heights, s.FineN);
+                ground.Smooth = FineGround.FromHeights(heights, 1);
+            }
+            else if (desert is null && s.FineN > 0)
             {
                 ground.Fine = FineGround.Grow(terrain, seed, s.FineN, s.FineNum, s.FineDen, seed, s.FineDim, s.FineHold);
                 ground.Smooth = FineGround.Smooth(FineGround.Unwrapped(terrain, seed), s.FineNum, s.FineDen);
             }
             var face = new Face { Index = i, Seed = seed, Mode = null, Terrain = terrain, Ground = ground, Grid = new byte[0x8000], FuelLow = [], Overflow = [],
-                                  Sand = i == SandZone.Face ? new SandZone(terrain) : null };   // THE SAND ZONE: the first grown face
+                                  Sand = i != SandZone.Face ? null : desert is not null ? new SandZone(desert) : new SandZone(terrain) { OnPlateau = s.Commander } };   // THE SAND ZONE: the first grown face
             if (scr) StartState.StoreRecord(face.Grid, face.Overflow, ScrIsland.Car(d, ground));
             else if (table is not null)                                     // the fuller world's own things on a grown face
                 foreach (var rec in face.Sand is null ? Fill.Plan(seed, terrain.Map, face.Grid, Math.Min(fullerWorld, 3), table, [], ground)
                                                       : SandZone.Stones(Fill.Plan(seed, terrain.Map, face.Grid, Math.Min(fullerWorld, 3), table, [], ground), table))   // sand: stones only
                     StartState.StoreRecord(face.Grid, face.Overflow, rec);  // (no starts to keep clear; never the wild)
             if (face.Sand is { } sand)                                      // THE SAND ZONE's harvest: spice fields and a harvester (Spice)
-                foreach (var rec in Spice.Plant(sand, ground, seed, Spice.EdgeTo(i, WorldFace), d.Main))
+                foreach (var rec in Spice.Plant(sand, ground, s.Sortie?.Seed ?? seed, Spice.EdgeTo(i, WorldFace), d.Main, s.Sides > 1))
                     StartState.StoreRecord(face.Grid, face.Overflow, rec);
             p.Faces[i] = face;
         }
@@ -218,6 +249,40 @@ public sealed partial class Planet
         (_ax, _az) = (_px, _pz) = (p.UW(0x4A), p.UW(0x4E));
     }
 
+    /// <summary>TWO PLAYERS: player n put at (x, z) of the current face, on the ground there.</summary>
+    public void PlacePlayer(int n, (int X, int Z) at)
+    {
+        var p = _s.Entities.All[n];
+        var y = _s.Ground.Height((ushort)at.X, (ushort)at.Z);
+        p.SetW(0x4A, at.X); p.SetW(0x4C, y); p.SetW(0x4E, at.Z);
+        p.SetW(0x50, at.X); p.SetW(0x52, y); p.SetW(0x54, at.Z);
+        p.SetW(0x74, y);
+    }
+
+    /// <summary>TWO PLAYERS: once a pass, for each player: past the face's edge he is turned back at the line, as one player is; then
+    /// the refineries and the worm, whoever is alive.</summary>
+    void DuelPass()
+    {
+        for (var n = 0; n < _s.Players; n++)
+        {
+            var p = _s.Entities.All[n];
+            if (!p.Alive) continue;
+            int x = p.UW(0x4A), z = p.UW(0x4E);
+            var (lx, lz) = _at[n];
+            bool Past(int from, int to) => (from < 0x2000 && to >= 0xE000) || (from >= 0xE000 && to < 0x2000);   // the word wrapped: over an edge (a respawn's jump is not)
+            if (_at[n] != default && (Past(lx, x) || Past(lz, z)))
+            {
+                p.SetW(0x4A, lx); p.SetW(0x4E, lz);
+                p.B[0x7E] = (byte)(p.B[0x7E] + 128);
+                TurnedBack++;
+                continue;
+            }
+            _at[n] = (x, z);
+        }
+        Refinery.Pass(_s);
+        WormPass();
+    }
+
     /// <summary>Once a pass, after the player has moved (Play.EndOfPass): his words are the original's 16 bits, so
     /// walking past an edge WRAPS them - seen here as the step from his last position inside the face. Past an
     /// edge: onto the neighbour (Enter, at the crossed point, his heading turned with the fold) when that face is
@@ -226,6 +291,7 @@ public sealed partial class Planet
     public bool Pass()
     {
         var p = _s.Entities.All[0];
+        if (_s.Duel) { DuelPass(); return false; }
         if (_s.Players > 1 || !p.Alive) return false;
         int nx = _px + (short)(p.UW(0x4A) - _px), nz = _pz + (short)(p.UW(0x4E) - _pz);
         if ((uint)nx < Rules.Faces.Width && (uint)nz < Rules.Faces.Width) { (_px, _pz) = (nx, nz); Refinery.Pass(_s); WormPass(); return false; }
@@ -254,11 +320,21 @@ public sealed partial class Planet
     /// left (a minute of play). First picks, to tune.</summary>
     public const int WormRises = 12 * 512, WormReturns = 3000;
     int _wormAway;
+    /// <summary>The worms that have risen in this game, of Sandworm.PerMap.</summary>
+    public int WormsCome { get; private set; }
     readonly Dictionary<int, (int X, int Z)> _was = [];
     /// <summary>Refinery: the knockers planted in the sand (world units), thumping till the worm takes them. Not in a save.</summary>
     public readonly List<(int X, int Z)> Knockers = [];
     /// <summary>A knocker's prey number: past every record's (the picture's victim test stops at the records' count).</summary>
     public const int KnockerId = 100000;
+
+    /// <summary>The worm has found nothing to go for (Orders: the harvesters lie still): it goes down with the meals it has
+    /// left and comes back as after any worm.</summary>
+    public void WormLeaves()
+    {
+        if (Worm is null) return;
+        (_mealsLeft, Departing, Worm, _wormAway) = (Worm.Left, Worm, null, WormReturns);
+    }
 
     /// <summary>Once a pass on the sand face: a worm rises on sand away from the player, hunts as Dune II's (Sandworm) over
     /// the live things of this face - a thing's speed is how far it moved since the last pass - and what it comes up under is
@@ -277,37 +353,49 @@ public sealed partial class Planet
         if (Worm is { Gone: true }) { Departing = Worm; Worm = null; _wormAway = WormReturns; }
         if (Worm is null)
         {
+            if (_mealsLeft is null && WormsCome >= (s.Sortie?.Worms ?? Sandworm.PerMap)) return;   // the game's worms have all come and gone (a mission: its own count)
             if (_wormAway > 0) { _wormAway--; return; }
-            foreach (var (dx, dz) in new[] { (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1) })
+            var (cx, cz) = s.Commander ? Commander.WormSpot(s, WormsCome) : s.Duel ? _riseBy ?? _at[_risen % 2] : (_px, _pz);   // TWO PLAYERS: by each in turn, or by the prey it could not reach
+            var ways = new[] { (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1) };
+            for (var k = 0; k < ways.Length; k++)
             {
-                int x = _px + dx * WormRises, z = _pz + dz * WormRises;
+                var (dx, dz) = ways[(k + (s.Duel ? _risen / 2 : 0)) % ways.Length];
+                int x = cx + dx * WormRises, z = cz + dz * WormRises;
                 if ((uint)x >= Rules.Faces.Width || (uint)z >= Rules.Faces.Width || !zone.IsWormSand(x, z)) continue;
                 Worm = new Sandworm(x, z);
                 break;
             }
-            if (Worm is null) return;                                       // no sand out there: it waits
+            if (Worm is null) { _riseBy = null; _risen++; return; }         // no sand out there: it waits
+            if (_mealsLeft is null) WormsCome++;                            // a new worm (not the same one risen again elsewhere)
+            Worm.Left = _mealsLeft ?? Worm.Left;
+            (_riseBy, _mealsLeft) = (null, null);
+            _risen++;
         }
         var prey = new List<Sandworm.Prey>();
         for (var n = 0; n < s.Entities.Count; n++)
         {
             var e = all[n];
             if (e.B[0] == 0 || e.W(2) == 0) { _was.Remove(n); continue; }
+            if (s.FerryHeld.Contains(e)) { _was.Remove(n); continue; }      // carried by the wing: off the sand
+            if (n == 0 && s.Commander) continue;                           // the command game: nobody stands there
             int x = e.UW(0x4A), z = e.UW(0x4E);
             if (Beyond((ushort)x, (ushort)z) is not null) continue;        // past a fold: not this face's sand
-            var weight = Sandworm.WeightOf(e.W(4));
+            var weight = Sandworm.ScoreOf(e.W(4));
             var speed = _was.TryGetValue(n, out var was) ? Sandworm.Units(was.X, was.Z, x, z) : 0;
             _was[n] = (x, z);
-            if (n >= s.Players && speed == 0 && ExtraKinds.IsVehicle(e.W(4))) continue;   // a vehicle standing empty makes no shake: the worm leaves it (a parked harvester by the start was gone in minutes, 2026-12-07)
-            if (weight > 0) prey.Add(new(n, x, z, weight, speed));
+            var firing = e.W(0x26) > 0 && (sbyte)e.B[0x2E] >= 0;             // its gun reloading: it has just fired (Dune II's fireDelay)
+            if (weight > 0) prey.Add(new(n, x, z, weight, speed != 0 || firing ? 1 : 0));   // standing still it is scored too: only rock is safe
         }
         for (var k = 0; k < Knockers.Count; k++)                              // Refinery: a planted knocker thumps - the loudest thing on the sand
             prey.Add(new(KnockerId + k, Knockers[k].X, Knockers[k].Z, Refinery.KnockerWeight, Refinery.KnockerSpeed));
-        if (Worm.Step(prey, zone) is not { } taken) return;
+        var got = Worm.Step(prey, zone);
+        if (got is null && s.Duel && WormStuck(Worm, prey)) { _mealsLeft = Worm.Left; Departing = Worm; Worm = null; return; }
+        if (got is not { } taken) return;
         WormMeals++;
         if (taken >= KnockerId)                                             // it took the knocker: a meal like any other
         {
             Knockers.RemoveAt(taken - KnockerId);
-            Refinery.Say(s, "Wormie took the knocker");
+            for (var n = 0; n < s.Players; n++) Refinery.Say(s, "Wormie took the knocker", n);
             return;
         }
         var victim = all[taken];
@@ -324,9 +412,12 @@ public sealed partial class Planet
 
     /// <summary>A word pair of the current frame unfolded against the player: the player's last live position is the
     /// anchor (both players' with two - the nearer), the words' signed difference from it added back - so a thing just
-    /// past a fold comes out past 65535 or below 0, where it is.</summary>
+    /// past a fold comes out past 65535 or below 0, where it is. THE COMMAND GAME: nobody to unfold against (the held
+    /// record stands at the base, and the machines work the whole island, more than half a world from it) - every word
+    /// is the island's own, nothing is past a fold.</summary>
     public (int X, int Z) Unfold(ushort x, ushort z)
     {
+        if (_s.Commander) return (x, z);
         var p = _s.Entities.All[0];
         if (p.Alive) (_ax, _az) = (p.UW(0x4A), p.UW(0x4E));
         int ax = _ax, az = _az;
@@ -334,7 +425,8 @@ public sealed partial class Planet
         {
             var q = _s.Entities.All[1];
             int bx = q.UW(0x4A), bz = q.UW(0x4E);
-            if (Math.Abs((short)(x - bx)) + Math.Abs((short)(z - bz)) < Math.Abs((short)(x - ax)) + Math.Abs((short)(z - az)))
+            static int Off(int d) => Math.Abs((int)(short)d);               // as int: half a world off is -32768, no short's opposite
+            if (Off(x - bx) + Off(z - bz) < Off(x - ax) + Off(z - az))
                 (ax, az) = (bx, bz);
         }
         return (ax + (short)(x - ax), az + (short)(z - az));

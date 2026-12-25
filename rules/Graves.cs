@@ -258,7 +258,13 @@ public static class Graves
                                                                              // AfterInteriorPass's own way out ($4774)
                                                                              // then restores the building and the view
         int x, y, z, d4;
-        if (player == 0)
+        if (Refinery.Here(s))                                                // ENHANCEMENT (Wormie): his base on the sand island
+        {
+            (x, z) = ShaiHulud.Base(s.Planet!.Faces[s.Planet.Current].Sand!, player, s.Duel);
+            y = s.Ground.Height((ushort)x, (ushort)z);
+            d4 = w[0x16 + 0x0C] << 16;
+        }
+        else if (player == 0)
         {
             var h = s.HomeRecord;
             x = h[6] << 8 | h[7];

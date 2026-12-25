@@ -54,7 +54,8 @@ public sealed partial class MapMarksGpu : ColorRect
         }
         var (px, py) = PlayerPixel(s.Entities.All[0]);
         mat.SetShaderParameter("player_at", new Vector2I(px, py));
-        var need = s.Graves ? s.GraveStore.Count : 0;
+        List<(int X, int Y, int Colour)> places = [.. log.DronePixels()];    // DRONE AUTO-ADD: rows of the graves' texture, before them
+        var need = places.Count + (s.Graves ? s.GraveStore.Count : 0);
         if (need > slots)
         {
             while (slots < need) slots *= 2;
@@ -64,7 +65,7 @@ public sealed partial class MapMarksGpu : ColorRect
             gravesTex = ImageTexture.CreateFromImage(Image.CreateEmpty(slots, 1, false, Image.Format.Rgbf));
             mat.SetShaderParameter("graves_tex", gravesTex);
         }
-        var n = EncodeGraves(s.Graves ? s.GraveStore : null, graves);
+        var n = EncodeGraves(places, s.Graves ? s.GraveStore : null, graves);
         mat.SetShaderParameter("grave_count", n);
         if (n > 0)
         {
@@ -107,10 +108,12 @@ public sealed partial class MapMarksGpu : ColorRect
     static (int X, int Y) PlayerPixel(Entity p) => (p.UW(0x4A) >> 9, 128 - (p.UW(0x4E) >> 9));
 
     /// <summary>The graves as the shader's texture row: (x &gt;&gt; 9, 128 - (z &gt;&gt; 9), taken) each - the
-    /// shader draws the plus itself and skips the taken ones, as GraveMark does. f holds slots * 3 floats.</summary>
-    static int EncodeGraves(IEnumerable<Grave>? graves, float[] f)
+    /// shader draws the plus itself and skips the taken ones, as GraveMark does. f holds slots * 3 floats. The drone's places
+    /// first (LogBook.DronePixels), one pixel each: their colour, 5 or 7, where a grave has its taken.</summary>
+    static int EncodeGraves(List<(int X, int Y, int Colour)> places, IEnumerable<Grave>? graves, float[] f)
     {
         var n = 0;
+        foreach (var (x, y, colour) in places) { (f[n * 3], f[n * 3 + 1], f[n * 3 + 2]) = (x, y, colour); n++; }
         if (graves != null)
             foreach (var g in graves)
             {

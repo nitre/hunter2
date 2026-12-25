@@ -224,6 +224,7 @@ public sealed class Objects
     static void WriteBackIfFar(WorldState s, Entity e, bool moreObjects)
     {
         if (s.ScrAi.ContainsKey(e)) return;                                  // STUNTIN': an AI car races the whole lap, seen or not
+        if (s.Orders.ContainsKey(e) || s.OrderKeep.Contains(e)) return;      // Wormie: a machine under orders works on, seen or not; so does what it fires at
         if (!InWindow(s, e, moreObjects)) WriteBack(s, e, e.Flags);
     }
 
@@ -272,15 +273,16 @@ public sealed class Objects
         void Store(byte[] g, int r)
         {
             void W(int o, int v) { g[r + o] = (byte)(v >> 8); g[r + o + 1] = (byte)v; }
-            W(6, x); W(8, e.W(0x4C)); W(10, z);                              // $82D0
+            W(6, x); W(8, s.FerryHeld.Contains(e) ? s.Ground.Height((ushort)x, (ushort)z) : e.W(0x4C)); W(10, z);   // $82D0 (Wormie: a thing the wing carries is kept on the ground under it)
             W(0, e.W(2));
             g[r + 2] = e.B[1];
             g[r + 0x0C] = heading;
             g[r + 0x0D] = e.B[0x34];
             g[r + 0x0E] = e.B[0x33];
             W(4, e.W(0x2A));
-            g[r + 3] = e.B[0x3F];
+            g[r + 3] = s.Orders.ContainsKey(e) ? (byte)0 : e.B[0x3F];        // Wormie: a machine under orders is kept standing - woken with no order (a load) it must not drive on
             if (e.W(4) == ExtraKinds.Harvester) g[r + 0x0F] = (byte)e.Load;  // ENHANCEMENT (Refinery): its load, in the byte the original never uses
+            if (s.Commander) g[r + 0x0F] = (byte)((e.W(4) == ExtraKinds.Harvester ? e.Load & 0x7F : 0) | e.Side << 7);   // the command game: its side too
         }
         for (var k = 0; k < 8; k++)
         {

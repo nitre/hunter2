@@ -1,0 +1,375 @@
+namespace Hunter.Rules;
+
+/// <summary>ENHANCEMENT, NOT THE ORIGINAL (Wormie as a command game): DUNE II'S BUILDINGS. Each side has a construction yard
+/// that builds buildings, which are then placed on the rock; buildings make power, store money and build units. Read from
+/// OpenDUNE (structure.c, house.c, table/structureinfo.c, table/unitinfo.c) and the Amiga's own tables
+/// (research/dune2/amiga-tables.md); each rule names its routine.
+/// - THE TABLE (Table): hit points, cost, build time, power (a windtrap makes 100), storage, footprint in squares (a map
+///   cell, 512, each), what it needs first (structuresRequired) and what it builds.
+/// - BUILDING (Tick, GameLoop_Structure): one thing at a time a building. Every TickPasses (the game's 30 ticks, half a
+///   second) it pays cost x 256 / time, the part of a credit carried, and its count (time x 256) goes down by 256 - less
+///   by the building's own hit points' share when it is hurt. No money, no step. Cancel gives back what was paid
+///   (Structure_CancelBuild).
+/// - PLACING (Valid, Place; Structure_IsValidBuildLocation, Structure_Place): every square rock and free, and but for a
+///   construction yard one of the squares round it a building or slab of the side's own. A square with no concrete slab
+///   under it costs hit points: the building starts (hit points / 2) x bare squares / squares short.
+/// - POWER AND STORAGE (Power, Storage; House_CalculatePowerAndCredit): a hurt windtrap makes its hit points' share, never
+///   under half. What a harvester brings over the storage is lost (GameLoop_House), the starting money kept.
+/// - A SIDE WITH A REFINERY AND NO HARVESTER is sent one (House_EnsureHarvesterAvailable).
+/// - A BUILDING DESTROYED (Destroyed; Structure_Destroy) takes its share of the storage's money with it. A side with no
+///   building left has lost (opendune.c GameLoop_IsLevelFinished, the structure counts).
+/// The buildings are map records of their own types (ExtraKinds, the stores' record: a box to hit, hit points) with the
+/// list here (WorldState.Structures) beside them, matched by type and place. Not saved yet.</summary>
+public static class Structures
+{
+    public enum Kind { Slab, Slab4, Yard, Windtrap, Refinery, Silo, Barracks, LightFactory, HeavyFactory, HiTech, Turret, RocketTurret, Outpost }
+
+    /// <summary>One building's row of the table. Power: what it uses (a windtrap: -100). Builds: the unit types it makes.</summary>
+    public readonly record struct Info(string Name, int Type, int HitPoints, int Cost, int Time, int Power, int Storage, int W, int H, Kind[] Needs, int[] Builds);
+
+    public static readonly Dictionary<Kind, Info> Table = new()
+    {
+        [Kind.Slab] = new("Concrete", 0, 20, 5, 16, 0, 0, 1, 1, [], []),
+        [Kind.Slab4] = new("Concrete x 4", 0, 20, 20, 16, 0, 0, 2, 2, [], []),
+        [Kind.Yard] = new("Construction Yard", ExtraKinds.Yard, 400, 400, 80, 0, 0, 2, 2, [], []),
+        [Kind.Windtrap] = new("Windtrap", ExtraKinds.Windtrap, 200, 300, 48, -100, 0, 2, 2, [], []),
+        [Kind.Refinery] = new("Refinery", Hunter.Rules.Refinery.StoreType, 450, 400, 80, 30, 1005, 3, 2, [Kind.Windtrap], []),
+        [Kind.Silo] = new("Spice Silo", ExtraKinds.Silo, 150, 150, 48, 5, 1000, 2, 2, [Kind.Refinery, Kind.Windtrap], []),
+        [Kind.Outpost] = new("Outpost", ExtraKinds.Outpost, 500, 400, 80, 30, 0, 2, 2, [Kind.Windtrap], []),
+        [Kind.Barracks] = new("Barracks", ExtraKinds.Barracks, 300, 300, 72, 10, 0, 2, 2, [Kind.Outpost, Kind.Windtrap], [ExtraKinds.Rifleman, ExtraKinds.BazookaMan]),
+        [Kind.LightFactory] = new("Light Factory", ExtraKinds.LightFactory, 350, 400, 96, 20, 0, 2, 2, [Kind.Refinery, Kind.Windtrap], [ExtraKinds.Runner, ExtraKinds.Tripod]),
+        [Kind.HeavyFactory] = new("Heavy Factory", ExtraKinds.HeavyFactory, 200, 600, 144, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory],
+            [ExtraKinds.Harvester, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber, ExtraKinds.Mauler]),
+        [Kind.HiTech] = new("Hi-Tech Factory", ExtraKinds.HiTech, 400, 500, 120, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory], [ExtraKinds.Wing]),
+        [Kind.Turret] = new("Turret", ExtraKinds.Turret, 200, 125, 64, 10, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
+        [Kind.RocketTurret] = new("Rocket Turret", ExtraKinds.RocketTurret, 200, 250, 96, 25, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
+    };
+
+    /// <summary>What the construction yard can be asked for, in the bar's order.</summary>
+    public static readonly Kind[] Buildable = [Kind.Slab, Kind.Slab4, Kind.Windtrap, Kind.Refinery, Kind.Silo, Kind.Outpost, Kind.Barracks, Kind.LightFactory,
+        Kind.HeavyFactory, Kind.HiTech, Kind.Turret, Kind.RocketTurret];
+
+    /// <summary>What this side's yard can be asked for: Buildable, in a mission the player's only what the mission allows.</summary>
+    public static Kind[] Offered(WorldState s, int side) =>
+        side == 0 && s.Sortie is { } m ? [.. Buildable.Where(k => m.Builds.Contains(k))] : Buildable;
+
+    /// <summary>The units this building can be asked for: its table's, in a mission the player's only what the mission allows.</summary>
+    public static int[] Offered(WorldState s, Built b) =>
+        b.Side == 0 && s.Sortie is { } m ? [.. b.Info.Builds.Where(t => m.Units.Contains(t))] : b.Info.Builds;
+
+    /// <summary>A unit's cost, build time and hit points, from the unit table for the Dune II unit ours stands for: harvester
+    /// (300, 64, 150); bruiser the Tank (300, 64, 200); lobber the Siege Tank (600, 96, 300); mauler the Devastator (800,
+    /// 104, 400); rocketeer the Launcher (450, 72, 100); runner the Trike (150, 40, 100); tripod the Quad (200, 48, 130);
+    /// wing the Carryall (800, 64, 100); the men on foot: the rifleman the Soldier (60, 32, 20), the bazooka man the
+    /// Trooper (100, 56, 45) - Dune II builds its troopers at a building of their own, ours come from the barracks too.</summary>
+    public static (int Cost, int Time, int HitPoints) Unit(int type) => type switch
+    {
+        ExtraKinds.Rifleman => (60, 32, 20),
+        ExtraKinds.BazookaMan => (100, 56, 45),
+        ExtraKinds.Harvester => (300, 64, 150),
+        ExtraKinds.Bruiser => (300, 64, 200),
+        ExtraKinds.Lobber => (600, 96, 300),
+        ExtraKinds.Mauler => (800, 104, 400),
+        ExtraKinds.Rocketeer => (450, 72, 100),
+        ExtraKinds.Runner => (150, 40, 100),
+        ExtraKinds.Tripod => (200, 48, 130),
+        ExtraKinds.Wing => (800, 64, 100),
+        _ => (0, 1, 1),
+    };
+
+    public const int TickPasses = 25;             // Dune II's building step: every 30 game ticks, half a second
+    public const int Square = 512;                // a Dune II square: one map cell
+
+    /// <summary>A building standing on the map, or (Kind Yard and so on) what it is building.</summary>
+    public sealed class Built
+    {
+        public Kind Kind;
+        public int Side;
+        public int Cx, Cz;                        // its west and south squares (map cells)
+        public bool Building;                     // it is building something
+        public bool Structure;                    // ... a building (the yard's), else a unit of type Item
+        public Kind Next;                         // the building it is making
+        public int Item;                          // the unit type it is making
+        public int CountDown, Remainder, Paid;
+        public bool Ready;                        // the yard's building is done and waits to be placed
+        public int Cool;                          // a turret: passes till it may fire again
+
+        public Info Info => Table[Kind];
+        public int? AtX, AtZ;                     // its record's own place, when that is not its squares' middle (the planted refinery)
+        public int X => AtX ?? Cx * Square + Info.W * Square / 2;
+        public int Z => AtZ ?? Cz * Square + Info.H * Square / 2;
+        public bool Covers(int cx, int cz) => cx >= Cx && cx < Cx + Info.W && cz >= Cz && cz < Cz + Info.H;
+    }
+
+    static SandZone Sand(WorldState s) => s.Planet!.Faces[s.Planet.Current].Sand!;
+    static int Off(int x, int z, int tx, int tz) => Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
+
+    public static IEnumerable<Built> Of(WorldState s, int side) => s.Structures.Where(b => b.Side == side);
+    public static bool Has(WorldState s, int side, Kind kind) => s.Structures.Any(b => b.Side == side && b.Kind == kind);
+
+    /// <summary>A new command game: each side's planted refinery joins the list, and a construction yard is put on the rock
+    /// by its base.</summary>
+    public static void NewGame(WorldState s)
+    {
+        s.Structures.Clear(); s.Slabs.Clear();
+        for (var side = 0; side < s.Sides; side++)
+        {
+            var (rx, rz) = Hunter.Rules.Refinery.Spot(s, side);
+            var refinery = Table[Kind.Refinery];
+            s.Structures.Add(new Built { Kind = Kind.Refinery, Side = side, Cx = (rx - refinery.W * Square / 2 + Square / 2) >> 9, Cz = (rz - refinery.H * Square / 2 + Square / 2) >> 9, AtX = rx, AtZ = rz });
+            var (bx, bz) = ShaiHulud.Base(Sand(s), side, true);
+            // the yard: the free rock squares nearest the base, clear of what stands by the start
+            var spot = (from ring in Enumerable.Range(2, 12) from a in Enumerable.Range(-ring, 2 * ring + 1)
+                        from d in new[] { (X: a, Z: -ring), (X: a, Z: ring), (X: -ring, Z: a), (X: ring, Z: a) }
+                        let cx = (bx >> 9) + d.X let cz = (bz >> 9) + d.Z
+                        where Valid(s, side, Kind.Yard, cx, cz) != 0 select (cx, cz)).FirstOrDefault();
+            if (spot != default) Put(s, side, Kind.Yard, spot.cx, spot.cz, Table[Kind.Yard].HitPoints);
+        }
+    }
+
+    /// <summary>Structure_IsValidBuildLocation: 0 it may not stand there; 1 it may, all on concrete; under 0: it may, that
+    /// many of its squares bare (each costs it hit points).</summary>
+    public static int Valid(WorldState s, int side, Kind kind, int cx, int cz)
+    {
+        var info = Table[kind];
+        var sand = Sand(s);
+        var bare = 0;
+        var machines = Orders.Units(s).ToList();                             // a machine standing on a square: not there (Object_GetByPackedTile)
+        if (kind is not (Kind.Slab or Kind.Slab4) && machines.Any(u => u.X >> 9 >= cx && u.X >> 9 < cx + info.W && u.Z >> 9 >= cz && u.Z >> 9 < cz + info.H)) return 0;
+        for (var dz = 0; dz < info.H; dz++)
+            for (var dx = 0; dx < info.W; dx++)
+            {
+                int x = cx + dx, z = cz + dz;
+                if ((uint)x >= Terrain.Size || (uint)z >= Terrain.Size || sand.Kind[z * Terrain.Size + x] != SandZone.Rock) return 0;
+                if (s.Structures.Any(b => b.Covers(x, z))) return 0;
+                if (kind is Kind.Slab or Kind.Slab4 ? s.Slabs.Contains((x, z)) : false) return 0;
+                if (!s.Slabs.Contains((x, z))) bare++;
+            }
+        if (kind != Kind.Yard)                                               // next to one of the side's own
+        {
+            var beside = false;
+            for (var dz = -1; dz <= info.H && !beside; dz++)
+                for (var dx = -1; dx <= info.W && !beside; dx++)
+                {
+                    if (dx >= 0 && dx < info.W && dz >= 0 && dz < info.H) continue;
+                    int x = cx + dx, z = cz + dz;
+                    beside = s.Structures.Any(b => b.Side == side && b.Covers(x, z)) || s.Slabs.Contains((x, z)) && s.SlabSide.GetValueOrDefault((x, z)) == side;
+                }
+            if (!beside) return 0;
+        }
+        return kind is Kind.Slab or Kind.Slab4 || bare == 0 ? 1 : -bare;
+    }
+
+    /// <summary>A building set on the map: its list entry and its map record, with these hit points.</summary>
+    internal static Built Put(WorldState s, int side, Kind kind, int cx, int cz, int hitPoints)
+    {
+        var b = new Built { Kind = kind, Side = side, Cx = cx, Cz = cz };
+        s.Structures.Add(b);
+        var rec = Spice.Record(b.Info.Type, b.X, s.Ground.Height((ushort)b.X, (ushort)b.Z), b.Z, hitPoints, fuel: 0, heading: 0, s.Data.Main);
+        rec[0x0F] = (byte)(side << 7);
+        StartState.StoreRecord(s.Grid, s.Overflow, rec);
+        return b;
+    }
+
+    /// <summary>The valid squares for this kind nearest the side's yard, in rings.</summary>
+    static (int Cx, int Cz)? Near(WorldState s, int side, Kind kind)
+    {
+        if (Of(s, side).FirstOrDefault(b => b.Kind == Kind.Yard) is not { } yard) return null;
+        foreach (var ring in Enumerable.Range(0, 16))
+            for (var a = -ring; a <= ring; a++)
+                foreach (var (dx, dz) in new[] { (a, -ring), (a, ring), (-ring, a), (ring, a) })
+                    if (Valid(s, side, kind, yard.Cx + dx, yard.Cz + dz) != 0) return (yard.Cx + dx, yard.Cz + dz);
+        return null;
+    }
+
+    /// <summary>A building set down whole by the side's yard, where it first fits (a scenario's given base).</summary>
+    internal static Built? PutNear(WorldState s, int side, Kind kind) =>
+        Near(s, side, kind) is var (cx, cz) ? Put(s, side, kind, cx, cz, Table[kind].HitPoints) : null;
+
+    /// <summary>The yard's finished building placed where it first fits. Null when placed, else why not.</summary>
+    public static string? PlaceNear(WorldState s, Built yard) =>
+        yard.Ready && Near(s, yard.Side, yard.Next) is var (cx, cz) ? Place(s, yard, cx, cz) : "Nowhere to place it";
+
+    /// <summary>What the side's power is: made (the windtraps, a hurt one its hit points' share and never under half) and used.</summary>
+    public static (int Made, int Used) Power(WorldState s, int side)
+    {
+        int made = 0, used = 0;
+        foreach (var b in Of(s, side))
+        {
+            var p = b.Info.Power;
+            if (p >= 0) { used += p; continue; }
+            var hp = HitPoints(s, b);
+            made += hp >= b.Info.HitPoints ? -p : hp <= b.Info.HitPoints / 2 ? -p / 2 : -p * hp / b.Info.HitPoints;
+        }
+        return (made, used);
+    }
+
+    /// <summary>What the side can hold: its refineries' and silos' storage, 32000 at most (House_UpdateCreditsStorage).</summary>
+    public static int Storage(WorldState s, int side) => Math.Min(32000, Of(s, side).Sum(b => b.Info.Storage));
+
+    /// <summary>A building's hit points now: its live record's, or its map record's.</summary>
+    public static int HitPoints(WorldState s, Built b)
+    {
+        foreach (var e in s.Entities.All)
+            if (e.Alive && e.W(4) == b.Info.Type && Off(e.UW(0x4A), e.UW(0x4E), b.X, b.Z) < 64) return e.W(0x2A);
+        for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
+            if ((s.Grid[at] | s.Grid[at + 1]) != 0 && s.Grid[at] + ExtraKinds.TypeBase(s.Data.Main, s.Grid[at + 1]) == b.Info.Type
+                && Off(s.Grid[at + 6] << 8 | s.Grid[at + 7], s.Grid[at + 10] << 8 | s.Grid[at + 11], b.X, b.Z) < 64)
+                return (short)(s.Grid[at + 4] << 8 | s.Grid[at + 5]);
+        return b.Info.HitPoints;
+    }
+
+    /// <summary>What the building may be asked to build now: the yard, every building whose needs stand; a factory, its units.</summary>
+    public static bool Needs(WorldState s, int side, Kind kind) => Table[kind].Needs.All(n => Has(s, side, n));
+
+    /// <summary>Structure_BuildObject: the yard starts a building. Null when started, else why not.</summary>
+    public static string? Start(WorldState s, Built yard, Kind kind)
+    {
+        if (yard.Kind != Kind.Yard) return "Only a construction yard builds buildings";
+        if (!Buildable.Contains(kind)) return "It does not build that";
+        if (!Offered(s, yard.Side).Contains(kind)) return "Not in this mission";
+        if (yard.Building) return "It is building already";
+        if (!Needs(s, yard.Side, kind)) return $"It needs {string.Join(" and ", Table[kind].Needs.Where(n => !Has(s, yard.Side, n)).Select(n => Table[n].Name.ToLowerInvariant()))} first";
+        (yard.Building, yard.Structure, yard.Next, yard.CountDown, yard.Remainder, yard.Paid, yard.Ready) = (true, true, kind, Table[kind].Time << 8, 0, 0, false);
+        return null;
+    }
+
+    /// <summary>A factory starts a unit. Null when started, else why not.</summary>
+    public static string? Start(WorldState s, Built factory, int type)
+    {
+        if (!factory.Info.Builds.Contains(type)) return "It does not build that";
+        if (!Offered(s, factory).Contains(type)) return "Not in this mission";
+        if (factory.Building) return "It is building already";
+        (factory.Building, factory.Structure, factory.Item, factory.CountDown, factory.Remainder, factory.Paid, factory.Ready) = (true, false, type, Unit(type).Time << 8, 0, 0, false);
+        return null;
+    }
+
+    /// <summary>Structure_CancelBuild: what it was building is dropped, what was paid given back.</summary>
+    public static void Cancel(WorldState s, Built b)
+    {
+        if (!b.Building) return;
+        s.PlayerAt(b.Side).SpiceBank += b.Paid;
+        (b.Building, b.Ready, b.Paid) = (false, false, 0);
+    }
+
+    /// <summary>Structure_Place: the yard's finished building set on the map at these squares. Null when placed, else why not.</summary>
+    public static string? Place(WorldState s, Built yard, int cx, int cz)
+    {
+        if (!yard.Building || !yard.Structure || !yard.Ready) return "Nothing is ready to place";
+        var kind = yard.Next;
+        var valid = Valid(s, yard.Side, kind, cx, cz);
+        if (valid == 0) return "It cannot stand there";
+        var info = Table[kind];
+        if (kind is Kind.Slab or Kind.Slab4)
+        {
+            for (var dz = 0; dz < info.H; dz++)
+                for (var dx = 0; dx < info.W; dx++) { s.Slabs.Add((cx + dx, cz + dz)); s.SlabSide[(cx + dx, cz + dz)] = yard.Side; }
+        }
+        else
+        {
+            var hp = info.HitPoints - (valid < 0 ? info.HitPoints / 2 * -valid / (info.W * info.H) : 0);
+            Put(s, yard.Side, kind, cx, cz, hp);
+        }
+        (yard.Building, yard.Ready, yard.Paid) = (false, false, 0);
+        return null;
+    }
+
+    /// <summary>Once a pass in the command game: every TickPasses the builds go on and a side without a harvester is sent one.</summary>
+    public static void Pass(WorldState s, int ticks)
+    {
+        if ((s.StructureClock += ticks) < TickPasses) return;
+        s.StructureClock -= TickPasses;
+        foreach (var b in s.Structures.ToArray())
+        {
+            if (!b.Building || b.Ready) continue;
+            var (cost, time) = b.Structure ? (Table[b.Next].Cost, Table[b.Next].Time) : (Unit(b.Item).Cost, Unit(b.Item).Time);
+            var hp = HitPoints(s, b);
+            var speed = hp < b.Info.HitPoints ? Math.Max(1, hp * 256 / b.Info.HitPoints) : 256;
+            var step = cost * 256 / time;
+            if (speed < 256) step = speed * step / 256;
+            step += b.Remainder;
+            var bank = s.PlayerAt(b.Side);
+            if (step / 256 > bank.SpiceBank) continue;                       // no money, no step
+            b.Remainder = step & 0xFF;
+            bank.SpiceBank -= step / 256;
+            b.Paid += step / 256;
+            if (speed < b.CountDown) { b.CountDown -= speed; continue; }
+            (b.CountDown, b.Remainder) = (0, 0);
+            if (b.Structure) b.Ready = true;
+            else { Deliver(s, b, b.Item); (b.Building, b.Paid) = (false, 0); }
+        }
+        for (var side = 0; side < s.Sides; side++) EnsureHarvester(s, side);
+        Turrets(s);
+    }
+
+    /// <summary>The turrets fire (script/structure.c Script_Structure_Fire): a turret's bullet does 20 with the tank's time
+    /// between shots; a rocket turret's missile 30 with the launcher's, on a target 3 squares off or more, else it fires
+    /// as a turret. The script that picks the range is not on disk: ours, the tank's 4 squares for the turret and the
+    /// launcher's 9 for the rocket turret. The nearest machine of the other side in range is hit (FindTargetUnit); its hit
+    /// points go down at once - no shell flies.</summary>
+    static void Turrets(WorldState s)
+    {
+        foreach (var t in s.Structures)
+        {
+            if (t.Kind is not (Kind.Turret or Kind.RocketTurret)) continue;
+            if ((t.Cool -= TickPasses) > 0) continue;
+            var range = (t.Kind == Kind.RocketTurret ? 9 : 4) * Square;
+            var target = Orders.Units(s, 1 - t.Side).Where(u => Off(u.X, u.Z, t.X, t.Z) <= range).OrderBy(u => Off(u.X, u.Z, t.X, t.Z)).Cast<Orders.Unit?>().FirstOrDefault();
+            if (target is not { } u2) { t.Cool = 0; continue; }
+            var rocket = t.Kind == Kind.RocketTurret && Off(u2.X, u2.Z, t.X, t.Z) >= 3 * Square;
+            t.Cool = (int)((rocket ? 120 : 80) * Orders.PassesATick);
+            Orders.Hurt(s, u2, rocket ? 30 : 20);
+        }
+    }
+
+    /// <summary>House_EnsureHarvesterAvailable: a side with a refinery and no harvester anywhere (nor one being built) is sent one.</summary>
+    static void EnsureHarvester(WorldState s, int side)
+    {
+        if (Of(s, side).FirstOrDefault(b => b.Kind == Kind.Refinery) is not { } refinery) return;
+        if (Of(s, side).Any(b => b.Building && !b.Structure && b.Item == ExtraKinds.Harvester)) return;
+        if (Orders.Units(s, side).Any(u => u.Type == ExtraKinds.Harvester)) return;
+        Deliver(s, refinery, ExtraKinds.Harvester);
+        Hunter.Rules.Refinery.Say(s, "A harvester is heading to the refinery", side);
+    }
+
+    /// <summary>A unit built: set down on the free rock nearest its building (Structure_FindFreePosition), the side's, with
+    /// the unit table's hit points. The wing is no map thing: the side's ferry starts there (Ferry).</summary>
+    static void Deliver(WorldState s, Built maker, int type)
+    {
+        if (type == ExtraKinds.Wing)
+        {
+            s.Wings[maker.Side] ??= new Ferry.Wing { Owner = maker.Side, X = maker.X, Z = maker.Z, Y = s.Ground.Height((ushort)maker.X, (ushort)maker.Z) + Ferry.High };
+            return;
+        }
+        var sand = Sand(s);
+        var taken = Orders.Units(s).Select(u => (u.X, u.Z)).ToList();
+        var spot = (from ring in Enumerable.Range(1, 16) from a in Enumerable.Range(-ring, 2 * ring + 1)
+                    from d in new[] { (X: a, Z: -ring), (X: a, Z: ring), (X: -ring, Z: a), (X: ring, Z: a) }
+                    let x = maker.X + d.X * 300 let z = maker.Z + d.Z * 300
+                    where sand.IsRock(x, z) && !s.Structures.Any(b => Math.Abs(x - b.X) < b.Info.W * Square / 2 + 200 && Math.Abs(z - b.Z) < b.Info.H * Square / 2 + 200)
+                          && taken.All(t => Off(t.X, t.Z, x, z) >= 280)
+                    select (x, z)).FirstOrDefault();
+        if (spot == default) spot = (maker.X + maker.Info.W * Square / 2 + 300, maker.Z);
+        var rec = Spice.Record(type, spot.x, s.Ground.Height((ushort)spot.x, (ushort)spot.z), spot.z, Unit(type).HitPoints, fuel: 0x40, heading: 0);
+        rec[0x0E] = Hunter.Rules.Refinery.VehicleRounds;
+        rec[0x0F] = (byte)(maker.Side << 7);
+        StartState.StoreRecord(s.Grid, s.Overflow, rec);
+    }
+
+    /// <summary>Structure_Destroy: a building's record ended (Vehicles.End). It leaves the list, its share of the side's
+    /// storage goes with it, and a side with no building left has lost.</summary>
+    public static void Destroyed(WorldState s, Entity e)
+    {
+        if (s.Structures.FirstOrDefault(b => b.Info.Type == e.W(4) && Off(e.UW(0x4A), e.UW(0x4E), b.X, b.Z) < 64) is not { } gone) return;
+        var bank = s.PlayerAt(gone.Side);
+        var storage = Storage(s, gone.Side);
+        bank.SpiceBank -= storage == 0 ? bank.SpiceBank : Math.Min(bank.SpiceBank, bank.SpiceBank * 256 / storage * gone.Info.Storage / 256);
+        s.Structures.Remove(gone);
+        if (gone.Side == Rival.Side && gone.Kind != Kind.Yard) s.RivalLost.Add((gone.Kind, gone.Cx, gone.Cz));   // its yard builds it again
+        if (s.Winner < 0 && !Of(s, gone.Side).Any())
+        {
+            (s.Winner, s.WonAt) = (1 - gone.Side, s.BlankCount);
+            Hunter.Rules.Refinery.Say(s, gone.Side == 0 ? "Your last building is gone. You lose" : "Their last building is gone. You win!", 0);
+        }
+    }
+}

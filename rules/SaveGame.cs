@@ -7,7 +7,8 @@ namespace Hunter.Rules;
 /// Extras (roomy_memory): the extension block's payload, when the save has one - kept apart from
 /// every original array.</summary>
 public sealed record SavedGame(short MissionNo, short LogLine, byte Flags99, byte FlagsA7, byte FlagsA4,
-    byte[] Kills, byte[] SoldierRecord, byte[] MissionTable, byte[] LogPlaces, SaveExtras? Extras = null, SavedPlanet? Planet = null);
+    byte[] Kills, byte[] SoldierRecord, byte[] MissionTable, byte[] LogPlaces, SaveExtras? Extras = null, SavedPlanet? Planet = null,
+    List<LogBook.DronePlace>? Drone = null);
 
 /// <summary>The roomy_memory extras a save can carry (the layout is in findings/notes.md):
 /// the player's fuel low byte, the parked things' fuel low bytes by grid record offset, the full
@@ -119,6 +120,7 @@ public static class SaveGame
         Array.Copy(s.MissionTable, 0, b, 0x260, 0xC0);                       // $1055C
         W(b, 0x3E, Checksum(b));
         var planet = s.Planet is { } pl ? PlanetSave.Write(s, pl) : [];       // ENHANCEMENT (PLANET): its own block, last
+        if (s.Log.Drone.Count > 0) planet = [.. planet, .. DroneBlock(s.Log)];   // ENHANCEMENT (DRONE AUTO-ADD): its own block too
         if (!s.RoomyMemory && !s.Graves && s.FineN == 0) return [.. b, .. planet];   // the original's block, byte for byte (and the planet's)
         var ext = ExtrasBlock(s);                                            // ENHANCEMENT (roomy_memory / graves): the
         return [.. b, .. ext, .. planet];                                    // extras ride after the block
@@ -156,7 +158,7 @@ public static class SaveGame
         {
             if (block.Length - o < 14) throw new InvalidDataException("trailing bytes that are not an extension");
             var tag = Encoding.ASCII.GetString(block, o, 8);
-            if (tag is not ("HUNTRMY1" or "HUNTRMY2" or PlanetSave.Tag)) throw new InvalidDataException("trailing bytes that are not a roomy_memory extension");
+            if (tag is not ("HUNTRMY1" or "HUNTRMY2" or PlanetSave.Tag or DroneTag)) throw new InvalidDataException("trailing bytes that are not a roomy_memory extension");
             var len = block[o + 8] << 24 | block[o + 9] << 16 | block[o + 10] << 8 | block[o + 11];
             if (len < 2 || o + 12 + len > block.Length) throw new InvalidDataException("the extension's length is wrong");
             var seg = block[o..(o + 12 + len)];
@@ -167,6 +169,26 @@ public static class SaveGame
             o += 12 + len;
         }
         return list;
+    }
+
+    /// <summary>The log book's drone places (LogBook.Drone): 2 their count, then 2 type, 2 x, 2 z each. Written only when there are any.</summary>
+    public const string DroneTag = "HUNTDRN1";
+    static byte[] DroneBlock(LogBook log)
+    {
+        var p = new List<byte>();
+        void Two(int v) { p.Add((byte)(v >> 8)); p.Add((byte)v); }
+        Two(log.Drone.Count);
+        foreach (var d in log.Drone) { Two(d.Type); Two(d.X); Two(d.Z); }
+        return Tagged(DroneTag, p);
+    }
+
+    static List<LogBook.DronePlace>? ParseDrone(byte[] block)
+    {
+        if (block.Length <= Size || Segments(block).FirstOrDefault(t => t.Tag == DroneTag).Seg is not { } seg) return null;
+        int Two(int at) => seg[at] << 8 | seg[at + 1];
+        var n = Two(12);
+        if (14 + n * 6 + 2 != seg.Length) throw new InvalidDataException("the drone places' count is wrong");
+        return [.. Enumerable.Range(0, n).Select(i => 14 + i * 6).Select(o => new LogBook.DronePlace(Two(o), Two(o + 2), Two(o + 4)))];
     }
 
     /// <summary>The planet's block of a save, or null (PlanetSave).</summary>
@@ -295,7 +317,7 @@ public static class SaveGame
         var saved = new SavedGame((short)W(block, 2), (short)W(block, 0xC), block[0xE], block[0xF], block[0x10],
             block.AsSpan(0x40, 0xAE).ToArray(), block.AsSpan(0x240, 0x20).ToArray(),
             block.AsSpan(0x260, 0xC0).ToArray(), block.AsSpan(0x320, 0x176).ToArray());
-        if (block.Length > Size) saved = saved with { Extras = ParseExtras(block), Planet = ParsePlanet(block) };
+        if (block.Length > Size) saved = saved with { Extras = ParseExtras(block), Planet = ParsePlanet(block), Drone = ParseDrone(block) };
         return (mode, block.AsSpan(WorldAt, WorldSize).ToArray(), saved);
     }
 

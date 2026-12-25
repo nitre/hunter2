@@ -20,13 +20,24 @@ uniform int shadow_force = 0;                      // a debug aid (HUNTER_SHADOW
 
 const float SHADOW_K = -1.0;                       // the light a shadowed spot keeps: a face turned straight away
 
+// Where the big picture holds the world spot p: 0..1 across and down it, past them outside it.
+vec2 sun_picture_uv(vec3 v) {
+    vec2 g = v.xz - sun_dir.xz * (v.y / max(sun_dir.y, 0.02));
+    return vec2(0.5 + g.x / shadow_box_size, 0.5 - g.y / shadow_box_size);
+}
+vec3 sun_picture_from(vec3 p) { return vec3(p.x, p.y * 0.5, p.z) - vec3(shadow_box_centre.x, shadow_box_centre.y * 0.5, shadow_box_centre.z); }
+bool in_sun_picture(vec3 p) {
+    vec2 uv = sun_picture_uv(sun_picture_from(p));
+    return uv.x >= 0.0 && uv.x < 1.0 && uv.y >= 0.0 && uv.y < 1.0;
+}
+
 // p: world units (x east, height whole, z north); bias: how much nearer the sun, in the shown units along its ray, a
 // stored depth must be to throw shadow on p (the picture's own steps and slopes are not shadow) - given for the big
 // picture's pixel; the close-up picture's is that much smaller, and so is the allowance.
 bool in_sun_shadow(vec3 p, float bias) {
     if (!real_shadows) return false;
     if (shadow_force != 0) return shadow_force == 1;
-    vec3 v = vec3(p.x, p.y * 0.5, p.z) - vec3(shadow_box_centre.x, shadow_box_centre.y * 0.5, shadow_box_centre.z);
+    vec3 v = sun_picture_from(p);
     vec2 g = v.xz - sun_dir.xz * (v.y / max(sun_dir.y, 0.02));
     float d = 0.5 - dot(v, sun_dir) / shadow_box_depth;
     ivec2 px = textureSize(sun_depth_tex, 0);
@@ -41,7 +52,7 @@ bool in_sun_shadow(vec3 p, float bias) {
             return n.r + n.g / 256.0 < d - bias * fine / shadow_box_depth;
         }
     }
-    vec2 uv = vec2(0.5 + g.x / shadow_box_size, 0.5 - g.y / shadow_box_size);
+    vec2 uv = sun_picture_uv(v);
     if (uv.x < 0.0 || uv.x >= 1.0 || uv.y < 0.0 || uv.y >= 1.0) return false;   // past the picture: no shadow
     vec4 s = texelFetch(sun_depth_tex, ivec2(uv * vec2(px)), 0);
     if (s.a < 0.5) return false;                                                // nothing drawn there

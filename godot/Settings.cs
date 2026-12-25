@@ -207,7 +207,7 @@ public static class Settings
 
     /// <summary>(row 3D VIEW DISTANCE, the card-drawn 3D view): how far the card draws -
     /// 7 rows (the original's patch and in-view things, the default), 11 / 15 / 23 / 31 rows, or 0 = all of the map
-    /// (rules/ViewDistance.cs). The picture only; the game is untouched. Read every frame.</summary>
+    /// (rules/ViewDistance.cs), and how much land the drone's map shows. The picture only; the game is untouched. Read every frame.</summary>
     public static int ViewDistance
     {
         get { var v = (int)Get("view_distance", 7); return System.Array.IndexOf(Hunter.Rules.ViewDistance.Choices, v) >= 0 ? v : 7; }
@@ -485,6 +485,14 @@ public static class Settings
         set => Set("message_log", value);
     }
 
+    /// <summary>DRONE AUTO-ADD: what a drone's map shows goes into the log book and the M map. Default off (the original's Add Item,
+    /// by hand); never the attract demo.</summary>
+    public static bool DroneLog
+    {
+        get => (bool)Get("drone_log", false);
+        set => Set("drone_log", value);
+    }
+
     /// <summary>the three memory squeezes are lifted - a parked thing
     /// keeps its fuel's low byte, a full grid cell takes more than 8 records, and the kill counts do
     /// not wrap at a byte (rules/Play.cs RoomyMemory). The original's arrays and the save's first
@@ -572,6 +580,14 @@ public static class Settings
     {
         get => (int)Get("finer_ground", 0);
         set => Set("finer_ground", value);
+    }
+
+    /// <summary>MISSION - the sand island's command game played as one of our missions (rules Mission.All: its own desert,
+    /// forces and build lists), by its number. Default 0: the island's own game. No menu row yet: the settings file only.</summary>
+    public static int Mission
+    {
+        get => (int)Get("mission", 0);
+        set => Set("mission", value);
     }
 
     /// <summary>RELIEF - the FINER GROUND

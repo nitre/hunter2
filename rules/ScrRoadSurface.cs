@@ -178,7 +178,7 @@ public sealed class ScrRoadSurface
 
     /// <summary>The road's height at (px, pz) on strip i (cross-section i to the next), null when the point is off it: the strip
     /// a smooth twisted surface through its four corners (bilinear: u across from the left edge, v along to the next cross-section),
-    /// as RoadMesh draws it (a grid of small quads on the same surface). With ROAD: SMOOTH the physics rides it too (ScrDrive.Smooth).</summary>
+    /// as RoadMesh draws it (a grid of small quads on the same surface). The physics rides it too (ScrDrive.Smooth).</summary>
     double? OnStrip(int i, double px, double pz)
     {
         var j = (i + 1) % _l.Length;
@@ -189,19 +189,25 @@ public sealed class ScrRoadSurface
     /// <summary>THE ROAD'S HEIGHT on strip i at u across (0 the left edge) and v along (0 cross-section i, 1 the next): straight
     /// across between the two edges, and along each edge a smooth curve through the cross-sections' heights (Edge) - the road
     /// keeps its shape (bankings, crests, ramps) without bending sharply at every cross-section. The drawn road (RoadMesh)
-    /// and every lookup use this; with ROAD: SMOOTH so does the physics.</summary>
+    /// and every lookup use this, the physics too.</summary>
     public static double Height(IReadOnlyList<(double X, double Y, double Z)> l, IReadOnlyList<(double X, double Y, double Z)> r, int i, double u, double v) =>
         (1 - u) * Edge(l, i, v) + u * Edge(r, i, v);
 
     /// <summary>A jump's face: a height step this big (world units) between two cross-sections is a drop or a gap, kept sharp -
     /// RoadMesh.GapStep ($280 ground units) in world height.</summary>
     const double Face = 0x280 * ScrRoad.Rise;
+    static readonly bool StraightEdges = Environment.GetEnvironmentVariable("HUNTER_ROADEDGE") == "straight";   // checks only: every strip straight along, the original's shape
+
+    /// <summary>A sharp corner: a cross-section where the edge's slope (height per unit along) changes by this much or more - a
+    /// lip before a drop, the foot of a landing, the top and foot of a wall. The tracks' corners fall in two groups: bankings,
+    /// gentle crests and gradual curves change by 0.63 at most, lips and walls by 1.87 or more.</summary>
+    const double Corner = 1.0;
 
     /// <summary>One edge's height between cross-section i and the next, at v: a monotone cubic through the cross-sections
-    /// (Fritsch-Carlson - it passes through every one, never overshoots, is flat where the road is flat and at a crest's or a
-    /// dip's own cross-section) by distance along the edge; a face stays a straight step, and the strips either side of a face
-    /// keep their own slope up to it (that lip launches as before). A smaller drop after a lip is a crest: the curve is level at
-    /// its cross-section.</summary>
+    /// (Fritsch-Carlson - it passes through every one, never overshoots, is flat where the road is flat and at a gentle crest's
+    /// or dip's own cross-section) by distance along the edge. A face stays a straight step; at a face's end and at a sharp
+    /// corner (Corner) the strips either side keep their own slope up to it, so a lip launches and a landing's foot meets the
+    /// car as the straight strips do.</summary>
     public static double Edge(IReadOnlyList<(double X, double Y, double Z)> e, int i, double v)
     {
         var n = e.Count;
@@ -210,19 +216,16 @@ public sealed class ScrRoadSurface
         double Rise(int k) => e[P(k + 1)].Y - e[P(k)].Y;
         bool IsFace(int k) => Math.Abs(Rise(k)) >= Face;
         double y0 = e[P(i)].Y, y1 = e[P(i + 1)].Y;
-        if (IsFace(i)) return y0 + (y1 - y0) * v;
-        double Tangent(int k)                                                // the slope at cross-section k (height per unit along)
+        if (StraightEdges || IsFace(i)) return y0 + (y1 - y0) * v;
+        double Tangent(int k, bool leaving)                                  // the slope at cross-section k (height per unit along), for the strip leaving it or the one arriving
         {
-            bool inFace = IsFace(k - 1), outFace = IsFace(k);
             double hin = Len(k - 1), hout = Len(k), din = Rise(k - 1) / hin, dout = Rise(k) / hout;
-            if (inFace && outFace) return 0;
-            if (inFace) return dout;
-            if (outFace) return din;
+            if (IsFace(k - 1) || IsFace(k) || Math.Abs(din - dout) >= Corner) return leaving ? dout : din;   // each strip its own slope
             if (din * dout <= 0) return 0;
             double w1 = 2 * hout + hin, w2 = hout + 2 * hin;
             return (w1 + w2) / (w1 / din + w2 / dout);
         }
-        double h = Len(i), m0 = Tangent(i) * h, m1 = Tangent(i + 1) * h, v2 = v * v, v3 = v2 * v;
+        double h = Len(i), m0 = Tangent(i, true) * h, m1 = Tangent(i + 1, false) * h, v2 = v * v, v3 = v2 * v;
         return (2 * v3 - 3 * v2 + 1) * y0 + (v3 - 2 * v2 + v) * m0 + (-2 * v3 + 3 * v2) * y1 + (v3 - v2) * m1;
     }
 

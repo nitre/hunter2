@@ -15,7 +15,7 @@ public static class Messages
     /// <summary>$C1B2: format the template at textAddr with args (d0, d1, ...) and print it.</summary>
     public static void Show(WorldState s, int textAddr, params int[] args)
     {
-        s.Panel.Text.Printf(textAddr, args);
+        (s.MessageFor == 0 ? s.Panel : s.Panel2 ?? s.Panel).Text.Printf(textAddr, args);
         s.Heard?.Invoke(textAddr, args);                                    // ENHANCEMENT: the bot hears it (WorldState.Heard)
     }
 

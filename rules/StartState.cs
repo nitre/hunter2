@@ -24,7 +24,7 @@ public sealed class WorldState
     /// player 0's through this property - later pieces (mp_reads, mp_ai) re-point them.</summary>
     public byte Status219 { get => _player[0].Status219; set => _player[0].Status219 = value; }
     /// <summary>$1AC: set to $206 when the player goes into the water ($2BDE).</summary>
-    public short Timer1AC;
+    public short Timer1AC { get => _player[0].Timer1AC; set => _player[0].Timer1AC = value; }
     /// <summary>$A5 bit 4: entities re-plan next pass ($2BF8 -> $25BC -> $26C0).</summary>
     public bool Replan;
     /// <summary>(multiplayer piece 1): how many of the leading
@@ -32,6 +32,11 @@ public sealed class WorldState
     /// because it spawns first and SpawnInFreeSlot ($314C) takes the first free slot. Not saved,
     /// not a setting yet.</summary>
     public int Players = 1;
+    /// <summary>ENHANCEMENT, NOT THE ORIGINAL (Wormie with two players): two rivals on the sand island, a base each
+    /// (ShaiHulud.Base); the one whose refinery is destroyed loses (Refinery.Destroyed). Dying costs no life there.</summary>
+    public bool Duel;
+    /// <summary>The duel's winner (-1: not over), and the blank it was won at.</summary>
+    public int Winner = -1, WonAt;
     /// <summary>Player slots are 0..Players-1; the ordinary records start at Players.</summary>
     public bool IsPlayerSlot(int n) => n < Players;
     /// <summary>The state one player owns (multiplayer piece 2) - the fields PlayerSetUpOrDie
@@ -52,6 +57,14 @@ public sealed class WorldState
         public byte[] Items = [];
         public byte[] TalkTable = [];
         public int Items238, Items23C;
+        public short Weapon, WeaponBefore, Rounds226;                // $200, $202, $226: his own weapon in hand
+        public short Energy = 0x20;                                  // $22A
+        public short Timer1AC;                                       // $1AC, his own time in the water
+        /// <summary>ENHANCEMENT (Refinery): his own refinery's credits, what is on its shelf, what he bought this visit,
+        /// the knockers he carries, how many machines were delivered, and whether a too-light harvester stands by it.</summary>
+        public int SpiceBank, SpiceKnockers, ShelfDelivered;
+        public readonly int[] SpiceBought = new int[10], ShelfStock = new int[10];
+        public bool SpiceAtRefinery;
     }
     PlayerState[] _player = [new PlayerState()];
     /// <summary>Player n's state, growing the table as players are added (Players is set after
@@ -100,7 +113,9 @@ public sealed class WorldState
     /// <summary>$1AA: game minutes to the next ambient sound (AmbientSound $B08E).</summary>
     public short AmbientWait;
     /// <summary>$200 weapon in hand (item index), $202 the one held before getting into a vehicle.</summary>
-    public short Weapon, WeaponBefore;
+    public short Weapon { get => _player[0].Weapon; set => _player[0].Weapon = value; }
+    public short WeaponBefore { get => _player[0].WeaponBefore; set => _player[0].WeaponBefore = value; }
+    public short Rounds226 { get => _player[0].Rounds226; set => _player[0].Rounds226 = value; }
     /// <summary>$A4 bit 5 picks the soldier's variant in FootModels ($A72C); the variant cell
     /// ($A726 bchg) toggles it on every click.</summary>
     public byte Flags0A4;
@@ -146,6 +161,38 @@ public sealed class WorldState
     public byte StickD6, StickD4;
     /// <summary>STUNTIN's AI cars: each record with its original-physics car and its driver (ScrRace).</summary>
     public readonly Dictionary<Entity, (ScrDrive Drive, ScrBrain Brain)> ScrAi = [];
+    /// <summary>Wormie: the machines under orders, each with its order (Orders).</summary>
+    /// <summary>Wormie as a command game (one player, the overhead view; rules/Commander.cs): no soldier of his own in the
+    /// world, the base on the island's big rock.</summary>
+    public bool Commander;
+    /// <summary>The command game's mission (Mission.All; its own ground, Desert); null: the sand island's own game.</summary>
+    public Mission? Sortie;
+    /// <summary>The command game's panel (CommandPanel): what its readout shows, said by the view each frame; and a press
+    /// on it the view has yet to act on (-1 none; CommandPanel.Base, Stop, or a list place's number).</summary>
+    public CommandPanel.Shown? CommandShown;
+    public int CommandClick = -1;
+    /// <summary>The sides on the sand island: two with two players, and in the command game (the player and the computer).
+    /// Side n's bank, shelf and refinery are PlayerAt(n)'s and Refinery.Spot(s, n).</summary>
+    public int Sides => Duel || Commander ? 2 : 1;
+    public readonly Dictionary<Entity, Orders.Order> Orders = [];
+    /// <summary>The lines the ordered machines have said, newest last, each with the player it was for.</summary>
+    public readonly List<(int Owner, string Line)> OrderNews = [];
+    /// <summary>The things the ordered machines are firing at this pass: kept live wherever the camera is (Orders).</summary>
+    public readonly HashSet<Entity> OrderKeep = [];
+    /// <summary>Wormie: each player's wing (Ferry), null till his first harvester is sent to harvest.</summary>
+    public readonly Ferry.Wing?[] Wings = new Ferry.Wing?[2];
+    /// <summary>The wings and what they carry this pass: placed by Ferry, not moved by the game.</summary>
+    public readonly HashSet<Entity> FerryHeld = [];
+    /// <summary>The command game's buildings (Structures), the squares with a concrete slab and whose each slab is, and the
+    /// passes since the last building step.</summary>
+    public readonly List<Structures.Built> Structures = [];
+    public readonly HashSet<(int X, int Z)> Slabs = [];
+    public readonly Dictionary<(int X, int Z), int> SlabSide = [];
+    public int StructureClock;
+    /// <summary>The computer's side (Rival): the passes since its last look, its dice, and its buildings that fell (to build again).</summary>
+    public int RivalClock;
+    public readonly Random RivalDice = new(1);
+    public readonly List<(Structures.Kind Kind, int Cx, int Cz)> RivalLost = [];
     /// <summary>STUNTIN': a driver for the player's own car (the demo); null = his stick.</summary>
     public ScrBrain? ScrAutopilot;
     /// <summary>moving along a heading
@@ -345,6 +392,11 @@ public sealed class WorldState
     /// <summary>$99 bit 7: play runs (set by MainLoop $2560 each pass, cleared by LeavePlay $2E08):
     /// the blank counts and does the game's work, keys reach ItemHotkeys; bit 5 the pause key
     /// (KeyDown $B258); bit 2 the map marks over the view (MapToggle $354A).</summary>
+    /// <summary>ENHANCEMENT (DRONE AUTO-ADD): what a drone's map shows goes into the log book (LogBook.Drone). Off: the original's
+    /// Add Item, by hand.</summary>
+    public bool DroneLog;
+    /// <summary>ENHANCEMENT (3D VIEW DISTANCE): the rows the drone's map is scaled for (ViewDistance.MapSquare); 7 the original's.</summary>
+    public int DroneMapRows = 7;
     public bool InPlay = true, PauseKey, MapMarks;
     /// <summary>$96 bit 7: a mouse press hit-tests the play regions (PlayStart $2550; cleared on
     /// leaving, $258E).</summary>
@@ -395,18 +447,23 @@ public sealed class WorldState
     // public int MusicClock161A;
     /// <summary>$22A: the soldier's energy ($87A0: word +6 of the soldier record $85E2, $20 for a
     /// new one); $A3 bit 6 low-energy warning.</summary>
-    public short Energy = 0x20;
+    public short Energy { get => _player[0].Energy; set => _player[0].Energy = value; }
     /// <summary>ENHANCEMENT, NOT THE ORIGINAL (Refinery): what the refinery has paid for loads brought in (credits; each
     /// harvester's own load is its Entity.Load), spent on its shelf. A harvester with too little is at the refinery (the
     /// "too little" line said once as one comes in); "the harvester is full" said (till one takes a flower again or is unloaded). What was
     /// bought of each store item this visit (only that can be put back for its price).</summary>
-    public int SpiceBank;
-    public bool SpiceAtRefinery, SpiceFullTold;
-    public readonly int[] SpiceBought = new int[10];
+    public int SpiceBank { get => _player[0].SpiceBank; set => _player[0].SpiceBank = value; }
+    public int SpiceFullTold = -1;                                        // the live slot of the harvester last told it is full (-1: none)
+    public int[] SpiceBought => _player[0].SpiceBought;
     /// <summary>ENHANCEMENT (Refinery): the knockers he carries; what the refinery's shelf still holds of each of its goods;
     /// how many machines it has delivered (where the next one stands). Not in a save yet.</summary>
-    public int SpiceKnockers, ShelfDelivered;
-    public readonly int[] ShelfStock = new int[10];
+    public int SpiceKnockers { get => _player[0].SpiceKnockers; set => _player[0].SpiceKnockers = value; }
+    public int ShelfDelivered { get => _player[0].ShelfDelivered; set => _player[0].ShelfDelivered = value; }
+    public int[] ShelfStock => _player[0].ShelfStock;
+    /// <summary>ENHANCEMENT (two players): whose visit to a building this is (the one who touched its door); 0 with one player.</summary>
+    public int Visitor;
+    /// <summary>ENHANCEMENT (two players): whose message box the next lines go to (Messages.Show); 0 = the first panel.</summary>
+    public int MessageFor;
     /// <summary>$20A: the mission's offset in the table at $9072 (16 bytes a mission; $9134 picks the
     /// first of the game, NextMission $915A the next) - MissionNo by another name.</summary>
     public int Mission { get => MissionNo; set => MissionNo = (short)value; }
@@ -420,7 +477,6 @@ public sealed class WorldState
     /// oracle records as mission_flags is bit 6 (0x40) alone - and 0 when death ($96FA), the traitor
     /// ($96F0) or a quit from the options ($9064) leaves before MissionCheck.</summary>
     public byte MissionFlags;
-    public short Rounds226;
     /// <summary>$A3: the panel lamps that flash (bit 5 fuel reserve, 6 low energy; bit 7 set once
     /// any lamp has stepped); $220 blanks to the next step (BlankTimers $6C46).</summary>
     public byte Flags0A3;
@@ -500,10 +556,11 @@ public static class StartState
     /// null for a game from a fresh boot, whose machine starts zeroed).</summary>
     public static WorldState For(GameMode mode, GameData d, byte[]? world = null, Soldier? soldier = null, SavedGame? saved = null,
         short? energy = null, MachineLeftovers? leftovers = null, int fullerWorld = 0, int players = 1, bool maths32 = false,
-        int finerGround = 0, bool fixSpikes = false, ushort? groundSeed = null, int relief = 0, bool planet = false, int scrTrack = -1, bool sandIsland = false)
+        int finerGround = 0, bool fixSpikes = false, ushort? groundSeed = null, int relief = 0, bool planet = false, int scrTrack = -1, bool sandIsland = false, bool commander = false, int mission = 0)
     {
         var w = d.Worlds[mode];
-        if (sandIsland || scrTrack >= 0) (planet, players) = (true, 1);   // SHAI HULUD / STUNTIN': a planet game kept to its face
+        if (sandIsland || scrTrack >= 0) planet = true;            // SHAI HULUD / STUNTIN': a planet game kept to its face
+        if (scrTrack >= 0 || saved is not null) players = 1;       // STUNTIN' races its own opponents; a save holds one soldier
         var file = world ?? d.WorldFile(mode);
         var terrain = Terrain.Generate(w.Seed, w.SeaLevel);
         planet |= saved?.Planet is not null;                       // PLANET: a save with the planet in it is a planet game (PlanetSave)
@@ -515,6 +572,9 @@ public static class StartState
         {
             Mode = mode, Terrain = terrain, Ground = ground, Entities = new EntityTable(),
             Players = players,                                          // ENHANCEMENT (mp_two_soldiers): 1 is the original, byte for byte
+            Duel = sandIsland && players > 1,
+            Commander = sandIsland && players == 1 && commander && saved is null,
+            Sortie = sandIsland && players == 1 && commander && saved is null ? Hunter.Rules.Mission.Number(mission) : null,
             Grid = file.AsSpan(0x3E8, 0x8000).ToArray(), Anim = Objects.InitialAnim(d.Main),
             Trig = new Trig(d.Sinfile), Data = d, Models = d.Models,     // one per session: StartDebris rewrites model 0
             Channels = new Channels(d.Main, d.Soundfile),
@@ -562,6 +622,7 @@ public static class StartState
         {                                                          // a load: the log book comes from the save ($10556)
             s.Log = new LogBook { Selected = saved.LogLine };
             saved.LogPlaces.CopyTo(s.Log.Places, 0);
+            s.Log.Drone.AddRange(saved.Drone ?? []);                  // ENHANCEMENT (DRONE AUTO-ADD)
             saved.Kills.AsSpan(0, 0xAE).CopyTo(s.Kills);              // $10530: 174 bytes, see SaveGame.Write
             if (saved.Extras is { } ex)
             {                                                          // the extension block (roomy_memory): the extras
@@ -610,7 +671,7 @@ public static class StartState
         if (s.Players > 1)
         {                                                          // (mp_panel):
             s.Panel2 = new Panel(d);                           // player 2's own buffer, set up the same way
-            s.Panel2.SetUp(s);                                 // ($9A3E, PanelClock) - his X/Y and rounds fill in
+            s.Panel2.SetUp(s, 1);                              // ($9A3E, PanelClock) - his X/Y and rounds fill in
         }                                                      // from his entity as the passes run (Play.Draw)
         var b = new Builder(d, s);
         // $87B6: the player record ($8602 = world file +$16) into slot 0 (sf $250 first);
@@ -643,7 +704,7 @@ public static class StartState
                                                                    // spawn: the start is never at a fold)
         ScrDrive.Events.Clear();                                             // a new game: the last race's hits, restarts and wrecks go
         if (planet) s.ScrDrive = ScrDrive.Load(d.Directory);              // STUNTIN': runs only on a ground with a road (ScrDrive.Takes)
-        if (sandIsland && saved is null) { ShaiHulud.Start(s.Planet!); Refinery.NewGame(s); }
+        if (sandIsland && saved is null) { ShaiHulud.Start(s.Planet!); Refinery.NewGame(s); if (s.Commander) { Structures.NewGame(s); Rival.NewGame(s); } }
         if (scrTrack >= 0 && saved is null) ScrIsland.Start(s.Planet!);
         if (s.Planet is { } built && saved?.Planet is { } sp) built.Restore(sp);   // PLANET (saves): every face as it was, then the face it was on
         if (saved is not null) Graves.FindAfterLoad(s);            // ENHANCEMENT (graves): each grave's record on its own face
@@ -691,6 +752,9 @@ public static class StartState
         var b = new Builder(s.Data, s);
         for (var k = 0; k < 7; k++) b.Spawn(s.Buildings, at + 0x10 + k * 16, 0xFF);
     }
+
+    /// <summary>One map record woken into a free slot ($81EE), wherever the camera is (Orders). Null: no slot, the record stays.</summary>
+    public static Entity? SpawnRecord(WorldState s, byte[] rec, int at) => new Builder(s.Data, s).Spawn(rec, at);
 
     /// <summary>SpawnInFreeSlot ($314C) with the shooter extras in Spawn24A/24C/24E (FireShot).</summary>
     public static Entity? SpawnInFreeSlot(WorldState s, int x, int y, int z, int d3, int d4, byte playerFlag) =>
@@ -760,7 +824,7 @@ public static class StartState
                 int cx = ccx + dx, cz = ccz + dz;
                 if (cx < 0 || cz < 0 || cx > 15 || cz > 15)
                 {
-                    if (s.Planet is { } planet) SpawnBeyond(b, s, planet, cx, cz);   // ENHANCEMENT (PLANET): the neighbour's cell
+                    if (s.Planet is { } planet && !s.Commander) SpawnBeyond(b, s, planet, cx, cz);   // ENHANCEMENT (PLANET): the neighbour's cell (the command game: nothing is past a fold, Planet.Unfold)
                     continue;
                 }
                 var cell = (cz * 16 + cx) * 128;            // $81D4
@@ -946,6 +1010,8 @@ public static class StartState
             else e.SetW(0x34, rec[at + 0x0D] << 8 | low);
             e.SetW(0x32, (sbyte)rec[at + 0x0E]);
             if (type == ExtraKinds.Harvester) e.Load = rec[at + 0x0F];      // ENHANCEMENT (Refinery): its load, in the byte the original never uses
+            if (s.Commander) (e.Load, e.Side) = (type == ExtraKinds.Harvester ? rec[at + 0x0F] & 0x7F : 0, rec[at + 0x0F] >> 7);   // the command game: its side in that byte's top bit
+            if (s.Commander && ExtraKinds.IsOnFoot(type) && e.Side == 1) e.B[0x25] = 2;   // the other side's man: the enemy soldier's model
             return e;
         }
 
@@ -992,6 +1058,7 @@ public static class StartState
             Array.Clear(e.B);
             e.HeldFar = false;
             e.Load = 0;                                                      // (Refinery) a new thing carries nothing; Spawn puts a harvester's back
+            e.Side = 0;
             e.HurtBy = LivingWorld.Side.None;
             e.BlastHit = false;
             e.PaceY = int.MinValue;
@@ -1035,7 +1102,7 @@ public static class StartState
             var half = c >> 1;
             if (half == 0) e.SetW(0x3A, (c & 1) != 0 ? 0 : 0x10);
             e.SetW(0x78, half + 8);
-            e.SetW(0x3E, e.W(4) >= 0x33 && !ExtraKinds.IsVehicle(e.W(4)) ? a : 0);   // (ExtraKinds: the harvester starts still, as any vehicle)
+            e.SetW(0x3E, e.W(4) >= 0x33 && !ExtraKinds.IsVehicle(e.W(4)) && !ExtraKinds.IsOnFoot(e.W(4)) ? a : 0);   // (ExtraKinds: the harvester starts still, as any vehicle; a man of ours as any person)
             for (var k = 0; k < 4; k++) e.SetW(0x90 + k * 2, Word(kt + 0x2C + k * 2));
             e.SetW(0x9E, Word(kt + 0x2E));
             if ((d7 >> 0x18 & 1) != 0) Ahead(e);

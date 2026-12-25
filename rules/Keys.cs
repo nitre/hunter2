@@ -56,14 +56,19 @@ public static class Keys
     // PlayKeys ($3562): d0 = raw, d1 = ASCII
     static void PlayKeys(WorldState s, byte raw, byte ascii, int n)
     {
-        if (raw == 0x44) s.Flags0A7 |= 2;                                    // Return: NextWeaponKey $3538
+        if (raw == 0x44 && n > 0) NextWeapon(s, n);                          // player 2's own (the flag below is player 1's)
+        else if (raw == 0x44) s.Flags0A7 |= 2;                               // Return: NextWeaponKey $3538
         else if (raw == 0x45) QuitKey(s);                                    // Esc: $351C
         else if (ascii == 0x20) Vehicles.LeaveVehicleKey(s.Entities.All[n]);        // $A766
     }
 
     /// <summary>The blank's press ($C726: $96 bit 7, a button newly down): HitTestMouse ($AF64)
     /// on the play regions with the pointer ($DE, $E0). Multiplayer: n = whose click.</summary>
-    public static void Click(WorldState s, int d7, int n = 0) => ClickDispatch(s, Regions, s.PointerX, s.PointerY, d7, n);
+    public static void Click(WorldState s, int d7, int n = 0)
+    {
+        if (s.Commander && !s.InsideView) { CommandPanel.Click(s, s.PointerX, s.PointerY); return; }   // Wormie's command game: its own panel's buttons, none of Hunter's
+        ClickDispatch(s, Regions, s.PointerX, s.PointerY, d7, n);
+    }
 
     /// <summary>ClickDispatch ($AF6E): the first 16-byte region (x1, x2, y1, y2, routine, value) with
     /// x1 &lt;= x &lt; x2, y1 &lt;= y &lt; y2 until x1 is negative; $108 = its index; a value is put in
@@ -91,7 +96,7 @@ public static class Keys
         switch (routine)
         {
             case 0: return;                                                  // $AFB8: none
-            case 0xA39C: s.Weapon = (short)(d0 >> 5); Vehicles.LoadWeapon(s, p); return;   // weapons row: $A378 $200, LoadWeapon
+            case 0xA39C: s.PlayerAt(n).Weapon = (short)(d0 >> 5); Vehicles.LoadWeapon(s, p); return;   // weapons row: $A378 $200, LoadWeapon
             case 0xA714: s.Flags0A2 |= 8; return;                            // '~': the hover ($6D54 per blank)
             case 0xA702:                                                     // ClockToggle: bchg #6,$A7, PanelClock $C43A
                 s.Flags0A7 ^= 0x40;
@@ -103,7 +108,7 @@ public static class Keys
                 return;
             case 0xA70C: s.Flags0A7 |= 0x20; return;                         // LogBookIcon
             case 0x354A: s.MapMarks = !s.MapMarks; return;                   // MapToggle: bchg #2,$99
-            case 0xA71C: Vehicles.AddEnergy(s, 6); UseItem(s, n); return;       // AddEnergy(6), $A296
+            case 0xA71C: Vehicles.AddEnergy(s, 6, n); UseItem(s, n); return;       // AddEnergy(6), $A296
             case 0xA7DC: Refuel(s, p, n); return;
             case 0xA79C: FireFlare(s, p, d7, n); return;
             case 0xA776: LaunchDrone(s, p, d7, n); return;
@@ -120,6 +125,8 @@ public static class Keys
             case 0x351C: QuitKey(s); return;
             case 0x3508:                                                     // SaveQuitClick: not inside -> $A5 bit 6, QuitKey
                 if (s.InsideView) return;
+                if (s.Commander) { Refinery.Say(s, "No saving in the command game yet"); return; }
+                if (s.Duel) { Refinery.Say(s, "No saving with two players"); return; }   // ENHANCEMENT (two players): a save holds one soldier
                 s.Flags0A5 |= 0x40;
                 QuitKey(s);
                 return;
@@ -213,12 +220,12 @@ public static class Keys
     {
         var d2 = s.PlayerAt(n).Items238 & 0x1FF;                             // piece 4: n's carried weapons
         if (d2 == 0) d2 = 1;                                                 // $A32C bset #0,d2
-        var d0 = (int)s.Weapon;
+        var d0 = (int)s.PlayerAt(n).Weapon;
         for (var d1 = 8; d1 >= 0; d1--)
         {
             if (++d0 >= 9) d0 = 0;
             if ((d2 >> d0 & 1) == 0) continue;
-            s.Weapon = (short)d0;
+            s.PlayerAt(n).Weapon = (short)d0;
             Vehicles.LoadWeapon(s, s.Entities.All[n]);
             return;
         }

@@ -210,6 +210,10 @@ public sealed partial class Real3DView : Node
         return ((float)elev, (float)(-System.Math.PI / 2 - az));
     }
 
+    /// <summary>The game rows a free camera's tilt moves the far horizon up its picture (world_colour.gdshaderinc
+    /// sky_free, sky_tilt_rows): 256 x its zoom x the tangent of its angle down; 0 with the game's own camera.</summary>
+    static float SkyTilt(FreeCamera? free) => free is { } f ? 256f * f.Zoom * Mathf.Tan(f.Pitch) : 0f;
+
     /// <summary>A screen frame between two of the game's: the free camera, the sky's yaw and the lens's roll alone (the camera's
     /// own and lens_roll), on the materials Frame gave them to (the rest of Frame's values stand).</summary>
     public void TweenCamera(FreeCamera free, float roll)
@@ -218,7 +222,7 @@ public sealed partial class Real3DView : Node
         camera.Rotation = new Vector3(0, 0, roll);
         Sky.SetShaderParameter("cloud_yaw", free.Yaw);
         foreach (var m in viewed) SetFree(m, free);
-        foreach (var m in painted) { m.SetShaderParameter("tod_yaw", free.Yaw); m.SetShaderParameter("lens_roll", roll); }   // the sky turned with the lens, as Frame
+        foreach (var m in painted) { m.SetShaderParameter("tod_yaw", free.Yaw); m.SetShaderParameter("lens_roll", roll); m.SetShaderParameter("sky_free", true); m.SetShaderParameter("sky_tilt_rows", SkyTilt(free)); }   // the sky turned with the lens, as Frame
     }
 
     /// <summary>Each frame: the game's camera ($1548 = 2x, $1544 = 2z - distance, $0E = the eye height) and
@@ -297,6 +301,8 @@ public sealed partial class Real3DView : Node
             m.SetShaderParameter("gpu_px_x", scaleX);                // a game column: wider than a row in the TV looks
             m.SetShaderParameter("gpu_wide", scaleX / scale);        // the projection's sideways squeeze (world_colour.gdshaderinc wide_projection)
             m.SetShaderParameter("lens_roll", Roll);                 // the sky turned with the lens (world_colour.gdshaderinc sky_frag)
+            m.SetShaderParameter("sky_free", Free is not null);      // a free camera: the sky's horizon on the one it sees
+            m.SetShaderParameter("sky_tilt_rows", SkyTilt(Free));
             m.SetShaderParameter("lens_pivot", lensPivot);
             m.SetShaderParameter("haze_mode", haze);                 // HAZE: off / bands / fine
             m.SetShaderParameter("haze_far", hazeFar);               // the chosen distance's far edge (ViewDistance.FarEdge)

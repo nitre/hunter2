@@ -56,8 +56,8 @@ ivec3 ground_far_edge(ivec3 p) {
 // SUN SHADING on ground point p (SunShade.GroundK): its slope from the heights one square either side, the world's
 // edge held at the edge.
 float ground_point_sun(ivec3 p) {
-    int xl = max(p.x - 512, 0), xr = min(p.x + 512, 65536), zb = max(p.z - 512, 0), zf = min(p.z + 512, 65536);
-    return ground_point_k(cut_height(map, xl, p.z), cut_height(map, xr, p.z), cut_height(map, p.x, zb), cut_height(map, p.x, zf));
+    ivec4 n = ground_point_sides(map, p.x, p.z);
+    return ground_point_k(n.x, n.y, n.z, n.w);
 }
 varying float depth_;                             // HAZE: how far ahead of the eye (POSITION.w)
 varying vec2 pat_at;                              // GROUND PATTERN (SPECKS): the vertex's world x and z in squares of 512

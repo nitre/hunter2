@@ -72,6 +72,15 @@ public static class ScrLeagueRun
             if (_league is not null) return _league;
             try { if (System.IO.File.Exists(FilePath)) _league = ScrLeague.Load(System.IO.File.ReadAllText(FilePath)); }
             catch (System.IO.IOException) { }
+            if (_league is { Racing: true } left)                            // the last game ended in its race with no result: lost
+            {
+                var before = left.PlayerDivision;
+                Played = (null, left.Round);
+                left.Play(null);
+                left.Racing = false;
+                News = ScrLeagueScreen.News(left, Names(), before);
+                Save();
+            }
             return _league ??= New();
         }
     }
@@ -99,6 +108,7 @@ public static class ScrLeagueRun
         if (l.PlayerRace is not { } race || ScrLeague.Drivers(dataDir) is not { } drivers) return null;
         var o = new ScrRace.Opponent(race.Opponent, drivers[race.Opponent].Name, drivers[race.Opponent].Traits,
             l.Cornering(race.Track), l.Byte() << 8 | l.Byte());
+        l.Racing = true;                                                     // from here the round has a race under way
         Save();
         return (o, race.Track);
     }
@@ -129,6 +139,7 @@ public static class ScrLeagueRun
         int season = l.Season, round = l.Round; var super = l.Super;
         Played = (_result is null ? null : _report, l.Round);
         l.Play(_result);
+        l.Racing = false;
         News = ScrLeagueScreen.News(l, Names(), before);
         LogRound(l, season, round, super, _result is null ? null : _report, before);
         Race = null; _result = null; _report = null; _after = 0;

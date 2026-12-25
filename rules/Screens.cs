@@ -19,6 +19,42 @@ public sealed class LogBook
     /// <summary>The marks bitmap; past plane 4 the spill of row 128 ($4076 with z >> 9 = 0).</summary>
     public readonly byte[] Marks = new byte[6 * 0x800];
 
+    /// <summary>ENHANCEMENT (DRONE AUTO-ADD, WorldState.DroneLog): a thing a drone's map showed - its type and place.</summary>
+    public readonly record struct DronePlace(int Type, int X, int Z);
+    /// <summary>ENHANCEMENT (DRONE AUTO-ADD): what the drones' maps showed, the newest look first - kept beside the original's
+    /// 17 places, whose bytes, marks and selected line ($234) never change for it. Its own block in a save (SaveGame.DroneTag).</summary>
+    public readonly List<DronePlace> Drone = [];
+    /// <summary>The selected one of Drone, -1 while the selected line is one of the 17.</summary>
+    public int DroneSelected = -1;
+
+    /// <summary>A drone's look: what an older look held on the same patch goes, what this one shows comes in front - but not a
+    /// thing standing right where one of the 17 places is noted.</summary>
+    public void DroneLook(IEnumerable<DronePlace> shown, Func<int, int, bool> onPatch)
+    {
+        Drone.RemoveAll(p => onPatch(p.X, p.Z));
+        Drone.InsertRange(0, shown.Where(p => !Enumerable.Range(0, Entries).Any(n => Noted(n) && Place(n) == (p.X, p.Z)))
+                                  .Distinct().OrderBy(p => p.Type));
+        DroneSelected = -1;
+    }
+
+    /// <summary>Drop Item on a selected drone place: it goes, the next one is selected.</summary>
+    public void DropDrone()
+    {
+        Drone.RemoveAt(DroneSelected);
+        DroneSelected = Math.Min(DroneSelected, Drone.Count - 1);
+    }
+
+    /// <summary>The drone places as pixels of the marks' 128 x 128 block, drawn over the bitmap and under the player: colour 5 as a
+    /// noted place, the selected one 7 last - and the original's selected place then back at 5.</summary>
+    public IEnumerable<(int X, int Y, int Colour)> DronePixels()
+    {
+        static (int, int, int) At(int x, int z, int colour) => (x >> 9, 128 - (z >> 9), colour);
+        foreach (var p in Drone) yield return At(p.X, p.Z, 5);
+        if (DroneSelected < 0 || DroneSelected >= Drone.Count) yield break;
+        if (Selected is >= 0 and < Entries && Noted(Selected)) yield return At(Place(Selected).X, Place(Selected).Z, 5);
+        yield return At(Drone[DroneSelected].X, Drone[DroneSelected].Z, 7);
+    }
+
     int W(int o) => Places[o] << 8 | Places[o + 1];
     public bool Noted(int n) => Places[n * Size + 6] != 0;                  // $D134 tst.b 6(a0)
     /// <summary>Entry n's place on the map (+0 x, +2 z) - what the player reads off the book.</summary>
@@ -54,6 +90,8 @@ public sealed class LogBook
     public void NoteObjectives(WorldState s, int missionRecord)
     {
         for (var n = Entries - 1; n >= 0; n--) Drop(n);                      // $D104: $D17C with 16 down to 0
+        Drone.Clear();                                                       // ENHANCEMENT (DRONE AUTO-ADD): a new mission's book starts without them too
+        DroneSelected = -1;
         var main = s.Data.Main;
         for (var k = 0; k < 4; k++)
         {
@@ -253,6 +291,8 @@ public sealed class LogBook
                 for (var p = 0; p < 4; p++) c |= (Marks[p * 0x800 + at] >> bit & 1) << p;
                 v.Pixels[row * View.Width + col] = (byte)c;
             }
+        foreach (var (x, y, colour) in DronePixels())                        // ENHANCEMENT (DRONE AUTO-ADD)
+            if ((uint)x < 128 && (uint)y < 128) v.Pixels[y * View.Width + x] = (byte)colour;
         int px = player.UW(0x4A) >> 9, pz = 128 - (player.UW(0x4E) >> 9);
         v.Pixels[pz * View.Width + px] = 4;
         if (graves != null)
@@ -324,7 +364,13 @@ public sealed class Screens
         _fullMapOnLetGo = false;
         if ((_s.Flags0A2 & 1) != 0) { _s.Flags0A2 &= 0xFE; _s.Light184 = 0; _s.Panel.Hour(_s); }   // $A7D4
         Play.WriteBackAllIfOnFoot(_s);
+        _square = ViewDistance.MapSquare(_s.DroneMapRows);                   // ENHANCEMENT: one scale for the whole look, its filters too
         DrawMap(v, 0x1F);
+        if (!_s.DroneLog || _s.DemoMode) return;                             // ENHANCEMENT (DRONE AUTO-ADD): its things into the log book
+        var me = _s.Entities.All[ScreenPlayer];
+        int col = (me.UW(0x4A) >> 9) - 14, row = (me.UW(0x4E) >> 9) - 8;     // the original's 28 x 17 cells, whatever land the map shows round them
+        bool OnPatch(int x, int z) => (x >> 9) - col is >= 0 and < 28 && (z >> 9) - row is >= 0 and < 17;
+        _s.Log.DroneLook(_mapThings.Where(p => OnPatch(p.X, p.Z)), OnPatch);
     }
 
     /// <summary>LogBook ($D2EC) after LeavePlay's blank and its fade-out ($D318, waited - Play
@@ -336,6 +382,7 @@ public sealed class Screens
     public void OpenLog(View v)
     {
         Routine = 0xD2EC;
+        _logPage = 0;
         _kept = (byte[])v.Pixels.Clone();
         _sc = new IndexedScreen(View.Width, View.Height);
         _buttons = DrawMenuAndActivate(_sc, 0xD1F4);
@@ -369,6 +416,7 @@ public sealed class Screens
             for (var x = 0x11 * 8; x < (0x11 + 0x0D) * 8; x++)
                 if (row < View.Height) _sc.SetPlaneBit(x, row, 1, false); else _sc.SetPlaneBit(x, row - View.Height, 2, false);
         var log = _s.Log;
+        if (log.Drone.Count > 0) { DroneList(); return; }                    // ENHANCEMENT (DRONE AUTO-ADD): more than the 17
         for (var n = 0; n <= 0x10; n++) LogLine(n);
         if (log.Selected > 0x10 || !log.Noted(log.Selected)) return;
         LogLine(log.Selected);
@@ -388,6 +436,65 @@ public sealed class Screens
         _text.Print(log.LineText(n));
         _text.Inverse = false;
         log.Mark(n);
+    }
+
+    // ENHANCEMENT (DRONE AUTO-ADD): the list with drone places in it, a page of 17 lines at a time - the noted places first, then
+    // the drones' finds. A line is an entry (0-16 a noted place, Entries + i the drone's i-th), or PageBack / PageOn: the first
+    // and last line of a page that has more before or after it. All in 17 lines or fewer: one page, no such lines.
+    int _logPage;
+    const int PageBack = -1, PageOn = -2;
+
+    List<int> LogRows()
+    {
+        var log = _s.Log;
+        List<int> all = [.. Enumerable.Range(0, LogBook.Entries).Where(log.Noted), .. Enumerable.Range(LogBook.Entries, log.Drone.Count)];
+        if (all.Count <= LogBook.Entries) { _logPage = 0; return all; }
+        var pages = new List<List<int>>();
+        for (var at = 0; at < all.Count;)
+        {
+            List<int> page = at > 0 ? [PageBack] : [];
+            var room = LogBook.Entries - page.Count;
+            var take = all.Count - at <= room ? all.Count - at : room - 1;
+            page.AddRange(all.Skip(at).Take(take));
+            at += take;
+            if (at < all.Count) page.Add(PageOn);
+            pages.Add(page);
+        }
+        _logPage = Math.Clamp(_logPage, 0, pages.Count - 1);
+        return pages[_logPage];
+    }
+
+    void DroneList()
+    {
+        var log = _s.Log;
+        for (var n = 0; n < LogBook.Entries; n++) if (log.Noted(n)) log.Mark(n);   // as each LogLine does, on the page or not
+        var rows = LogRows();
+        for (var line = 0; line < rows.Count; line++)
+        {
+            var (r, drone) = (rows[line], rows[line] - LogBook.Entries);
+            _text.X = 0;
+            _text.Line = line;
+            _text.Inverse = drone >= 0 ? drone == log.DroneSelected : r >= 0 && log.DroneSelected < 0 && r == log.Selected;
+            _text.Print(r is >= 0 and < LogBook.Entries ? log.LineText(r) : Line(r == PageBack ? "- back -" : r == PageOn ? "- more -" : Name(log.Drone[drone].Type)));
+            _text.Inverse = false;
+        }
+        LogMarks();
+
+        static byte[] Line(string text) => System.Text.Encoding.ASCII.GetBytes("< " + text + " ]*");   // as LineText, its own bytes: $D3CC stays the original's
+        string Name(int type)
+        {
+            var name = System.Text.Encoding.ASCII.GetString(Text.TableText(_s.Data.Main, 1, type)).TrimEnd();
+            return name.Length > 15 ? name[..15] : name;                     // CopyName's 15
+        }
+    }
+
+    /// <summary>ENHANCEMENT (DRONE AUTO-ADD): the log book's pages turned, by = -1 back, 1 on (the wheel, Page Up / Page Down).</summary>
+    public void TurnLogPage(View v, int by)
+    {
+        if (Routine != 0xD2EC || Typing || _s.Log.Drone.Count == 0) return;
+        _logPage = Math.Max(0, _logPage + by);
+        LogList();
+        Show(v);
     }
 
     // $3FFE on the log book's buffer: the marks bitmap and the screen's player
@@ -527,6 +634,17 @@ public sealed class Screens
             case 0xD3C2:                                                     // a line: $E0 >> 3 -> $D39A
             {
                 var n = y >> 3;
+                if (log.Drone.Count > 0)                                     // ENHANCEMENT (DRONE AUTO-ADD): the line's entry on this page
+                {
+                    var rows = LogRows();
+                    if (n >= rows.Count) return false;
+                    if (rows[n] is PageBack or PageOn) { TurnLogPage(v, rows[n] == PageOn ? 1 : -1); return false; }
+                    if (rows[n] >= LogBook.Entries) log.DroneSelected = rows[n] - LogBook.Entries;
+                    else (log.Selected, log.DroneSelected) = ((short)rows[n], -1);
+                    LogList();
+                    Show(v);
+                    return false;
+                }
                 if (n > 0x10 || !log.Noted(n)) return false;
                 var old = log.Selected;
                 log.Selected = (short)n;
@@ -537,7 +655,8 @@ public sealed class Screens
                 return false;
             }
             case 0xD16E:                                                     // Drop Item: $D17C($234), the list again
-                log.Drop(log.Selected);
+                if (log.DroneSelected >= 0) log.DropDrone();                 // ENHANCEMENT (DRONE AUTO-ADD)
+                else log.Drop(log.Selected);
                 LogList();
                 Show(v);
                 return false;
@@ -653,21 +772,18 @@ public sealed class Screens
                 for (var c = 0; c < 28; c++) pl[p * PlaneBytes + top + r * RowBytes + c] = 0xFF;
         var player = _s.Entities.All[ScreenPlayer];
         int px = player.UW(0x4A), pz = player.UW(0x4E);                     // $29A, $29E
-        // $3DE4-$3E0C: column (x >> 9) + 14, row (z >> 9) + 8, 17 rows of 28 cells right to left
-        int col0 = (px >> 9) + 14, row = (pz >> 9) + 8;
-        for (var r = 0; r <= 16; r++, row--)
-        {
-            var col = col0;
-            for (var k = 27; k >= 0; k--)
-            {
-                col--;                                                       // $3E4A subq.w #1,d2
-                if (col < 0 || col > 0x7F || row < 0 || row > 0x7F) continue;
-                Tile(pl, top + r * 0x140 + k, _s.Terrain.Map[row * Terrain.RowBytes + col * 2 + 1]);
-            }
-        }
-        Records(pl, top, px, pz, mask);
-        // $3E12-$3E2E: the player in the middle cell: x 112 + (x >> 6 & 7), row 64 + (~(z >> 6) & 7)
-        Dot(pl, top, 0x70 + (px >> 6 & 7), 0x40 + (~(pz >> 6) & 7));
+        // $3DE4-$3E0C: 17 rows of 28 cells of 8 pixels, the player's cell the 15th across and the 9th down. ENHANCEMENT (a longer
+        // 3D VIEW DISTANCE): smaller cells round the same middle; at 1 pixel the whole map fits and stands in the middle itself
+        (_mapX, _mapZ) = _square == 1 ? ((MapWide - 128) / 2, (MapHigh - 128) / 2)
+            : (MapWide / 2 - (px >> 9) * _square, (MapHigh - _square) / 2 - (pz >> 9) * _square);
+        for (var row = 0; row < 128; row++)
+            for (var col = 0; col < 128; col++)
+                Tile(pl, top, _mapX + col * _square, MapHigh - _mapZ - (row + 1) * _square, _s.Terrain.Map[row * Terrain.RowBytes + col * 2 + 1]);
+        Records(pl, top, mask);
+        // $3E12-$3E2E: the player in his cell, a pixel; on a smaller scale a cross of five
+        if (OnMap(px, pz) is var (mx, mz))
+            foreach (var (dx, dy) in _square == 8 ? new[] { (0, 0) } : [(0, 0), (-1, 0), (1, 0), (0, -1), (0, 1)])
+                if (mx + dx is >= 0 and < MapWide && MapHigh - 1 - mz + dy is >= 0 and < MapHigh) Dot(pl, top, mx + dx, MapHigh - 1 - mz + dy);
         for (var i = 0; i < View.Width * View.Height; i++)
         {
             var c = 0;
@@ -696,33 +812,47 @@ public sealed class Screens
         return buttons;
     }
 
-    // $3EBA: cell type byte: pattern (type & $70) >> 1 of $3E7A read bottom up, colour type & $F
-    void Tile(byte[] pl, int at, byte type)
+    // the map's part of the picture (28 x 17 cells of 8 pixels), a cell's pixels on this look, and where the world's corner falls:
+    // _mapX pixels from the left, _mapZ up from the bottom
+    const int MapWide = 28 * 8, MapHigh = 17 * 8;
+    int _square = 8, _mapX, _mapZ;
+
+    // $3EBA: cell type byte: pattern (type & $70) >> 1 of $3E7A read bottom up ($3EFA move.b -(a4),d3), colour type & $F.
+    // A smaller cell takes the pattern's bits under its own pixels' middles
+    void Tile(byte[] pl, int top, int x, int y, byte type)
     {
+        if (x <= -_square || x >= MapWide || y <= -_square || y >= MapHigh) return;
         var pat = Patterns + ((type & 0x70) >> 1);
-        var c = type & 0xF;
-        for (var j = 0; j < 8; j++, at += RowBytes)
+        for (var j = 0; j < _square; j++)
         {
-            var m = M(pat + 7 - j);                                          // $3EFA move.b -(a4),d3
-            for (var p = 0; p < 4; p++)
-            {
-                ref var b = ref pl[p * PlaneBytes + at];
-                b = (byte)(b & ~m | ((c >> p & 1) != 0 ? m : 0));
-            }
+            var m = M(pat + 7 - (2 * j + 1) * 4 / _square);
+            for (var i = 0; i < _square; i++)
+                if ((m << (2 * i + 1) * 4 / _square & 0x80) != 0 && x + i is >= 0 and < MapWide && y + j is >= 0 and < MapHigh)
+                    Dot(pl, top, x + i, y + j, type & 0xF);
         }
     }
 
     // $3F44: the grid's $800 records ($83BA), kind word +0 non-zero, x +6 / z +$A from the map's
     // corner ((x - $1C00) & ~$1FF, (z - $1000) & ~$1FF) >> 6 inside 224 x 136; $3FCA: frame
     // ($3FB0[kind & $F] - 1) * 2 + $1B when its bit is in the mask, at (x - 5, 136 - z - 4)
-    /// <summary>Debug only (the live "map"): the marks the last map drew - the mask bit of its kind and its top-left
-    /// on the map (pixels, 64 world units each); the player's dot is at 112 + (x >> 6 &amp; 7), 64 + (~(z >> 6) &amp; 7).</summary>
+    /// <summary>Debug only (the live "dronemap"): the marks the last map drew - the mask bit of its kind and its top-left
+    /// on the map (pixels, 64 world units each at the original's scale).</summary>
     public readonly List<(int Bit, int X, int Y)> MapMarks = new();
 
-    void Records(byte[] pl, int top, int px, int pz, int mask)
+    // the things the last map drew, each its type and place (the log book's: OpenMap)
+    readonly List<LogBook.DronePlace> _mapThings = [];
+
+    // $3F6A: where a place falls on the map last drawn, in its pixels (64 units each at 8 a cell) from the bottom left; null off it
+    (int X, int Z)? OnMap(int x, int z)
+    {
+        int d0 = _mapX + (x * _square >> 9), d1 = _mapZ + (z * _square >> 9);
+        return d0 is < 0 or >= MapWide || d1 is < 0 or >= MapHigh ? null : (d0, d1);
+    }
+
+    void Records(byte[] pl, int top, int mask)
     {
         MapMarks.Clear();
-        int d5 = (px - 0x1C00) & ~0x1FF, d6 = (pz - 0x1000) & ~0x1FF;
+        _mapThings.Clear();
         for (var r = 0; r < 0x800; r++) Record(_s.Grid, r * 16);
         if (_s.RoomyMemory)                                                  // ENHANCEMENT (roomy_memory): the cells' overflow
             foreach (var list in _s.Overflow.Values)                         // records too
@@ -732,16 +862,18 @@ public sealed class Screens
         {
             var kind = g[o] << 8 | g[o + 1];
             if (kind == 0) return;
-            int d0 = (g[o + 6] << 8 | g[o + 7]) - d5, d1 = (g[o + 10] << 8 | g[o + 11]) - d6;
-            if (d0 < 0 || d1 < 0) return;
-            d0 >>= 6; d1 >>= 6;
-            if (d0 >= 0xE0 || d1 >= 0x88) return;
-            var x = Math.Max(d0 - 5, 0);
-            var y = Math.Max(0x88 - d1 - 4, 0);
+            int wx = g[o + 6] << 8 | g[o + 7], wz = g[o + 10] << 8 | g[o + 11];
+            if (OnMap(wx, wz) is not var (d0, d1)) return;
             var d2 = MW(KindFrames + (kind & 0xF) * 2) - 1;
             if (d2 < 0 || (mask >> (d2 & 7) & 1) == 0) return;
+            var x = Math.Max(d0 - 5, 0);
+            var y = Math.Max(0x88 - d1 - 4, 0);
             MapMarks.Add((d2 & 7, x, y));
-            BlitMasked(pl, top, d2 * 2 + 0x1B, x, y);
+            _mapThings.Add(new LogBook.DronePlace(ExtraKinds.TypeBase(_s.Data.Main, kind & 0xFF) + (kind >> 8), wx, wz));
+            if (_square >= 4) BlitMasked(pl, top, d2 * 2 + 0x1B, x, y);
+            else                                                             // too many for icons: a dot of a cell's size
+                for (var i = 0; i < _square * _square; i++)
+                    if (d0 + i % _square < MapWide && MapHigh - 1 - d1 + i / _square < MapHigh) Dot(pl, top, d0 + i % _square, MapHigh - 1 - d1 + i / _square, 7);
         }
     }
 
@@ -771,11 +903,11 @@ public sealed class Screens
     }
 
     // $4020: colour 4 at (x, row) of the buffer: planes 0, 1, 3 cleared, plane 2 set
-    static void Dot(byte[] pl, int top, int x, int row)
+    static void Dot(byte[] pl, int top, int x, int row, int colour = 4)
     {
         var at = top + row * RowBytes + (x >> 3);
         var bit = (byte)(0x80 >> (x & 7));
         for (var p = 0; p < 4; p++)
-            pl[p * PlaneBytes + at] = p == 2 ? (byte)(pl[p * PlaneBytes + at] | bit) : (byte)(pl[p * PlaneBytes + at] & ~bit);
+            pl[p * PlaneBytes + at] = (colour >> p & 1) != 0 ? (byte)(pl[p * PlaneBytes + at] | bit) : (byte)(pl[p * PlaneBytes + at] & ~bit);
     }
 }

@@ -85,6 +85,11 @@ public static class Collisions
         if (_s is { } sp && Spice.Touch(sp, a4, a3)) return;                // ENHANCEMENT (Spice): a spice flower - the harvester takes it, the rest go through
         if (Bit(d4, 20))                                                      // $454E: hurt by a shot or blast
         {
+            if (_s is { Commander: true } sc0)                                // Wormie's command game: a shot goes past its shooter's own side
+            {                                                                 // (men firing side by side shot each other down)
+                var (shot, hit) = Bit(d7, 20) ? (a4, a3) : (a3, a4);
+                if (Shooter(sc0.Entities, shot) is { } by && by != hit && by.Side == hit.Side) return;
+            }
             if (!Paced(slot4, slot3)) return;                                 // A500 PACE: a pair's hurt once an A500 pass
             var owner = a4.W(0x2C);                                           // +$2C: who fired it
             if (owner == 0 || (owner ^ a3.W(0x2C)) != 0)                      // not by its own shot
@@ -104,11 +109,23 @@ public static class Collisions
             }
             return;
         }
+        if (_s is { Commander: true } su && a4.Side == a3.Side && Orders.Drives(su, a4.W(4)) && Orders.Drives(su, a3.W(4)))
+        {                                                                     // Wormie's command game: two units of one side (machines too)
+            Apart(a4, a3);
+            return;
+        }
         if (Bit(d5, 15))
         {
+            if (_s is { Commander: true } && (ExtraKinds.IsOnFoot(a4.W(4)) || ExtraKinds.IsOnFoot(a3.W(4))))
+            {                                                                 // Wormie's command game: a man on orders gets into nothing.
+                if (a4.Side == a3.Side) Apart(a4, a3);                        // one side's own: nobody run down
+                else Bump(a4, a3, d4);                                        // the other side's: a machine driving into him rams him ($4508)
+                return;
+            }
             if (Bit(d5, 28))
             {
                 if (_s is { } sc && (sc.ScrAi.ContainsKey(a4) || sc.ScrAi.ContainsKey(a3))) return;   // STUNTIN': an AI car is not boarded
+                if (_s is { } so && (Orders.Underway(so, a4) || Orders.Underway(so, a3))) return;     // Wormie: nor a machine driving on orders - it passes him; standing, it is boarded as any
                 Vehicles.Touch(a4, slot4, a3, slot3); return;                // $45D4 TouchVehicle
             }
             if (Bit(d5, 31))
@@ -116,7 +133,7 @@ public static class Collisions
                 if (Bit(d5, 16))                                              // $4572: put back, then TouchItem
                 {
                     PutBack(a4, a3, d4);
-                    if (_s is { } s) Items.Touch(s, Bit(d7, 31) ? a3 : a4);
+                    if (_s is { } s) Items.Touch(s, Bit(d7, 31) ? a3 : a4, Math.Max(0, s.PlayerOf(Bit(d7, 31) ? a4 : a3)));   // into the pack of the one who touched it
                     return;
                 }
                 if (Bit(d5, 6))                                               // $458C DoorBumpAndEnterRequest
@@ -158,12 +175,7 @@ public static class Collisions
                 return;
             }
         }
-        foreach (var e in new[] { a4, a3 })                                   // $4518 / $4532
-        {
-            if (!e.Flag(27)) continue;
-            e.SetW(0x4A, e.W(0x50)); e.SetW(0x4C, e.W(0x52)); e.SetW(0x4E, e.W(0x54));
-            e.SetL(6, e.Flags | 1 << 3);
-        }
+        Back(a4, a3);
         // ENHANCEMENT (HIT BOXES: TURNED): put back and still touching - a turn swung a box into the other. The turn stays;
         // the mover is slid out the shortest way (both share it when both move), so a car nosed into a corner can still
         // steer off it (no reverse gear: undoing the turn left it stuck for good)
@@ -173,6 +185,32 @@ public static class Collisions
             if (m3 && m4) { Slide(a3, push.X / 2 + Math.Sign(push.X), push.Z / 2 + Math.Sign(push.Z)); Slide(a4, -(push.X / 2) - Math.Sign(push.X), -(push.Z / 2) - Math.Sign(push.Z)); }
             else if (m3) Slide(a3, push.X, push.Z);
             else if (m4) Slide(a4, -push.X, -push.Z);
+        }
+    }
+
+    /// <summary>Two of one side touching (the command game): only the one who stepped nearer the other is put back - the one
+    /// moving away goes on. Put back both, the one in front was held for good by the one behind it, and two standing in
+    /// each other could never step out. Nobody is rammed.</summary>
+    static void Apart(Entity a4, Entity a3)
+    {
+        foreach (var (e, o) in new[] { (a4, a3), (a3, a4) })
+        {
+            if (!e.Flag(27)) continue;
+            int was = Math.Abs(e.UW(0x50) - o.UW(0x50)) + Math.Abs(e.UW(0x54) - o.UW(0x54)), now = Math.Abs(e.UW(0x4A) - o.UW(0x50)) + Math.Abs(e.UW(0x4E) - o.UW(0x54));
+            if (now >= was) continue;
+            e.SetW(0x4A, e.W(0x50)); e.SetW(0x4C, e.W(0x52)); e.SetW(0x4E, e.W(0x54));
+            e.SetL(6, e.Flags | 1 << 3);
+        }
+    }
+
+    // $4518 / $4532: each mover (bit 27) back where it was, bumped (bit 3)
+    static void Back(Entity a4, Entity a3)
+    {
+        foreach (var e in new[] { a4, a3 })
+        {
+            if (!e.Flag(27)) continue;
+            e.SetW(0x4A, e.W(0x50)); e.SetW(0x4C, e.W(0x52)); e.SetW(0x4E, e.W(0x54));
+            e.SetL(6, e.Flags | 1 << 3);
         }
     }
 

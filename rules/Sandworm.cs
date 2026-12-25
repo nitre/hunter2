@@ -3,7 +3,7 @@ namespace Hunter.Rules;
 /// <summary>ENHANCEMENT, NOT THE ORIGINAL (THE SAND ZONE's worm, docs/planet-plan.md; it behaves as Dune
 /// II's, "Rock is safe yes", "All good"): Shai-Hulud's brain, read from OpenDUNE's code (github.com/OpenDUNE/OpenDUNE, the
 /// open rebuild of the PC game whose tables match the Amiga's - research/dune2/amiga-tables.md) and checked there 11-11:
-/// - WHAT IT HUNTS - NOT DUNE II'S HERE: the SHAKE in the sand. Only things standing on SAND. Each kind has a weight of ours (WeightOf - the game has
+/// - WHAT IT HUNTS - DUNE II'S SCORES SINCE 2026-12-26 (ScoreOf, Shake; what follows was ours till then): the SHAKE in the sand. Only things standing on SAND. Each kind has a weight of ours (WeightOf - the game has
 ///   none: its +$16 is a fall rate) and its shake is the weight, raised by how fast it is going (Shake). That is divided by its
 ///   distance in map cells and doubled inside two cells, as Dune II does with its movement scores (on foot 100, tracked
 ///   1000, wheeled 5000, times 4 when moving - which were game balance, not weight). The best wins, the later of two equals
@@ -37,7 +37,9 @@ public sealed class Sandworm
     public const int FullHitPoints = 1000;      // unitinfo.c hitpoints
     public const int Meals = 3;                 // pool/unit.c amount (version 1.07 on)
     public const int Rest = 12;                 // script->delay after a swallow, in passes here
-    public const int Speed = 10;                // world units a pass: slower than any vehicle at speed (a car's 21)
+    /// <summary>World units a pass, from Dune II's table (research/dune2/amiga-tables.md): the worm's speed 35 to the harvester's 20,
+    /// and our harvester goes 3.03 a pass (its top speed 4, less the step's rounding). A tank there is 25, a trike 45.</summary>
+    public const double Speed = 3.03 * 35 / 20;
     public const int Reach = 256;               // half a cell: under the thing
     public const int ShallowCells = 8;          // it comes up near the surface when its target is this close (map cells)
     public const int CruiseDepth = 800, ShallowDepth = 420;   // the head's depth under the sand travelling (world height units):
@@ -48,40 +50,31 @@ public sealed class Sandworm
     public const int TrailStep = 30, TrailLength = 64;   // the head's path: a point every TrailStep of its travel (the picture's model
                                                          // units: x and z twice the world's), the last TrailLength points
 
-    /// <summary>A thing the worm could take: where it is, its weight (WeightOf; 0 is never taken) and how fast it is going
-    /// (world units moved since the last pass).</summary>
+    /// <summary>A thing the worm could take: where it is, its score standing still (ScoreOf; 0 is never taken) and whether it
+    /// is moving or firing (Speed: not 0).</summary>
     public readonly record struct Prey(int Id, int X, int Z, int Weight, int Speed);
 
-    /// <summary>How hard a thing standing still shakes the sand against one going: shake = weight x (StillShake + speed) /
-    /// StillShake - a car at its 21 a pass shakes over six times what it does parked. A first pick, to tune.</summary>
-    public const int StillShake = 4;
-
-    /// <summary>A kind's weight in kilograms, ours to tune (a kind's number: the record's +$04 low byte, rules/tests/
-    /// DebrisExpected.cs): the two tanks far heaviest (tracked way heavier than wheels), then the wheels - the
-    /// armoured car, truck, the vans, the amphibious car, car and jeep, the bicycle with its rider; every person ($1E-$2F) and
-    /// the land animals (cow, bull, rabbit, hedgehog). 0 - what flies, floats or hovers, shots, items, buildings - is never
-    /// taken. The harvester (ExtraKinds) on tracks.</summary>
-    public static int WeightOf(int kind) => kind switch
+    /// <summary>Dune II's score for a kind (unit.c Unit_Sandworm_GetTargetPriority, by movement type): on foot 100, tracked
+    /// and the harvester 1000, wheeled 5000; what flies, floats or hovers, shots, items and buildings 0, never taken. Ours
+    /// by kind: the tanks and our tracked machines tracked; the truck, cars, vans, jeep, armoured and amphibious cars, our
+    /// runner and tripod wheeled; every person, the bicycle and its rider and the land animals on foot.</summary>
+    public static int ScoreOf(int kind) => kind switch
     {
-        0x03 or 0x04 or ExtraKinds.Bruiser or ExtraKinds.Mauler or ExtraKinds.Lobber or ExtraKinds.Rocketeer => 40000,   // the tanks, and ours
-        ExtraKinds.Harvester => 30000,  // the harvester: on tracks, loaded (ExtraKinds)
-        0x0F => 10000,                  // armoured car
-        0x00 => 8000,                   // truck
-        0x02 or 0x0B => 3000,           // ambulance, scanner van
-        0x12 => 2000,                   // the amphibious car
-        0x0D or ExtraKinds.Runner or ExtraKinds.Tripod => 1500,   // jeep, and our runner (ExtraKinds)
-        0x01 => 1200,                   // car
-        0x11 => 90,                     // bicycle and rider
-        >= 0x1E and <= 0x2F => 80,      // a person
-        0x1B => 900,                    // bull
-        0x1A => 600,                    // cow
-        0x15 => 2,                      // rabbit
-        0x1D => 1,                      // hedgehog
+        0x03 or 0x04 or ExtraKinds.Bruiser or ExtraKinds.Mauler or ExtraKinds.Lobber or ExtraKinds.Rocketeer => 1000,
+        ExtraKinds.Harvester => 1000,
+        0x00 or 0x01 or 0x02 or 0x0B or 0x0D or 0x0F or 0x12 or ExtraKinds.Runner or ExtraKinds.Tripod => 5000,
+        0x11 => 100,
+        >= 0x1E and <= 0x2F or ExtraKinds.Rifleman or ExtraKinds.BazookaMan => 100,
+        0x1A or 0x1B or 0x15 or 0x1D => 100,
         _ => 0,
     };
 
-    /// <summary>How hard a thing shakes the sand: its weight, raised by its speed.</summary>
-    public static long Shake(Prey p) => (long)p.Weight * (StillShake + Math.Max(0, p.Speed)) / StillShake;
+    /// <summary>A thing's score where it stands: four times when it is moving or firing, as Dune II's.</summary>
+    public static long Shake(Prey p) => (long)p.Weight * (p.Speed != 0 ? 4 : 1);
+
+    /// <summary>The worms of a game: Dune II puts two on most of its maps (41 of its 66 scenarios; 4 have three, 21 none),
+    /// and none comes after them. Ours come one after the other.</summary>
+    public const int PerMap = 2;
 
     public int X, Z;
     /// <summary>How deep its head (the mouth's lip) is under the sand, world height units; 0 or less: at the surface.</summary>
@@ -104,6 +97,7 @@ public sealed class Sandworm
     /// <summary>The head's path, oldest first: places (world x, z) and depths, a point every TrailStep of its travel.</summary>
     public readonly List<(int X, int Z, int Depth)> Trail = [];
     byte heading;
+    double pace;                                // the part of a unit its step has not gone yet (not saved)
 
     public Sandworm(int x, int z) => (X, Z) = (x, z);
 
@@ -237,7 +231,10 @@ public sealed class Sandworm
         int dx = tx - X, dz = tz - Z;
         var far = Math.Max(Math.Abs(dx), Math.Abs(dz));
         if (far == 0) return;
-        var step = Math.Min(Speed, far);
+        pace += Speed;                                                       // whole units go, the rest is carried to the next pass
+        var step = Math.Min((int)pace, far);
+        pace -= (int)pace;
+        if (step == 0) return;
         int sx = dx * step / far, sz = dz * step / far;
         foreach (var (mx, mz) in new[] { (sx, sz), (Math.Sign(dx) * step, 0), (0, Math.Sign(dz) * step) })
         {

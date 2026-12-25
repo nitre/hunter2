@@ -16,7 +16,7 @@ render_mode unshaded, cull_disabled;
 #include "res://real3d/smoke.gdshaderinc"
 
 uniform vec4 smoke_at[24];                        // where each star went out (world x, height, z) and a number of its own
-uniform vec2 smoke_info[24];                      // x = the frame it went out, y = the star's reach (0 = none)
+uniform vec2 smoke_info[24];                      // x = the frame it went out, y = the star's reach (0 = none; under 0: a missile's trail shape of that size)
 uniform float piece_clock = 0.0;                  // frames now
 uniform bool pieces_on = false;                   // EXPLOSIONS: PIECES
 const int SMOKE_GREY = 8;                         // the palette's grey ($999)

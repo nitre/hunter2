@@ -131,7 +131,7 @@ public static class Store
         if (Refinery.Here(s))                                                              // ENHANCEMENT (Refinery): this visit's buys back, each for its price
         {
             for (var i = 0; i < Refinery.Goods.Length; i++)
-                while (s.SpiceBought[i] > 0) Refinery.PutBack(s, i);
+                while (s.PlayerAt(s.Visitor).SpiceBought[i] > 0) Refinery.PutBack(s, i);
             return;
         }
         for (var i = 0; i < 10; i++)
@@ -175,6 +175,7 @@ public sealed class StorePicture
 {
     readonly WorldState _s;
     readonly Text _text, _label;
+    WorldState.PlayerState Me => _s.PlayerAt(_s.Visitor);                                  // (Refinery) whose visit this is
     public readonly IndexedScreen Screen = new(320, 200);
 
     /// <summary>ENHANCEMENT (Refinery): a word at byte column col, pixel row row, in the main font (plane 0).</summary>
@@ -193,7 +194,7 @@ public sealed class StorePicture
         {
             for (var row = 172; row < 188; row++) Array.Clear(Screen.Pixels, row * 320 + i * 32, 32);
             Label(i * 4, 176, Refinery.Goods[i].Tag);
-            Number(i * 4, 163, Refinery.Goods[i].Type < 0 ? _s.SpiceKnockers : _s.SpiceBought[i], 3);
+            Number(i * 4, 163, Refinery.Goods[i].Type < 0 ? Me.SpiceKnockers : Me.SpiceBought[i], 3);
         }
     }
 
@@ -203,14 +204,14 @@ public sealed class StorePicture
     {
         _clearText = false;
         Array.Clear(Screen.Pixels, 22 * 320, 140 * 320);
-        Label(0, 22, $"Credits {_s.SpiceBank}   Powdey aboard {Refinery.Aboard(_s)}");
+        Label(0, 22, $"Credits {Me.SpiceBank}   Powdey aboard {Refinery.Aboard(_s)}");
         Label(0, 34, "Price and how many are left:");
         for (var k = 0; k < Refinery.Goods.Length; k++)
         {
             int col = Cells[k * 2], row = Cells[k * 2 + 1];
             Label(col, row, Refinery.Goods[k].Name);
             Number(col, row + 12, Refinery.Goods[k].Price, 2);
-            Number(col + 5, row + 12, _s.ShelfStock[k], 3);
+            Number(col + 5, row + 12, Me.ShelfStock[k], 3);
         }
     }
     bool _select = true, _grid, _clearText, _info;

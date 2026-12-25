@@ -185,6 +185,8 @@ public partial class GameView
     public void QuickSave()
     {
         if (!Settings.EasySaves || MenuUp || play.Mode != PlayMode.Play) return;
+        if (play.State.Commander) { Say("No saving in the command game yet"); return; }
+        if (play.State.Duel) { Say("No saving with two players"); return; }
         saveDisk ??= new SaveDisk(SavesDir);
         saveDisk.SaveQuick(play.SaveInPlay());                          // play goes on as it was
         Settings.Write(Settings.GameOptions(), saveDisk.OptionsPath(SaveDisk.QuickFile));   // the options ride the quick save too
@@ -192,7 +194,7 @@ public partial class GameView
     }
 
     /// <summary>Playtest's mark and Hold: the game as a save block, in play with nothing up (as QuickSave), else null.</summary>
-    public byte[]? PlaytestSave() => MenuUp || play.Mode != PlayMode.Play ? null : play.SaveInPlay();
+    public byte[]? PlaytestSave() => MenuUp || play.Mode != PlayMode.Play || play.State.Duel || play.State.Commander ? null : play.SaveInPlay();
 
     /// <summary>Playtest's "Marked N", in the message box when in play.</summary>
     public void PlaytestNote(string text) { if (!MenuUp && play.Mode == PlayMode.Play) Say(text); }

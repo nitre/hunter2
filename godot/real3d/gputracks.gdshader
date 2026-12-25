@@ -32,6 +32,7 @@ uniform sampler2D under_tex : hint_screen_texture, filter_nearest;
 uniform sampler2D mark_tex : filter_nearest;
 
 const float MARK_LIFE = 50.0;                     // blanks a mark lasts, one second (GpuWorld.MarkLife)
+const float SCORCH_LIFE = 250.0, SCORCH_FADE = 50.0;   // SCORCH (kind 3): blanks it lies, as a wreck's pieces (piece_rest), the last of them fading
 const float CLOD_FLIGHT = 24.0, CLOD_LIFE = 50.0; // blanks a clod flies, and its whole life: it lies 26 blanks (over half a second)
 const float CLOD_HOP = 10.0;                      // world units up at the top of the hop (20 model units)
 const float CLOD_BACK = 4.0, CLOD_BACK_MAX = 32.0;   // world units back a speed step, and at most (its back corner 4 more)
@@ -62,11 +63,17 @@ void vertex() {
         POSITION = PROJECTION_MATRIX * vec4((MODELVIEW_MATRIX * vec4(view_rel(vec3(p.x, p.z, -p.y)), 1.0)).xyz, 1.0);
         depth_ = POSITION.w;
         clod_ = b.w;
-    } else if (kind != 1 || age < 0.0 || age >= MARK_LIFE || cam_interior || inside_view)
+    } else if ((kind != 1 && kind != 3) || age < 0.0 || age >= (kind == 3 ? SCORCH_LIFE : MARK_LIFE) || cam_interior || inside_view)
         POSITION = vec4(2.0, 2.0, 2.0, 1.0);
+    else if (kind == 3 && b.w > float(ground_height(cam_map, int(round(a.x)) & 0xFFFF, int(round(a.y)) & 0xFFFF)) + 4.0 * b.y)
+        POSITION = vec4(2.0, 2.0, 2.0, 1.0);                // a star that burst high over the ground scorches nothing
     else {
         int q = k < 3 ? k : (k == 3 ? 0 : k - 2);           // two triangles: corners 0 1 2, 0 2 3
         vec2 c = vec2(q == 1 || q == 2 ? 1.0 : -1.0, q >= 2 ? 1.0 : -1.0);   // (along, across)
+        if (kind == 3) {                                    // SCORCH: its four corners each its own way out, no square
+            c *= 0.65 + 0.35 * fract(sin(float(q) * 12.9898 + a.z * 7.0) * 43758.5453);
+            age_ = clamp((age - (SCORCH_LIFE - SCORCH_FADE)) / SCORCH_FADE, 0.0, 1.0);   // dark as long as it lies, then away
+        }
         vec2 xz = a.xy + fwd * (c.x * b.z) + across * (c.y * b.y);
         float y = float(ground_height(cam_map, int(round(xz.x)) & 0xFFFF, int(round(xz.y)) & 0xFFFF));
         POSITION = PROJECTION_MATRIX * vec4((MODELVIEW_MATRIX * vec4(view_rel(vec3(xz.x, y, -xz.y)), 1.0)).xyz * 0.996, 1.0);

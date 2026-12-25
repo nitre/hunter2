@@ -15,18 +15,27 @@ int cut_height(sampler2D hmap, int x, int z) {
     return ground_height(hmap, x, z);
 }
 
+// The heights one square either side of (x, z) - west, east, z - 512, z + 512 - the world's edge held at the edge:
+// what SUN SHADING takes a ground point's slope from (sunshade.gdshaderinc ground_point_k).
+ivec4 ground_point_sides(sampler2D hmap, int x, int z) {
+    int xl = max(x - 512, 0), xr = min(x + 512, 65536), zb = max(z - 512, 0), zf = min(z + 512, 65536);
+    return ivec4(cut_height(hmap, xl, z), cut_height(hmap, xr, z), cut_height(hmap, x, zb), cut_height(hmap, x, zf));
+}
+
 // The height groundgpu draws at the world spot (x, z): the cell's land triangle holding it (ground_cell_triangle),
 // flat between its corners at cuts 1, else the small triangle of its cuts x cuts lattice holding it (a lattice
 // square's "up" half below its anti-diagonal, its "down" half above), flat between that one's cut_height corners;
 // or the water's flat 0 (ground_water_triangle). False where nothing is drawn. The far edge's pull (ground_far_edge)
 // is left out: it moves only points past haze_far, where a shadow has faded out.
-bool drawn_height(sampler2D hmap, sampler2D tmap, vec2 at, out float h) {
+// water: the spot is on the water's triangle, not the land's.
+bool drawn_ground(sampler2D hmap, sampler2D tmap, vec2 at, out float h, out bool water) {
     h = 0.0;
+    water = false;
     vec2 q = at - 65536.0 * floor(at / 65536.0);                  // on the map, 0 .. 65536
     int col = min(int(q.x) >> 9, 127), row = min(int(q.y) >> 9, 127);
     for (int s = 0; s < 2; s++) {
         ivec3 t = ground_cell_triangle(tmap, col, row, s);
-        bool water = false;
+        water = false;
         if (t.x < 0) {
             t = ground_water_triangle(tmap, col, row, s);
             if (t.x < 0) continue;
@@ -59,4 +68,9 @@ bool drawn_height(sampler2D hmap, sampler2D tmap, vec2 at, out float h) {
         return true;
     }
     return false;
+}
+
+bool drawn_height(sampler2D hmap, sampler2D tmap, vec2 at, out float h) {
+    bool water;
+    return drawn_ground(hmap, tmap, at, h, water);
 }

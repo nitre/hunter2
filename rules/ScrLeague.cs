@@ -47,6 +47,9 @@ public sealed class ScrLeague
     public int Season { get; set; }
     public bool Super { get; set; }
     public bool Champion { get; set; }
+    /// <summary>The player's race of this round was started and has no result yet. Saved: a game that ends without one (the
+    /// window closed in the race) finds it set at the next start and the round is played as lost, as Quit Game's.</summary>
+    public bool Racing { get; set; }
     /// <summary>The dice's state (xorshift32, never 0).</summary>
     public uint Dice { get; set; } = 0x2545F491;
     /// <summary>The last round's results, for the screen: (division, winner, loser, who took the other point).</summary>

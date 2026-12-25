@@ -37,7 +37,7 @@ public static class Weapons
         z = (short)(z + e.W(0x4E));
         var d4 = (e.W(0x7C) & 0xFF00 | (Bit(d7, 25) ? e.B[0x1A] : e.B[0x7E])) << 16 | e.B[0x80] << 8;   // $3122-$313A
         var f20 = (byte)(e.B[0x20] != 0 ? 0xFF : 0);                         // $313C $24F
-        s.Spawn24E = (byte)(Bit(d7, 31) ? 0xFF : 0);                         // $3144: the player's shot
+        s.Spawn24E = (byte)(Bit(d7, 31) || s.Orders.ContainsKey(e) ? 0xFF : 0);   // $3144: the player's shot (Wormie: a machine on orders' too - any other's homes on the player, Behaviour.Plan $27C8)
         return StartState.SpawnInFreeSlot(s, (ushort)x, y, (ushort)z, d3, d4, f20)   // $314C, d3 ext.l: kind 0
             ?? s.Entities.All[s.Players];                                    // $316A: none free, a0 = the first non-player slot (1 today)
     }

@@ -24,6 +24,7 @@ public sealed class Panel
     readonly byte[] _icons;            // storepic rows 0-47: 30 icons of 32 x 16 ($851C -> panel + $4B00 = $8362)
     readonly byte[][] _font;           // the panel font $837A (storepic row 104, plane 0; tables/font.json second)
     readonly byte[][] _mainFont;       // the main font $8372 (font.json main_hex), for drawing-only marks
+    readonly int[] _mainWidths;        // ... and its widths $836A
     readonly byte[] _main;
     readonly byte[] _flash;            // $6CC2-$6CF9: 7 lamps of 8 bytes (state, kind, offset), the state toggles
 
@@ -46,6 +47,7 @@ public sealed class Panel
         };
         Text = new Text(Pixels, ui, d.Main);
         _mainFont = ui.Glyphs;
+        _mainWidths = ui.Widths;
     }
 
     /// <summary>STUNTIN': the panel is the racing console (ScrPanel, set each pass): Hunter's own readouts are not drawn over it
@@ -84,14 +86,15 @@ public sealed class Panel
 
     /// <summary>The set-up as play starts ($24FA, before the player is spawned at $24C8 $87B6):
     /// $9A3E, then PanelClock ($255A).</summary>
-    public void SetUp(WorldState s)
+    public void SetUp(WorldState s, int n = 0)
     {
         Text.Window(1, 0x29, 0x26, 2, 9, 0);                                 // $2504 SetScreenMode(3) $615E $6036 -> $608A: mode 3's window ($5FDA +$22/$24), cursor 0
         ClearMessages();                                                     // $9A3E $C328
-        s.WeaponBefore = 0;                                                  // $9A42 clr $202
-        var energy = s.Energy;                                               // $9A46: $22A from the soldier record ($8700 $87A0)
-        s.Energy = 0;
-        Vehicles.AddEnergy(s, energy);                                       // $9A4E: the bar
+        var me = s.PlayerAt(n);
+        me.WeaponBefore = 0;                                                 // $9A42 clr $202
+        var energy = me.Energy;                                              // $9A46: $22A from the soldier record ($8700 $87A0)
+        me.Energy = 0;
+        Vehicles.AddEnergy(s, energy, n);                                     // $9A4E: the bar
         Radar(s);                                                            // $9A52 $A480
         Score(s);                                                            // $9A56 $9A2C
         s.Flags0A3 = 0;                                                      // $9A58 sf $A3
@@ -134,7 +137,9 @@ public sealed class Panel
         var shift = (fuel >> 1) & 63;                                        // $A3FE lsr.b #1, lsr.l d1 (count mod 64)
         SetLong(2, 0x5C2, ~M68.Lsr(0xFFFFFFFF, shift));                      // $A3F4-$A404: plane 2 ($12C0) + $5C2
         if (!reserve) return;
+        s.MessageFor = n;
         Messages.Show(s, 0xA40A);                                            // $A3F0 pea ReserveWarning $A420: "low on fuel" ($A40A)
+        s.MessageFor = 0;
         s.Channels.Play(2, s.Entities);                                      // $A428 $B116
     }
 
@@ -158,10 +163,11 @@ public sealed class Panel
     void RoundsShownSyncStock(WorldState s, Entity p, int n)
     {
         var rounds = p.W(0x32);
-        if (rounds == s.Rounds226) return;                                   // $A3A8 beq $9064 (rts)
-        s.Rounds226 = rounds;
-        var o = 0x28 + s.Weapon * 32;                                        // $A3B0 $9E46 + $200 * 32
-        var t = s.PlayerAt(n).Items;                                         // piece 4: this panel's player's table
+        var me = s.PlayerAt(n);
+        if (rounds == me.Rounds226) return;                                  // $A3A8 beq $9064 (rts)
+        me.Rounds226 = rounds;
+        var o = 0x28 + me.Weapon * 32;                                       // $A3B0 $9E46 + $200 * 32
+        var t = me.Items;                                                    // piece 4: this panel's player's table
         t[o] = (byte)(rounds >> 8); t[o + 1] = (byte)rounds;
         Number(0x1B, 4, rounds, 3);                                          // $A3BE $C542
     }
@@ -188,7 +194,9 @@ public sealed class Panel
 
     /// <summary>One line of a character of the main font ($8372), for drawing-only marks over
     /// the panel (Play's scrolled-back mark by the message window).</summary>
-    public byte MainFontLine(int c, int line) => _mainFont[c][line];
+    public byte MainFontLine(int c, int line) => c < _mainFont.Length ? _mainFont[c][line] : (byte)0;
+    /// <summary>A main-font character's width in pixels (the next one starts a pixel past it).</summary>
+    public int MainFontWidth(int c) => c < _mainWidths.Length ? _mainWidths[c] : 4;
 
     /// <summary>A pixel of icon n (storepic rows 0-47, ten a row of 32 x 16; $851C).</summary>
     public byte IconPixel(int icon, int x, int row) => _icons[(icon / 10 * 16 + row) * 320 + icon % 10 * 32 + x];
@@ -238,6 +246,8 @@ public sealed class Panel
     /// then the hour at column 9, row 8, then the minutes; $C472-$C47C calls FadeToLight(2) while
     /// no flare burns ($A2 bit 0) - Play's blank issues that once per light change (rules/Fade.cs, $68DC).
     /// The table, hours 0-23: 6 5 5 6 7 9 11 13 14 14 15 15 15 15 15 15 14 14 13 12 11 11 10 8 (15 = full light).</summary>
+    public int DaylightAt(int hour) => _main[0xC4A4 - 0x800 + ((hour % 24) + 24) % 24];   // the table's light at an hour of the day
+
     public void Hour(WorldState s)
     {
         s.DaylightLevel = _main[0xC4A4 - 0x800 + s.Hour];                   // $C462-$C466: the table's byte, no wrap (a save at hour 24/25 reads bytes 24/25)

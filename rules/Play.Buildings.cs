@@ -29,13 +29,32 @@ public sealed partial class Play
     /// out ($478C) clears, whose weapon LeaveStore ($87DC) reloads. 0 is the original.</summary>
     public int VisitPlayer;
 
+    /// <summary>ENHANCEMENT (Wormie as a command game): the player's refinery asks for a visit as its door does, with nobody
+    /// at the door - the stores' own screen opens at the pass's end. False: not in play, or the refinery is not live.</summary>
+    public bool OpenShelf()
+    {
+        var s = State;
+        if (Mode != PlayMode.Play || s.InsideView || !Refinery.Here(s)) return false;
+        var (rx, rz) = Refinery.Spot(s, 0);
+        var slot = Array.FindIndex(s.Entities.All, e => e.Alive && e.W(4) == Refinery.StoreType && Math.Max(Math.Abs(e.UW(0x4A) - rx), Math.Abs(e.UW(0x4E) - rz)) < 200);
+        if (slot < 0) return false;
+        (s.BuildingSlot, s.Visitor, s.VisitRequest) = (slot, 0, true);
+        return true;
+    }
+
     /// <summary>VisitBuilding ($46F0), reached from EndOfPass when a door asked ($99 bit 1).</summary>
     void Visit(int n = 0)
     {
         var s = State;
-        VisitPlayer = n;
+        VisitPlayer = s.Visitor = n;
         s.InsideView = true;                                                 // $46F0 bset #0,$99
         var b = s.Entities.All[s.BuildingSlot];
+        if (s.Duel && Refinery.Here(s) && b.W(4) == Refinery.StoreType && Refinery.OwnerOf(s, b) != n)   // ENHANCEMENT (two players): the rival's refinery
+        {
+            Refinery.Say(s, "This is not your refinery", n);
+            Refuse();
+            return;
+        }
         if (Buildings.MissingItem(s, b)) { Refuse(); return; }               // $46FA bsr, $46FC bmi $432A
         var needs = b.W(0x94);
         if (Bit(needs, 12))                                                  // $4704 GuardedBuilding $4668 (returns to $432A)
@@ -57,23 +76,29 @@ public sealed partial class Play
                 return;
             }
         }
+        s.MessageFor = n;
         Messages.Show(s, 0xB5D2, b.W(4) - 0x95);                             // $470E: "You have entered a ..."
+        s.MessageFor = 0;
         if (b.W(0x90) < 0) { VisitStore(b); return; }                        // $4724 bpl $4758
         // $4758 FadeToAndWait(0, 0): the flare's light out ($68B0 bclr #0,$A2; $68D2 clr.l $184), then the view
         // fades to black one step a blank ($194 = 0) and the visit waits for it. Those blanks count as play ($99
         // bit 7 stays set), so they are the inside's first time step - the one that carries the player past the
         // room's front edge ($42E6); without them he is still on the door line and put straight back out.
-        // A lit flare ($A2 bit 0) first runs a one-step fade ($68B8-$68C8: $196 = 0 steps, done at its first blank).
+        // A lit flare ($A2 bit 0) first runs a one-step fade ($68B0-$68C8): its flag is cleared first, so FadeDirection takes
+        // the hour's light ($18E) for the way - one step down when that is under the level now, else one up (level 16 for
+        // a blank by day, as the original) - with $196 = 0 steps, done at its first blank; then the fade proper from there.
         // After the fade, the A500 spends real time at $4760-$4772 (EnterInteriorAndSetBounds, SpawnInterior, the
         // room drawn into the backdrop) with the screen black; those blanks count too. The port has no CPU time,
         // so it waits them here: the original's enter_building recordings (all at 09:00, fade 14) take 31 / 30 / 34
         // ticks from the touching pass to the first inside pass (Hunter / Missions / Action) where the port took
         // 14 + 1 - RoomSetUpBlanks is Hunter's 16 (the rooms differ by a few blanks: 15 / 19 in the other two).
-        _visitWait = FadeLevel + ((s.Flags0A2 & 1) != 0 ? 1 : 0) + RoomSetUpBlanks;
-        s.Flags0A2 &= 0xFE;                                                // the port clears the flare itself (the +1 blank above is $68B8's
-        s.Light184 = 0;                                                    // one-step flare fade, so the engine takes the plain branch)
-        Fade.FlareOn = false;
-        Fade.FadeToAndWait(0, 0);                                          // $4758: the view down to black, a step a blank, waited
+        var flare = (s.Flags0A2 & 1) != 0;
+        var from = flare ? FadeLevel + (Fade.FadeTarget < FadeLevel ? -1 : 1) : FadeLevel;   // the level the fade proper starts from
+        _visitWait = (flare ? 1 : 0) + from + RoomSetUpBlanks;             // the flare's blank, then a blank a step down to black
+        s.Flags0A2 &= 0xFE;                                                // $68B0 bclr #0,$A2 (the engine's own copy: Fade.FlareOn, cleared there)
+        s.Light184 = 0;                                                    // $68D2 clr.l $184
+        Fade.FlareOn = flare;
+        Fade.FadeToAndWait(0, 0);                                          // $4758: the flare's step, then the view down to black, a step a blank, waited
         _visitInto = b;
         // tests replaying the original put its blanks in themselves (ManualResume): no wait on top of them
         if (_visitWait == 0 || ManualResume) EndVisitWait();
@@ -89,7 +114,7 @@ public sealed partial class Play
     /// <summary>A visit is waiting for its fade to black ($4758, $6952 WaitFade): no pass runs, the blanks
     /// count. The frame loop (GameView, GameStep) runs only VerticalBlank meanwhile. In the demo, also
     /// while the pass waits for its pace word (Demo.PaceHeld), PlayStart's fade and a quit's StopPlay blanks.</summary>
-    public bool Waiting => _visitInto is not null || _playStarting || _ending > 0 || Demo.PaceHeld(State);
+    public bool Waiting => _visitInto is not null || _leavingBuilding || _playStarting || _ending > 0 || Demo.PaceHeld(State);
 
     // one blank of the visit's wait: the engine steps FadeToAndWait's fade itself (Fade.Blank in
     // VerticalBlank, $69B2 at $194 = 0: a step every blank, the level down by one); the port counts
@@ -121,7 +146,7 @@ public sealed partial class Play
     {
         if (!_refused) return;
         _refused = false;
-        Buildings.PlaceAtDoor(State);
+        Buildings.PlaceAtDoor(State, VisitPlayer);
     }
 
     // $4758-$4768: the way in
@@ -196,7 +221,7 @@ public sealed partial class Play
     void AfterInteriorPass()
     {
         var s = State;
-        if ((s.Flags0A5 & 0x20) != 0) Buildings.PlaceAtDoor(s);              // $47A8-$47B0
+        if ((s.Flags0A5 & 0x20) != 0) Buildings.PlaceAtDoor(s, VisitPlayer); // $47A8-$47B0
         if (s.InsideView) return;                                            // $47B4 bne: the loop goes on
         var b = s.Entities.All[s.BuildingSlot];                              // $4774
         b.SetW(0x24, s.SavedModel155C);                                      // $4778
@@ -207,7 +232,31 @@ public sealed partial class Play
         p.B[0x20] = 0;                                                       // $478C sf $270
         p.B[9] &= 0xDF;                                                      // $4790 bclr #5,$259
         s.Distance = s.SavedDistance;                                        // $4796
-        Buildings.SaveInterior(s);                                           // $47A0 $4982
+        if (ManualResume) { LeftBuilding(); return; }                        // (tests put the fade's blanks in themselves)
+        Fade.FadeOut(0);                                                     // $479A-$479C FadeOut(0): the room down to black, a step a blank, waited
+        // THE ATTRACT DEMO follows its recording blank for blank, and the recording's fade here was as long as the light of
+        // ITS hour (it starts at 09:00); a demo started at another hour (DEMO AFTERNOON) waits that many blanks, not its own
+        _leaveBlanks = s.DemoMode ? s.Panel.DaylightAt(s.Hour - (_demoStartHour ?? 9) + 9) : -1;
+        if (Fade.FadeActive || _leaveBlanks > 0) _leavingBuilding = true;    // ($6952 WaitFade: no pass runs meanwhile - Waiting; VerticalBlank ends it)
+        else LeftBuilding();                                                 // already black: nothing to wait for
+    }
+
+    // the way out's fade to black is running ($479C FadeOut, waited): the room stays on screen, going dark
+    bool _leavingBuilding;
+    int _leaveBlanks = -1;                                                   // the demo: blanks of that wait still to come (-1: until the fade is over)
+    int? _demoStartHour;                                                     // the demo: the hour its clock showed at its first blank
+
+    // one blank of the way out's wait
+    void LeaveWaitBlank()
+    {
+        if (_leaveBlanks >= 0 ? --_leaveBlanks <= 0 : !Fade.FadeActive) LeftBuilding();
+    }
+
+    // $47A0-$47A4 once the fade is over: the room's records saved, then $252A
+    void LeftBuilding()
+    {
+        _leavingBuilding = false;
+        Buildings.SaveInterior(State);                                       // $47A0 $4982
         _interior = false;
         if (!ManualResume) ResumeAfterBuilding();                            // $47A4 bra $252A
     }
@@ -224,7 +273,7 @@ public sealed partial class Play
         View.Clear();                                                        // $2540 ClearViewWait: the buffer the last inside pass drew
         Blanks = 1;
         LastTicks = 1;
-        Fade.SnapTo(0);                                                      // $479C FadeOut, waited - compressed (Fade.cs's SnapTo doc)
+        Fade.SnapTo(0);                                                      // (black already after the way out's fade; a test's own blanks: put there)
         _lastFadeTarget = -1;                                                // $252A -> $255A: FadeToLight(2) at the next blank
     }
 
@@ -255,10 +304,10 @@ public sealed partial class Play
         _drawsA = false;                                                     // the next pass draws into A
         s.Log.BuildMarks(s.Terrain);
         Objects.InitialAnim(_d.Main).CopyTo(s.Anim, 0);
-        s.Panel.SetUp(s);
-        Buildings.PlaceAtDoor(s);
+        (VisitPlayer == 0 ? s.Panel : s.Panel2 ?? s.Panel).SetUp(s, VisitPlayer);
+        Buildings.PlaceAtDoor(s, VisitPlayer);
         Store.Close(s, s.StoreK);
-        Items.Carried(s);
+        Items.Carried(s, VisitPlayer);
         Vehicles.LoadWeapon(s, s.Entities.All[VisitPlayer]);
         Mode = PlayMode.Play;
         PlayStartFade();                                                     // $251A-$2560: play begins once it is over

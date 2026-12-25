@@ -198,6 +198,18 @@ public static class Bindings
         return new(up, down, left, right, _rightShift || Pad2Held(JoyButton.A));
     }
 
+    /// <summary>Player 2's play keys, fixed as his movement is: End gets out of a vehicle, Delete takes the next weapon, Insert plants a
+    /// knocker; on the second gamepad B, Y and X. The raw key, -1 for any other button of his gamepad (not player 1's to act
+    /// on), null when the event is not his.</summary>
+    public static int? Pressed2(InputEvent e) => e switch
+    {
+        InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.End } => 0x40,
+        InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Delete } => 0x44,
+        InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.Insert } => Refinery.KnockerKey,
+        InputEventJoypadButton { Pressed: true, Device: 1 } b => b.ButtonIndex switch { JoyButton.B => 0x40, JoyButton.Y => 0x44, JoyButton.X => Refinery.KnockerKey, _ => -1 },
+        _ => null,
+    };
+
     public static (bool Out, bool In) Zoom() => Settings.Players == 2
         ? (KeyHeld((int)Key.Pageup) || PadHeld(PadOf(ZoomOut)), KeyHeld((int)Key.Pagedown) || PadHeld(PadOf(ZoomIn)))
         : (IsDown(ZoomOut), IsDown(ZoomIn));

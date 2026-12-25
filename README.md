@@ -65,8 +65,8 @@ The settings menu is grouped into pages:
 - Picture: TV look, fullscreen, brightness, text size
 - 3D world: the 3D world on or off, 3D sharpness, anti-aliasing, view distance
 - Looks: ground, sky, sea, model colours, see-through glass, shadows, explosions, animation, sharks and subs
-- Game: more objects and a living world, finer ground, ground seed, vehicle handling, vehicle exit side, hit boxes
-  (small bullets, or every box turned with its thing)
+- Game: more objects and a living world, finer ground, ground seed, vehicle handling, vehicle exit side, drone auto-add
+  (what a drone sees round you goes into your log book), hit boxes (small bullets, or every box turned with its thing)
 - Sound: Amiga filter, extra sound effects and voices
 - Controls: keys, stick steering, message log, pause in background
 - Title screen: demo camera and world

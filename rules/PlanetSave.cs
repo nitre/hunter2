@@ -108,7 +108,7 @@ public static class PlanetSave
 public sealed partial class Planet
 {
     /// <summary>Passes till the next worm rises (for a save).</summary>
-    public int WormAway => _wormAway;
+    public int WormAway => Math.Min(WormsCome, 3) << 14 | Math.Min(_wormAway, 0x3FFF);   // with the worms risen so far in its top two bits (0 in a save from before they were counted)
 
     /// <summary>Refinery: a save from before each harvester kept its own load holds one shared load (the spice word's low
     /// half). It goes to the player's harvester when he is in one, else into byte $0F of the first harvester record on the
@@ -132,6 +132,21 @@ public sealed partial class Planet
 
     /// <summary>A save's planet back over the freshly built one (StartState.For): every grown face's records in place of the
     /// planted ones, the harvest and the worms, then the face the game was on - entered where the player stands.</summary>
+    /// <summary>Refinery: a save from before the refinery stood on the sand has none on its sand face (and no runner or
+    /// flapper beside the start): they are put there as a new game has them. Told by the refinery itself - it never moves
+    /// and nothing takes it away, so a face without one was saved before there was one.</summary>
+    void OldRefinery()
+    {
+        if (Array.Find(Faces, f => f.Sand is not null) is not { } face) return;
+        var things = Spice.ByTheStart(face.Sand!, face.Ground, _s.Data.Main);
+        var (k0, k1) = (things[1].Rec[0], things[1].Rec[1]);                 // the refinery's record kind
+        for (var at = 0; at + 16 <= face.Grid.Length; at += 16)
+            if (face.Grid[at] == k0 && face.Grid[at + 1] == k1) return;
+        if (face.Overflow.Values.Any(list => list.Any(rec => rec[0] == k0 && rec[1] == k1))) return;
+        if (Current == face.Index && _s.Entities.All.Any(e => e.Alive && e.W(4) == Refinery.StoreType)) return;   // live: he stands by it
+        foreach (var (rec, _, _) in things) StartState.StoreRecord(face.Grid, face.Overflow, rec);
+    }
+
     public void Restore(SavedPlanet saved)
     {
         foreach (var f in saved.Faces)
@@ -143,6 +158,7 @@ public sealed partial class Planet
             face.FuelLow.Clear(); foreach (var (k, v) in f.FuelLow) face.FuelLow[k] = v;
             face.Overflow.Clear(); foreach (var (k, v) in f.Overflow) face.Overflow[k] = v;
         }
+        OldRefinery();
         OldSharedLoad(saved.Spice & 0xFFFF);
         _s.SpiceBank = saved.Spice >> 16 & 0x7FFF;
         Knockers.Clear();
@@ -160,7 +176,7 @@ public sealed partial class Planet
             for (var i = 0; i < Faces.Length; i++) if ((open >> i & 1) != 0) Open.Add(i);
         }
         WormMeals = saved.WormMeals;
-        _wormAway = saved.WormAway;
+        (_wormAway, WormsCome) = (saved.WormAway & 0x3FFF, saved.WormAway >> 14 & 3);
         Worm = saved.Worm is { } w ? Sandworm.Load(w) : null;
         Departing = saved.Departing is { } d ? Sandworm.Load(d) : null;
         if (saved.Current != WorldFace && saved.Current < Faces.Length)

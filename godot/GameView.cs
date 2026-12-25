@@ -170,7 +170,7 @@ public partial class GameView : Node2D
             else if (Settings.GroundSeed == "last" && Settings.LastGroundSeed >= 0) groundSeed = (ushort)Settings.LastGroundSeed;
             GD.Print($"HUNTER: ground seed {groundSeed?.ToString() ?? "the world's"}, relief {FineGround.Reliefs[Math.Clamp(Settings.GroundRelief, 0, FineGround.Reliefs.Count - 1)].Name}");
         }
-        play = loaded is null ? new Play(d, mode, soldier: soldier, fullerWorld: fuller, players: Settings.Players, maths32: Settings.Maths32, finerGround: demo ? 0 : Settings.FinerGround, fixSpikes: Settings.FixSpikes, groundSeed: groundSeed, relief: Settings.GroundRelief, planet: !demo && Settings.Planet && Settings.Renderer == "3d", scrTrack: scrTrack, sandIsland: sandIsland) { AnimEveryBlanks = A500PassBlanks }   // ENHANCEMENT: the fuller world, the player's new games only - a demo is a new game too and plays its authored world; a loaded game's grid is the saved one; players = 2 spawns the second soldier (mp_two_soldiers)
+        play = loaded is null ? new Play(d, mode, soldier: soldier, fullerWorld: fuller, players: Settings.Players, maths32: Settings.Maths32, finerGround: demo ? 0 : Settings.FinerGround, fixSpikes: Settings.FixSpikes, groundSeed: groundSeed, relief: Settings.GroundRelief, planet: !demo && Settings.Planet && Settings.Renderer == "3d", scrTrack: scrTrack, sandIsland: sandIsland, commander: sandIsland && !demo && Settings.Players == 1 && Settings.Renderer == "3d", mission: Settings.Mission) { AnimEveryBlanks = A500PassBlanks }   // ENHANCEMENT: the fuller world, the player's new games only - a demo is a new game too and plays its authored world; a loaded game's grid is the saved one; players = 2 spawns the second soldier (mp_two_soldiers)
                               : new Play(d, loaded) { AnimEveryBlanks = A500PassBlanks };
         if (demo) Rules.Demo.Start(play.State);                                        // RunDemo $22D6
         ScrDrive.League = scrTrack >= 0 && ScrLeagueRun.Race is not null && ScrLeagueRun.League.Super ? 1 : 0;   // STUNTIN: the league's car values
@@ -288,9 +288,11 @@ public partial class GameView : Node2D
         play.A500Pace = !demo && Settings.A500Pace;                            // ENHANCEMENT (A500 PACE): once-a-pass rules at the A500's pace; never the attract demo
         play.FarView = !demo && Settings.FarView && Settings.Renderer != "3d";   // ENHANCEMENT: the farther ground and object view - never in the demo (it keeps far things live: the recording lost its way at pass 2432, DemoTests); the flat picture's row only - with the 3D world its row is hidden (SettingsMenu.Shown), so a saved FAR no longer changes the game unseen (it widens the in-view box, Objects $4216, and so what is written back)
         play.Maths32 = Settings.Maths32; play.StraightMoves = !demo && Settings.StraightMoves; play.LeaveBehind = !demo && Settings.LeaveBehind; play.EarlyHqBack = Settings.EarlyHqBack; play.BoatsAlongShore = !demo && Settings.BoatsAlongShore;                             // ENHANCEMENT: the upgrade's 32-bit maths, every play (game and demo)
-        play.RoomyMemory = Settings.RoomyMemory || Settings.MoreObjects || (fuller > 0);   // more objects needs it too: without it a full cell's records are freed unstored at a save or quit (WriteBackAllIfOnFoot)   // ENHANCEMENT: the lifted memory squeezes, every play (game and demo); a fuller world needs them - its full cells would keep far things live for ever
-        play.MoreObjects = Settings.MoreObjects || fuller > 0;   // ENHANCEMENT: more live things and a bigger live area; a fuller world needs the room (its busiest 2x2 holds up to 32 records, the original has 29 free slots). The demo too since far-held things wake afresh (DemoTests keeps it on course)
+        play.RoomyMemory = Settings.RoomyMemory || Settings.MoreObjects || (fuller > 0) || play.State.Commander;   // more objects needs it too: without it a full cell's records are freed unstored at a save or quit (WriteBackAllIfOnFoot)   // ENHANCEMENT: the lifted memory squeezes, every play (game and demo); a fuller world needs them - its full cells would keep far things live for ever
+        play.MoreObjects = Settings.MoreObjects || fuller > 0 || play.State.Commander;   // (the command game: a base, its machines, their targets and shells need the room)   // ENHANCEMENT: more live things and a bigger live area; a fuller world needs the room (its busiest 2x2 holds up to 32 records, the original has 29 free slots). The demo too since far-held things wake afresh (DemoTests keeps it on course)
         play.LivingWorld = demo ? fuller >= 4 : Settings.LivingWorld;           // ENHANCEMENT: LIVING WORLD - the player's games (new or loaded); the demo only in the wild cut (its recorded steering would lose the way)
+        play.DroneLog = !demo && Settings.DroneLog;                              // ENHANCEMENT (DRONE AUTO-ADD): never the attract demo
+        play.State.DroneMapRows = DroneMapRows();                                // ENHANCEMENT (3D VIEW DISTANCE): the drone's map follows it; a picture, so the demo's too
         play.MessageLog = Settings.MessageLog;                                   // ENHANCEMENT: the scroll-back message window, every play (game and demo)
         play.Graves = Settings.Graves;                                           // ENHANCEMENT: graves on paid deaths, every play (game and demo)
         play.VultureGraves = Settings.VultureGraves;                             // ENHANCEMENT: a new grave draws its vulture pair, every play (game and demo)
@@ -1899,8 +1901,22 @@ public partial class GameView : Node2D
     /// <summary>The camera distance and lift the on-screen picture uses: the game's own.</summary>
     (int Distance, short Lift) ViewDistanceNow() => (play.State.Distance, play.State.Lift);
 
+    /// <summary>The rows the drone's map is scaled for: the 3D VIEW DISTANCE, the original's 7 without the 3D world.</summary>
+    static int DroneMapRows() => Settings.Renderer == "3d" ? Settings.ViewDistance : 7;
+
     void Real3DFrame()
     {
+        (Hunter.Rules.ViewDistance.Turn Turn, int Rows)? overSees = null;    // Wormie's overhead view: its camera, and the ground and things it sees
+        if (overheadOn)
+        {
+            real3d!.Free = new FreeCamera(overView.Eye, (float)overView.Yaw, (float)overView.Pitch);
+            if (play.State.Commander)                                // the command game: the player's own record is not drawn
+            {
+                var hidden = play.State.Entities.All[0];
+                (real3d.Gpu.NearCamera, real3d.Gpu.HideSelf) = ((hidden.UW(0x4A), hidden.UW(0x4E), 24), true);
+            }
+            overSees = Overhead.Cover(overView, play.State.Ground);
+        }
         if (liveCam is { } held) real3d!.Free = held;               // HUNTER_LIVE's cam: over the game's and cinema's cameras
         // Q / E: the card's view window and in-view marks follow the turned eye (Real3DView.Frame's own View3D.Eye)
         Hunter.Rules.ViewDistance.Turn? TurnedView(Camera c) => real3d!.Yaw == 0 ? null
@@ -1998,8 +2014,8 @@ public partial class GameView : Node2D
         real3d.Gpu.RealShadows = play.OwnShadows && !(inCar && !Demo && ScrTrack >= 0 && (inHisCar || !scrDriven));
         play.WithInBetweenPoses(() => WithPose(() =>                                    // the card reads the records itself: at their in-between places, as the camera
             real3d!.Gpu.Update(play.State.Entities, play.State.Anim, inside, shell, play.State.Models.Buf, play.State.DebrisPos, real3d.Gpu is { Ready: true } ? WithWorm(play.StoredLooks()) : null,
-                play.State, Settings.SunShading, play.OwnShadows, Settings.ViewDistance, play.PictureCamera ?? play.State.Camera,
-                real3d.Viewport.Size.X / (double)Real3DView.Across(gpuScaleX), Settings.CardPieces, Settings.GroundCuts, TurnedView(play.PictureCamera ?? play.State.Camera), clock,
+                play.State, Settings.SunShading, play.OwnShadows, overSees?.Rows ?? Settings.ViewDistance, play.PictureCamera ?? play.State.Camera,
+                real3d.Viewport.Size.X / (double)Real3DView.Across(gpuScaleX), Settings.CardPieces, Settings.GroundCuts, overSees?.Turn ?? TurnedView(play.PictureCamera ?? play.State.Camera), clock,
                 play.AnimFraction, Settings.OwnColours, Settings.SeeThroughGlass)));                 // SMOOTH PARTS: the step's fraction, the card slides the moving parts across it
         if (real3d is not null)                                      // STUNTIN's racers: the rows the original's physics drives (their next upload)
         {
@@ -2089,7 +2105,7 @@ public partial class GameView : Node2D
         scrCameraPlaced = false;
         real3d!.Frame(play.PictureCamera ?? play.State.Camera, ViewDistanceNow().Distance, ViewDistanceNow().Lift, inside ? shell : 0, inside, play.State.Horizon1518, raw,
             play.SkySteps,                                                                  // SKY: SMOOTH - the stepped full-colour bands
-            shownFace == ScrIsland.Face ? 0 : Settings.Haze, shownFace == ScrIsland.Face ? 1e6f : Hunter.Rules.ViewDistance.FarEdge(Hunter.Rules.ViewDistance.TurnedRows(play.State.Ground, Settings.ViewDistance)), Settings.LivingSea, clock / 50f, Settings.GroundPattern, Settings.Clouds, Settings.SeaCycling, Settings.SkyTime);   // SKY's time of day   // HAZE (none on Stuntin's face, nor a far edge: its whole island is drawn under its whole track), to the drawn ground's far edge (FAR VIEW's deeper patch at ORIGINAL); SEA
+            shownFace == ScrIsland.Face ? 0 : Settings.Haze, shownFace == ScrIsland.Face ? 1e6f : Hunter.Rules.ViewDistance.FarEdge(Hunter.Rules.ViewDistance.TurnedRows(play.State.Ground, overSees?.Rows ?? Settings.ViewDistance)), Settings.LivingSea, clock / 50f, Settings.GroundPattern, Settings.Clouds && !overheadOn, Settings.SeaCycling, Settings.SkyTime);   // SKY's time of day   // HAZE (none on Stuntin's face, nor a far edge: its whole island is drawn under its whole track), to the drawn ground's far edge (FAR VIEW's deeper patch at ORIGINAL); SEA
         if (checkFeed && real3d!.Gpu is { Ready: true } && play.SmoothWillDraw && play.PictureCamera is { } picCam)   // Ready: the card only holds a real upload once its first Update ran
         {                                                                          // after SmoothPicture: the picture's camera and the card's upload are both this frame's
             var (x, y, z) = real3d.Gpu!.PlayerPlace;
@@ -2417,6 +2433,7 @@ public partial class GameView : Node2D
         // (WaitClick $AC84). In play only the left one acts (Play.Click's fire).
         // $D4 & $12 held: WaitItemClick takes a press instead of hovering, and the map shows a filter
         // until both buttons are up again ($3D3C WaitButtonsUp, Play.ButtonUp)
+        if (overheadOn && !MenuUp && play.Mode == PlayMode.Play && OverheadInput(e)) return;   // Wormie's overhead view: its picks and orders
         if (e is InputEventMouseButton { ButtonIndex: MouseButton.Left or MouseButton.Right } held)
         {
             if (held.Pressed) play.ButtonDown = true;
@@ -2430,6 +2447,12 @@ public partial class GameView : Node2D
             var g = ToGame(GetViewport().GetMousePosition());
             Click((int)g.X, (int)g.Y);
             return;
+        }
+        // ENHANCEMENT (DRONE AUTO-ADD): the log book's pages - the wheel, Page Up / Page Down
+        if (play.Mode == PlayMode.Screen && play.Screens.Routine == 0xD2EC && !MenuUp)
+        {
+            if (e is InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.WheelUp or MouseButton.WheelDown } lw) { play.TurnLogPage(lw.ButtonIndex == MouseButton.WheelUp ? -1 : 1); return; }
+            if (e is InputEventKey { Pressed: true, PhysicalKeycode: Key.Pageup or Key.Pagedown } lk) { play.TurnLogPage(lk.PhysicalKeycode == Key.Pageup ? -1 : 1); return; }
         }
         // ENHANCEMENT (message_log): the wheel over the message window (game x 8-311, rows 181-198
         // - the panel's rows 41-58, the same mapping a click uses) and Page Up / Page Down in play
@@ -2455,6 +2478,8 @@ public partial class GameView : Node2D
         if (e is InputEventKey { Pressed: true, Echo: false } nk && diskStage == DiskStage.Name) { DiskKey(nk); return; }
         if (e is InputEventKey { Pressed: true, Echo: false } dk && settingsDebug) { DebugKey(dk); return; }   // the DEBUG page: the keys type the note (Esc alone is BACK), nothing else sees them
         if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F1 }) { ToggleHelp(); return; }  // F1 does nothing in the original's play
+        if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.O } && !MenuUp && play.Mode == PlayMode.Play && !play.State.Commander && (overheadOn || OverheadCan))
+        { OverheadSet(!overheadOn); return; }                    // Wormie: O, the overhead view and back
         // easy_saves: F5 quick saves to file 22, F4 loads it back (F9 is taken: pause on focus loss)
         // (not in a Stuntin' race)
         if (e is InputEventKey { Pressed: true, Echo: false, PhysicalKeycode: Key.F5 } && Settings.EasySaves && ScrTrack < 0) { QuickSave(); return; }
@@ -2466,6 +2491,7 @@ public partial class GameView : Node2D
             play.KeyDownBeforePlay((byte)early.Raw, (e as InputEventKey)?.ShiftPressed ?? false);   // only 'p' acts
             return;
         }
+        if (play.State.Players > 1 && Bindings.Pressed2(e) is { } raw2) { if (raw2 >= 0) play.KeyDown((byte)raw2, n: 1); return; }   // player 2's own keys
         if (Bindings.Pressed(e) is { } action)
         {
             // the physical key, so shift does not change the key code: input.md's table is the
@@ -2597,7 +2623,7 @@ public partial class GameView : Node2D
         Frame();
         // a pass that opened a screen (the log book, the drone's view, the map) frees the captured mouse now, not at the
         // next frame's start: a click in between was read at the play pointer and missed (the agent playtest's first clicks)
-        if (!scripted) PlayMouse();
+        if (!scripted && !IsQueuedForDeletion()) PlayMouse();          // (not a view that just handed over to the title: it would capture the mouse under the title)
     }
 
     /// <summary>Checks: HUNTER_SAVE_STATE=blank|file saves the whole game state (SaveState) on the first frame in play at or
@@ -2634,6 +2660,7 @@ public partial class GameView : Node2D
         }
         StateSaveLoad();
         if (ScrTrack >= 0 && ScrLeagueRun.Over(play.State)) { QuitToTitle?.Invoke(AfterGame.Menus); return; }   // STUNTIN': the race done, back to the league
+        if (Refinery.Over(play.State)) { QuitToTitle?.Invoke(AfterGame.Menus); return; }   // Wormie with two players: won, back to the menus
         if (!scripted) { TrackMouse(); Hover(); }   // $C77C: the pointer moves every blank
         play.HasSecondView = false;                            // mp_views: true again only if his pass draws this frame
         var rgb = frame;
@@ -2644,6 +2671,7 @@ public partial class GameView : Node2D
         if (real3d is not null) real3d.Viewport.RenderTargetUpdateMode = SubViewport.UpdateMode.Disabled;   // nor draws it unseen (Real3DFrame turns it back on)
         if (panelGpu is not null) panelGpu.Visible = false;           // (and the card's panel)
         if (mapMarks is not null) mapMarks.Visible = false;           // (and its overlay map)
+        if (overOverlay is not null) overOverlay.Visible = false;     // (and the overhead view's marks)
         if (real3d is not null && !scripted)                         // NEW, not the original: Q / E turn the 3D view
         {                                                            // round the player (1.8 degrees a frame), Z back to north
             if (Input.IsKeyPressed(Key.Q)) real3d.Yaw += Mathf.Pi / 100;
@@ -2694,6 +2722,8 @@ public partial class GameView : Node2D
             var (zoomOut, zoomIn) = scripted ? (scriptZoomOut, scriptZoomIn) : JoystickInput.Zoom();
             var lean = scripted ? scriptLean : JoystickInput.Lean();   // STICK STEERING: the pad stick's sideways lean in 16ths (the rules ignore it unless the setting is on; a script's lean verb)
             if (quickPick.Open) { j = default; lean = 0; (zoomOut, zoomIn) = (false, false); }   // choosing: the soldier stands still
+            if (play.State.Commander && !overheadOn && play.Mode == PlayMode.Play) OverheadSet(true);   // the command game: the overhead view from the first frame
+            if (overheadOn) { if (play.Mode == PlayMode.Play) OverheadStep(j, zoomOut, zoomIn); j = default; lean = 0; (zoomOut, zoomIn) = (false, false); }   // overhead: the stick slides the view
             try
             {
                 var held = SlowmoHold();                                 // HUNTER_SLOWMO: a picture between two blanks, no blank, no pass
@@ -2922,11 +2952,11 @@ public partial class GameView : Node2D
     /// <summary>The screen row the pointer is drawn at: in play the panel's (140 + its row), on a screen the mouse's.
     /// ENHANCEMENT: in the attract demo it is drawn at the screen's bottom edge, out of the way - the
     /// picture only, the game's own pointer is untouched.</summary>
-    int PointerRowDrawn() => play.Mode != PlayMode.Play ? mouseY : Demo ? 199 : Math.Max(mouseY, Play.PanelTop);
+    int PointerRowDrawn() => play.Mode != PlayMode.Play ? mouseY : Demo || overheadOn && mouseY < Play.PanelTop ? 199 : Math.Max(mouseY, Play.PanelTop);
 
     bool PlayMouse()
     {
-        var want = play.Mode == PlayMode.Play && !MenuUp && !scripted && !split && GetWindow().HasFocus();
+        var want = play.Mode == PlayMode.Play && !MenuUp && !scripted && !split && !overheadOn && GetWindow().HasFocus();
         if (want != relativeMouse)
         {
             relativeMouse = want;
@@ -2987,6 +3017,7 @@ public partial class GameView : Node2D
     void Hover()
     {
         if (options is not null || confirm is not null || DiskUp) return;
+        if (overheadOn && play.Mode == PlayMode.Play) { play.Mouse(mouseX, Math.Max(1, ClickY(mouseY))); return; }   // overhead: the free pointer crossing the panel's top row opens no item table
         play.Mouse(mouseX, ClickY(mouseY));
     }
 
@@ -3355,7 +3386,7 @@ public partial class GameView : Node2D
             case "ground_cuts": Settings.GroundCuts = label == "2X" ? 2 : label == "4X" ? 4 : label == "8X" ? 8 : label == "16X" ? 16 : label == "32X" ? 32 : 1; break;   // read every frame
             case "haze": Settings.Haze = label == "BANDS" ? 1 : label == "FINE" ? 2 : 0; break;             // read every frame
             case "living_sea": Settings.LivingSea = label != "ORIGINAL"; Settings.SeaCycling = label == "CYCLING"; break;                               // read every frame
-            case "view_distance": Settings.ViewDistance = label == "ORIGINAL" ? 7 : label == "ALL" ? 0 : int.Parse(label); break;   // read every frame
+            case "view_distance": Settings.ViewDistance = label == "ORIGINAL" ? 7 : label == "ALL" ? 0 : int.Parse(label); if (play is not null) play.State.DroneMapRows = DroneMapRows(); break;   // read every frame; the drone's map from the next look on
             case "own_shadows": Settings.OwnShadows = label is "MORE" or "REAL"; Settings.RealShadows = label == "REAL"; if (play is not null) play.OwnShadows = Settings.OwnShadows; break;   // handed to the RUNNING play (Objects.cs:341; needs the sun - none at night/indoors)
             case "renderer": Settings.Renderer = label == "ON" ? "3d" : "software"; break;   // the next start builds the 3D view with it (Restart)
             case "gpu_scale": Settings.GpuScale = label switch { "1X" => 1, "2X" => 2, "4X" => 4, _ => 0 }; break;   // FollowScale applies it
@@ -3378,6 +3409,7 @@ public partial class GameView : Node2D
             case "far_view": Settings.FarView = label == "FAR"; if (play is not null) play.FarView = Settings.FarView; break;               // handed to the RUNNING play: draw bounds only, nothing is sized by it
             case "graves": Settings.Graves = label != "NONE"; Settings.VultureGraves = label == "WITH VULTURES"; if (play is not null) { play.Graves = Settings.Graves; play.VultureGraves = Settings.VultureGraves; } break;   // read at the next paid death / new grave
             case "a500_filter": Settings.A500Filter = label == "A500"; Audio.ApplyFilter(Settings.A500Filter); break;  // the filter itself, at once - F6's own call (Main.cs:127)
+            case "drone_log": Settings.DroneLog = label == "ON"; if (play is not null && !play.State.DemoMode) play.DroneLog = Settings.DroneLog; break;   // the next look on
             case "message_log": Settings.MessageLog = label == "ON"; if (play is not null) play.MessageLog = Settings.MessageLog; break;   // handed to the RUNNING play: lines from now on are kept
             case "pause_on_focus_loss": Settings.PauseOnFocusLoss = label == "ON"; break;
             case "fullscreen":                                        // applies at once
@@ -3452,6 +3484,7 @@ public partial class GameView : Node2D
         "graves" => !Settings.Graves ? "NONE" : Settings.VultureGraves ? "WITH VULTURES" : "SHOWN",
         "a500_filter" => Settings.A500Filter ? "A500" : "A1200",
         "message_log" => Settings.MessageLog.OnOff(),
+        "drone_log" => Settings.DroneLog.OnOff(),
         "pause_on_focus_loss" => Settings.PauseOnFocusLoss.OnOff(),
         "fullscreen" => Settings.Fullscreen.OnOff(),
         "text_size" => Settings.TextSizeIndex switch { 1 => "LARGE", 2 => "EXTRA LARGE", _ => "NORMAL" },

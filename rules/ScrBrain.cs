@@ -512,10 +512,20 @@ public sealed class ScrBrain
     /// car arriving with them raised runs up a steep leaf (a hard hit) and lands hard past it. From BridgeLook pieces before
     /// it, the phase the leaves will have when the car gets there at its speed (they step one a pass while free) is worked
     /// out; with them higher than BridgeLow then, the car eases off (arriving later). Held raised by the other car, it stays
-    /// short of piece HoldFrom (a computer car there keeps a held bridge held). Null: no limit.</summary>
-    static int? BridgeWait(ScrRoad road, ScrBridge bridge, int strip, int piece, int speed, int limit)
+    /// short of piece HoldFrom (a computer car there keeps a held bridge held). THE MOMENT IS CHOSEN ONCE (_bridgeDue, the
+    /// phase the leaves will be at): the first lowest one the car reaches at the speed it has when its speed has settled - not
+    /// at its piece's limit, which on the climb to the bridge it may never get (a moment counted on and missed is braked for
+    /// too late) - and held to; given up only when it has passed or would need more than the limit. Null: no limit.</summary>
+    int? BridgeWait(WorldState s, ScrRoad road, ScrBridge bridge, int strip, int piece, int speed, int limit)
     {
-        if (piece >= ScrBridge.First || piece < ScrBridge.First - BridgeLook) return null;
+        var settled = _probe;                                                // (a trial's copy: the speed it is set to)
+        if (!_probe)
+        {
+            settled = _bridgeSpeeds.Count == BridgeSettle && speed <= _bridgeSpeeds.Peek();   // no faster than BridgeSettle passes ago
+            _bridgeSpeeds.Enqueue(speed);
+            if (_bridgeSpeeds.Count > BridgeSettle) _bridgeSpeeds.Dequeue();
+        }
+        if (piece >= ScrBridge.First || piece < ScrBridge.First - BridgeLook) { _bridgeDue = -1; return null; }
         var n = road.Sections.Count;
         double to = 0, toHold = -1;
         for (int k = 0, i = strip; k < n && road.Piece[i] != ScrBridge.First; k++, i = (i + 1) % n)
@@ -529,16 +539,35 @@ public sealed class ScrBrain
             if (Low(bridge.Phase) || toHold < 0 || piece >= ScrBridge.HoldFrom) return null;   // waits for a raised one to be
             return (int)Math.Min(speed, toHold / BridgeStopIn);              // freed (past it, waiting would keep it held)
         }
-        // free: the leaves are lowest between phases $0F and $10 (of each $20); the first such moment the car can reach at
-        // its piece's limit, and the speed that gets it there then
-        var at = bridge.Phase & 0x1F;
-        for (var t = (0x0F - at + 0x20) % 0x20 + 0.5; t < 4 * 0x20; t += 0x20)
+        // free: the leaves are lowest between phases $0F and $10 (of each $20)
+        double Needed(double t) => to * WorldPerPassAt / t / 256;            // the speed byte that arrives in t passes
+        const double Aim = 0.5 + BridgeEarly;                                // the middle of the lowest pair of phases, less what it gains
+        if (_bridgeDue >= 0)
         {
-            var needed = to * WorldPerPassAt / t / 256;                       // the speed byte that arrives in t passes
-            if (needed <= limit) return (int)needed;
+            var left = (_bridgeDue - bridge.Phase) & 0xFF;                   // passes to the chosen moment (the phase steps one a pass)
+            if (left < 4 * 0x20 && Needed(left + Aim) <= limit) return (int)Needed(left + Aim) - BrakeSlack;
+            _bridgeDue = -1;                                                 // passed, or out of reach: choose again
         }
+        if (!settled) return null;                                           // still gathering speed: what it will have is not known yet
+        var at = bridge.Phase & 0x1F;
+        for (var t = (0x0F - at + 0x20) % 0x20; t < 4 * 0x20; t += 0x20)
+            if (Needed(t + Aim) <= Math.Min(limit, speed + 2))
+            {
+                _bridgeDue = (bridge.Phase + t) & 0xFF;
+                if (!_probe) Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} bridge due phase {_bridgeDue:X2} in {t} passes, {(int)Needed(t + Aim):X2} at {speed:X2} piece {piece}");
+                return (int)Needed(t + Aim) - BrakeSlack;
+            }
         return null;
     }
+    int _bridgeDue = -1;
+    readonly Queue<int> _bridgeSpeeds = new();
+    const int BridgeSettle = 4;
+    /// <summary>A car held to a limit rides this much over it (the brake comes on past limit + 2: Decide's down): the bridge's
+    /// timing asks for that much less. And it still gains BridgeEarly passes on the plan on the way (it follows the falling
+    /// speed down a little late): the moment aimed for is that much after the wanted one. Measured on one lap against each of
+    /// the 12 drivers: without the two it reached the bridge at phase 203 or 204 for a wanted 207 (the leaves' step 64 or 56
+    /// where the lowest is 32); with BrakeSlack alone 204; with both 207.</summary>
+    const int BrakeSlack = 2, BridgeEarly = 3;
     static bool Low(int phase) => (ScrBridge.Step(phase) / 8 - 4) <= BridgeLow;
     /// <summary>Pieces before the bridge the timing starts; the leaves' highest index (0 flat .. 15) still driven onto; a pass's
     /// way (world units) is carLocalVelocityZ / WorldPerPassAt; the world units a speed byte stops in (waiting short of
@@ -558,26 +587,34 @@ public sealed class ScrBrain
     // spike jump. A trial is run a few speeds a pass (RehearsePerPass), from the car as it was at the trigger, from the top down,
     // down to RehearseLow. A crest that is no listed jump is rehearsed from CrestFrom strips (a car leaves the road over it, and
     // a long descent costs a hard landing at any speed above a crawl); the table's limit there is the top speed tried.
-    int _plan = -1, _planListed, _planPiece = -1, _planAir, _planRestarts;
+    int _plan = -1, _planListed, _planPiece = -1, _planAir, _planRestarts, _planEnd = -1;
     /// <summary>Checks: HUNTER_SCR_REHEARSE=0 leaves the rehearsed run-up off (the piece limits alone).</summary>
     static readonly bool NoRehearse = Environment.GetEnvironmentVariable("HUNTER_SCR_REHEARSE") == "0";
     /// <summary>Checks: HUNTER_SCR_CRESTS=0 rehearses the listed jumps only, not the crests between them.</summary>
     static readonly int CrestFrom = Environment.GetEnvironmentVariable("HUNTER_SCR_CRESTS") == "0" ? 0 : 60;
     void PlanPass(WorldState s, ScrDrive drive, ScrRoad road, int strip, bool grounded, bool bridge)
     {
-        if (NoRehearse) return;
+        if (NoRehearse || !drive.Racing(road)) return;                       // (a race's first pass asks the driver before the car is set up for it)
         var n = road.Sections.Count;
         if (drive.Restarts != _planRestarts)                                 // put back on the crane: what was planned is for a car no longer there
         {
             _planRestarts = drive.Restarts;
             if (_plan >= 0 || _trial is not null) Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} plan for piece {_planPiece} dropped: restart");
-            (_plan, _planAir, _planPiece, _trial) = (-1, 0, -1, null);
+            (_plan, _planAir, _planPiece, _planEnd, _trial) = (-1, 0, -1, -1, null);
         }
         if (_plan >= 0)
         {
             var m = road.Steer.Count;
             var past = (road.Piece[strip] - _planPiece + m) % m;                // pieces the car is beyond the planned one
-            if (!grounded) _planAir++;
+            if (_planEnd >= 0)                                               // as far as its rehearsal ran - to where the copy came down, or, never off the road, to its last strip
+            {
+                if (grounded && (strip - _planEnd + n) % n < n / 2)
+                {
+                    Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} plan for piece {_planPiece} ended: past where its rehearsal ended");
+                    (_plan, _planAir, _planEnd) = (-1, 0, -1);
+                }
+            }
+            else if (!grounded) _planAir++;
             else if (_planAir >= 2) { _plan = -1; _planAir = 0; }
             else if (past is > 0 and <= 4)
             {
@@ -601,7 +638,7 @@ public sealed class ScrBrain
         }
         if (ahead < 0) { if (_plan < 0) _planPiece = -1; return; }
         // the draw bridge's leaves move (the copy leaves them still): not near them
-        var nearBridge = bridge && ahead >= ScrBridge.First - BridgeAway && ahead <= ScrBridge.Last + BridgeAway;
+        var nearBridge = bridge && ahead >= ScrBridge.First - BridgeLook && ahead <= ScrBridge.Last + BridgeAway;   // from where the timing starts: a copy slowed for the bridge runs on to it
         if (_plan >= 0 || !grounded || ahead == _planPiece || nearBridge || drive.Hanging || SpikeJumps(road).Contains(ahead)) return;
         _planPiece = ahead;
         var listed = crest ? Math.Min(Limits(road, bridge)[ahead] & 0x7F, 0x70) : road.Obstacles.First(o => o.Piece == ahead).Speed & 0x7F;
@@ -642,7 +679,7 @@ public sealed class ScrBrain
             var probe = Probe(t.Next, t.Listed);                             // the copy driven by this driver, set to the plan's speed
             results[t.Next] = drive.Rehearse(s, (c, x, y, z) => probe.Decide(s, x, y, z, c, false, t.Lap, [], false, null), t.From, RehearseLandings);
             var v = t.Next + RehearseStep;                                   // the speed above is now known with both neighbours
-            if (v <= listed && Soft(v) && Soft(v + RehearseStep) && Soft(v - RehearseStep)) chosen = v;
+            if (v <= listed && Soft(v) && Soft(v + RehearseStep) && (v == listed || Soft(v - RehearseStep))) chosen = v;   // (the listed speed: a held car rides at its limit or just over, never under)
         }
         if (chosen is null && t.Next < RehearseLow)
         {                                                                    // the lowest speed tried: its neighbour below is out of range
@@ -652,7 +689,7 @@ public sealed class ScrBrain
         }
         if (chosen is null && !over) return;                                 // more speeds next pass
         _trial = null;
-        if (chosen is { } pick && (pick < listed || JumpsInRun(road, ahead) >= RunBrake)) (_plan, _planListed, _planAir) = (pick, listed, 0);   // the listed speed itself needs no plan, except in a long run of jumps: braked to early
+        if (chosen is { } pick && (pick < listed || JumpsInRun(road, ahead) >= RunBrake)) (_plan, _planListed, _planAir, _planEnd) = (pick, listed, 0, results[pick] is { Land: >= 0 } to ? to.Land : results[pick].End);   // the listed speed itself needs no plan, except in a long run of jumps: braked to early
         Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} rehearsed piece {ahead} listed {listed:X2} chose {(chosen is { } c0 ? c0.ToString("X2") : "none")}: "
                           + string.Join(' ', results.OrderByDescending(r => r.Key).Select(r => $"{r.Key:X2}:{r.Value.Damage}{(r.Value.Off ? "off" : "")}/{r.Value.Air}@{Along(r.Value)}")));
     }
@@ -723,7 +760,7 @@ public sealed class ScrBrain
                                                                                                         // the start of the run-up (never raised; the caps above stay)
         if (_slip > 0) (limit, why) = (Math.Max(0, Math.Min(limit, _slipSpeed - SlipSlower)), "slip");   // slipping: $19 under its racing speed (the
                                                                                         // original's base speed; a straight's limit is none)
-        if (surface.Bridge is { } bridge && BridgeWait(road, bridge, strip, piece, speed, limit) is { } wait && wait < limit) (limit, why) = (wait, "bridge");
+        if (surface.Bridge is { } bridge && BridgeWait(s, road, bridge, strip, piece, speed, limit) is { } wait && wait < limit) (limit, why) = (wait, "bridge");
         if (piece != _limitPiece && !_probe)                                 // the trace: each new piece's limit and the rule it is from
             Console.WriteLine($"SCRTRACE {s.BlankCount} {Name} limit piece {_limitPiece = piece} {limit:X2} {why} at {speed:X2}");
         bool up = speed < limit, down = speed > limit + 2;

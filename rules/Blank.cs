@@ -11,7 +11,7 @@ public static class Blank
     public static void Run(WorldState s, Entity player, bool zoomOut, bool zoomIn, ref byte d6, ref byte d4)
     {
         // $3578: $216 bit 7 (soldier record +0) is clear in play
-        if ((s.Status216 & 0x80) == 0 && --s.ClockWait < 0) { Clock(s); EachMinute(s, player); }   // $3578 btst #7,$216: dead, the clock stops; $3580 $C404, $358C $B054
+        if ((s.Status216 & 0x80) == 0 && --s.ClockWait < 0) { Clock(s); EachMinute(s, player); if (s.Duel) Swims(s, s.Entities.All[1]); }   // $3578 btst #7,$216: dead, the clock stops; $3580 $C404, $358C $B054
         var step = zoomOut ? 1 : zoomIn ? -1 : 0;                            // $35A0: key table +$4C up, +$4D down
         if (s.InsideView) step = 0;                                          // $3592 btst #0,$99: inside, no zoom and no camera step
         if (step != 0)
@@ -120,23 +120,33 @@ public static class Blank
     // $B05C: bytes $1AC / $1AD of Timer1AC ($206 on going in) count minutes in the water
     static void Swimming(WorldState s, Entity player)
     {
-        int hi = (sbyte)(s.Timer1AC >> 8) - 1, lo = (sbyte)s.Timer1AC;
+        var n = Math.Max(0, s.PlayerOf(player));
+        var me = s.PlayerAt(n);
+        int hi = (sbyte)(me.Timer1AC >> 8) - 1, lo = (sbyte)me.Timer1AC;
         if (hi < 0)
         {
             hi += 4;
-            if (!Vehicles.AddEnergy(s, -1))                                  // $B068 $A42C(-1)
+            if (!Vehicles.AddEnergy(s, -1, n))                               // $B068 $A42C(-1)
             {
                 player.B[0x2A] = 0xFF;                                       // $B06E st $27A: drowned
-                s.Status216 |= 4;                                            // $B072: the death says "drowned!" ($2F3E)
+                if (!s.Duel) s.Status216 |= 4;                               // $B072: the death says "drowned!" ($2F3E)
             }
             if (--lo < 0)
             {
                 lo += 4;
+                s.MessageFor = n;
                 Messages.Show(s, 0xB034);                                    // $B082 $B086 $C1B2: "getting tired!"
+                s.MessageFor = 0;
                 s.Channels.Play(2, s.Entities);                              // $B08A $B116
             }
         }
-        s.Timer1AC = (short)((hi & 0xFF) << 8 | lo & 0xFF);
+        me.Timer1AC = (short)((hi & 0xFF) << 8 | lo & 0xFF);
+    }
+
+    /// <summary>ENHANCEMENT (two players): the second player's minute in the water, on his own energy.</summary>
+    static void Swims(WorldState s, Entity p)
+    {
+        if (p.Alive && (s.PlayerAt(s.PlayerOf(p)).Status219 & 0x40) != 0) Swimming(s, p);
     }
 
     /// <summary>EachMinute ($B054): in the water the swim countdown; then

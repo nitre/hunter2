@@ -1,0 +1,180 @@
+namespace Hunter.Rules;
+
+/// <summary>ENHANCEMENT, NOT THE ORIGINAL (Wormie): THE WING, a flying crane that carries harvesters as Dune II's carryall
+/// does - out to the field and home, so a harvester is on the open sand only while it gathers.
+/// - ONE A PLAYER, OURS: it comes with the first harvester he sends to harvest, by his refinery, and then waits in the
+///   air where it last set one down. (Dune II's is built at the high-tech factory for 800.)
+/// - THE LIFT: a harvester on a harvest order whose next leg (to a specimen, or home) is longer than Far stands and asks
+///   for it (Wanted). The wing flies to it (Pace a blank: Dune II's carryall goes 200 to the harvester's 20, ten times
+///   ours' 3.03), comes down over it, takes it up, carries it to where it was going and sets it down. Asked by several,
+///   it takes them one at a time. With no wing in the world a harvester drives.
+/// - A NEW ORDER, OR NONE, FOR WHAT IT CARRIES: it sets the harvester down where it is (over the sea: where it was
+///   taking it), and the new order goes on from there.
+/// - IN THE AIR neither is anything's prey or touch: the wing and what it carries are held out of the game's own movement
+///   (WorldState.FerryHeld; placed here each pass, as Convoy's escorts are), pass through everything (flags bit 21) and
+///   make no shake (Planet.WormPass). A harvester standing to wait makes none either.
+/// - THE WING IS NO MAP THING: its record has no kind word (+$02 = 0, as a shot's), so the map screen, a save or a quit
+///   free it and never store it; the next pass makes it again where it was. What it carries is stored on the ground
+///   under it (Objects.WriteBack), and is taken up again when its order finds it.
+/// Not saved: after a load there is no wing till a harvester is sent to harvest again.</summary>
+public static class Ferry
+{
+    public const double Pace = 3.03 * 200 / 20;   // world units a blank
+    public const int Far = 2500;                  // a leg longer than this is flown
+    public const int High = 600, Hook = 150;      // it flies this far over the ground; what it carries hangs this far under it
+    public const int Climb = 10;                  // height a blank, up or down
+    const int Over = 40;                          // it is over a place within this
+
+    public enum Doing { Idle, ToPick, Down, Up, Carry, Lower }
+
+    public sealed class Wing
+    {
+        public int Owner;
+        public double X, Y, Z;
+        public ushort Heading;
+        public Doing Doing;
+        public Orders.Order? Job;                 // the order of the harvester it is fetching or carrying (null: carried with no order)
+        public Entity? Held;                      // the record it carries
+        public (int X, int Z) To;                 // where it is taking it
+        public Entity? E;                         // its own record this pass (made again whenever it is gone)
+    }
+
+    static int Off(double x, double z, double tx, double tz) => (int)Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
+    static int Ground(WorldState s, double x, double z) => s.Ground.Height((ushort)Math.Clamp(x, 0, 65535), (ushort)Math.Clamp(z, 0, 65535));
+
+    /// <summary>A harvester about to go to dest: true when the wing takes (or is taking) it there, so it must not drive.</summary>
+    public static bool Wanted(WorldState s, Entity e, Orders.Order o, (int X, int Z) dest)
+    {
+        if (o.Carried) return true;
+        if (s.Wings[o.Owner] is not { E: { Alive: true } } || Off(e.UW(0x4A), e.UW(0x4E), dest.X, dest.Z) <= Far) { o.Lift = null; return false; }
+        o.Lift = dest;
+        e.SetW(0x3E, 0); e.B[0x18] = 0;
+        return true;
+    }
+
+    /// <summary>Once a pass, after the orders have found their machines (live: each order's record, checked this pass) and
+    /// before they step: each player's wing made if he has a harvest order and none yet, then flown.</summary>
+    public static void Pass(WorldState s, int ticks, List<(Entity E, Orders.Order O)> live)
+    {
+        s.FerryHeld.Clear();
+        foreach (var (_, o) in live)
+            if (o.Kind == Orders.Kind.Harvest && s.Wings[o.Owner] is null && !s.Commander)   // (the command game's wing is built at the hi-tech factory)
+            {
+                var (rx, rz) = Refinery.Spot(s, s.Sides > 1 ? o.Owner : 0);
+                s.Wings[o.Owner] = new Wing { Owner = o.Owner, X = rx + 350, Z = rz + 350, Y = Ground(s, rx + 350, rz + 350) + High };
+            }
+        foreach (var w in s.Wings)
+            if (w is not null) Fly(s, w, ticks, live);
+    }
+
+    static void Fly(WorldState s, Wing w, int ticks, List<(Entity E, Orders.Order O)> live)
+    {
+        Entity? Of(Orders.Order o) => live.FirstOrDefault(p => p.O == o).E;
+        var sand = s.Planet!.Faces[s.Planet.Current].Sand!;
+        if (w.Held is { } had)                                               // carrying
+        {
+            if (w.Job is { } job && Of(job) is { } still) w.Held = still;    // its order's record (the same, or woken again from the map)
+            else if (had.Alive && had.W(4) == ExtraKinds.Harvester && had.Flag(21) && Off(had.UW(0x4A), had.UW(0x4E), w.X, w.Z) <= 2 * Over)
+            {                                                                // its order is gone or another's taken its place: set down
+                if (w.Job is { } old) (old.Carried, old.Lift) = (false, null);
+                w.Job = live.FirstOrDefault(p => p.E == had).O;
+                if (w.Job is { } now) now.Carried = true;
+                if (sand.At((int)w.X, (int)w.Z) != SandZone.Sea) w.To = ((int)w.X, (int)w.Z);
+                if (w.Doing is Doing.Up or Doing.Carry && w.To == ((int)w.X, (int)w.Z)) w.Doing = Doing.Lower;
+            }
+            else                                                             // it is gone: the map took it with no order, or it was wrecked
+            {
+                if (w.Job is { } old) (old.Carried, old.Lift) = (false, null);
+                (w.Held, w.Job, w.Doing) = (null, null, Doing.Idle);
+            }
+        }
+        else if (w.Job is { } fetching && (Of(fetching) is null || fetching.Lift is null))   // on its way to one that no longer asks
+            (w.Job, w.Doing) = (null, Doing.Idle);
+        if (w.Doing == Doing.Idle && w.Held is null && live.FirstOrDefault(p => p.O.Owner == w.Owner && p.O.Lift is not null && !p.O.Carried).O is { } next)
+            (w.Job, w.Doing) = (next, Doing.ToPick);
+        var target = w.Held is null && w.Job is { } asked ? Of(asked) : null;
+
+        var cruise = Ground(s, w.X, w.Z) + High;
+        bool Toward(double tx, double tz)                                    // a step that way; true once over it
+        {
+            double dx = tx - w.X, dz = tz - w.Z, far = Math.Sqrt(dx * dx + dz * dz);
+            if (far <= Over) return true;
+            var step = Math.Min(Pace * ticks, far);
+            (w.X, w.Z) = (w.X + dx / far * step, w.Z + dz / far * step);
+            w.Heading = (ushort)((int)Math.Round(Math.Atan2(dx, dz) * 32768 / Math.PI) & 0xFFFF);
+            return false;
+        }
+        bool Height(double y)                                                // toward that height; true once at it
+        {
+            w.Y = w.Y < y ? Math.Min(y, w.Y + Climb * ticks) : Math.Max(y, w.Y - Climb * ticks);
+            return w.Y == y;
+        }
+        var moving = false;
+        switch (w.Doing)
+        {
+            case Doing.Idle: Height(cruise); break;
+            case Doing.ToPick when target is not null:
+                Height(cruise);
+                moving = true;
+                if (Toward(target.UW(0x4A), target.UW(0x4E))) w.Doing = Doing.Down;
+                break;
+            case Doing.Down when target is not null:
+                (w.X, w.Z) = (target.UW(0x4A), target.UW(0x4E));
+                if (Height(target.W(0x4C) + Hook))
+                {
+                    (w.Held, w.Job!.Carried, w.To, w.Doing) = (target, true, w.Job.Lift ?? ((int)w.X, (int)w.Z), Doing.Up);
+                }
+                break;
+            case Doing.Up when w.Held is not null:
+                if (Height(cruise)) w.Doing = Doing.Carry;
+                break;
+            case Doing.Carry when w.Held is not null:
+                Height(cruise);
+                moving = true;
+                if (Toward(w.To.X, w.To.Z)) { (w.X, w.Z) = w.To; w.Doing = Doing.Lower; }
+                break;
+            case Doing.Lower when w.Held is { } down:
+                if (Height(Ground(s, w.X, w.Z) + Hook))                       // down: it stands on the ground again, the wing free
+                {
+                    Place(down, w.X, Ground(s, w.X, w.Z), w.Z, w.Heading, onGround: true);
+                    down.SetL(6, down.Flags & ~(1 << 21));
+                    if (w.Job is { } done) (done.Carried, done.Lift) = (false, null);
+                    (w.Held, w.Job, w.Doing) = (null, null, Doing.Idle);
+                }
+                break;
+            default: (w.Job, w.Doing) = (null, Doing.Idle); break;           // a state with nothing to act on
+        }
+
+        // its own record: made again whenever it is gone (the map screen, a save and a quit free it)
+        if (w.E is not { Alive: true } || w.E.W(4) != ExtraKinds.Wing || w.E.W(2) != 0)
+            w.E = s.Players == 1 && !s.Entities.All[0].Alive ? null
+                : StartState.SpawnInFreeSlot(s, (int)w.X, (int)w.Y, (int)w.Z, ExtraKinds.Wing, 0, 0);
+        if (w.E is { } e)
+        {
+            Place(e, w.X, w.Y, w.Z, w.Heading, onGround: false);
+            e.SetW(0x74, Ground(s, w.X, w.Z));
+            e.SetW(0x3E, moving ? (int)Pace : 1);                            // never 0: a machine with no speed holds its parts still
+            e.SetL(6, e.Flags | 1 << 21);
+            s.FerryHeld.Add(e);
+        }
+        if (w.Held is { } load)                                              // what it carries hangs under it
+        {
+            Place(load, w.X, w.Y - Hook, w.Z, w.Heading, onGround: false);
+            load.SetW(0x74, Ground(s, w.X, w.Z));
+            load.SetW(0x3E, 0);
+            load.SetL(6, load.Flags | 1 << 21);
+            s.FerryHeld.Add(load);
+        }
+    }
+
+    /// <summary>A record put at a place: where it was first (the in-between pictures read the step), then where it is.</summary>
+    static void Place(Entity e, double x, double y, double z, ushort heading, bool onGround)
+    {
+        e.SetW(0x50, e.W(0x4A)); e.SetW(0x52, e.W(0x4C)); e.SetW(0x54, e.W(0x4E));
+        e.SetW(0x4A, (int)Math.Round(x)); e.SetW(0x4C, (int)Math.Round(y)); e.SetW(0x4E, (int)Math.Round(z));
+        e.SetW(0x76, 0);                                                     // no fall
+        e.B[0x1E] = (byte)(onGround ? 0xFF : 0);
+        e.SetW(0x7E, heading); e.HeadingFine = heading;
+        e.B[0x7C] = 0;
+    }
+}

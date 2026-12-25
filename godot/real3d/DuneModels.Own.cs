@@ -33,6 +33,9 @@ public static partial class DuneModels
         ("bruiser", Tank), ("mauler", Tank), ("lobber", Tank), ("rocketeer", Tank), ("hummer", Tank),
         ("builder", Harvester), ("tripod", Quad), ("lander", Harvester),
         ("knocker", Harvester),   // THE KNOCKER (rules Refinery; ExtraKinds.KnockerIndex is its place here): no record of its own, GameView.WithWorm draws it
+        // THE COMMAND GAME'S BUILDINGS (DuneModels.Base.cs; rules Structures, ExtraKinds.OwnIndex from 12)
+        ("yard", Harvester), ("windtrap", Harvester), ("silo", Harvester), ("barracks", Harvester), ("lightfactory", Harvester),
+        ("heavyfactory", Harvester), ("hitech", Harvester), ("turret", Harvester), ("rocketturret", Harvester), ("outpost", Harvester),
     ];
 
     /// <summary>The knocker's height: its model is centred, so the picture stands it half this above the sand.</summary>
@@ -55,7 +58,7 @@ public static partial class DuneModels
         var first = store.Models.Length;
         foreach (var (name, from) in Own)
         {
-            var s = name switch
+            var s = BaseShape(name, c) ?? name switch
             {
                 "runner" => RunnerShape(c), "wing" => WingShape(c), "flapper" => FlapperShape(c),
                 "bruiser" => BruiserShape(c), "mauler" => MaulerShape(c), "lobber" => LobberShape(c), "rocketeer" => RocketeerShape(c),

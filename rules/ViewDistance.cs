@@ -1,7 +1,7 @@
 namespace Hunter.Rules;
 
 /// <summary>(setting view_distance, the card-drawn 3D view): how much of the world the card
-/// draws. The game itself never reads it - only the picture changes. ORIGINAL (7) is exactly what the original draws:
+/// draws, and how much land the drone's map shows (MapSquare). Nothing in the world reads it. ORIGINAL (7) is exactly what the original draws:
 /// the ground walk's 7 x 7 cells with its template ($39B0 / $3AA3, Ground.Visible) and the things Place marks in view
 /// (+$1C); nothing stored on the map. A bigger value adds ground rows beyond the far row, the patch widening so its far
 /// edge still fills the view, and things show inside Place's box grown the same way (Objects.SeenBox). ALL (0) draws
@@ -9,6 +9,11 @@ namespace Hunter.Rules;
 public static class ViewDistance
 {
     public static readonly int[] Choices = [7, 11, 15, 23, 31, 47, 63, 0];
+
+    /// <summary>The drone's map (Screens.OpenMap): a cell's pixels on it, the original's 8 at ORIGINAL (7), fewer as the distance
+    /// grows - the most that still show the distance's rows ahead of the player, half the map's 136 pixels: 6 at 11 rows, 4 at
+    /// 15, 2 at 23 and 31, 1 (the whole map) from 47 on.</summary>
+    public static int MapSquare(int rows) => rows <= 0 ? 1 : Math.Clamp(68 / rows, 1, 8);
 
     /// <summary>HAZE (the card): world units ahead of the eye where this distance's drawn ground ends - its far row at
     /// rows - 0.75 cells (as HalfWidth), the whole map's 128 cells for ALL.</summary>

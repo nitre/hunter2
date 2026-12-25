@@ -15,9 +15,13 @@ namespace Hunter.Rules;
 ///   stands by the Shai Hulud start (Spice.Plant).
 /// - THE FLAPPER ($B2): OUR OWN dragonfly (DuneModels.Own.cs's flapper), flown as the helicopter ($05) whose record it has
 ///   whole. One stands by the start, west of him. Its wings do not beat yet (no channel drives them).
+/// - THE WING ($B8): OUR OWN flying crane (DuneModels.Own.cs's wing), the helicopter's record ($05). Nobody flies it: Ferry
+///   places it each pass and it carries harvesters, as Dune II's carryall. Never a map record.
 /// - THE TRIPOD ($B3, the jeep's record), THE BRUISER, THE LOBBER and THE ROCKETEER ($B4, $B6, $B7: the tank's, $03) and THE
 ///   MAULER ($B5: the other tank's, $04, with twice the energy): OUR OWN, bought at the refinery (Refinery.Goods) and
 ///   delivered beside it. They drive and shoot as the Hunter vehicle whose record they have.
+/// - THE RIFLEMAN ($C3) and THE BAZOOKA MAN ($C4): the command game's men on foot, Hunter's rifle and bazooka soldiers'
+///   records ($1F, $2E) with no plan of their own - Orders moves them and has them fire.
 /// The kind word of an extra type carries on the type table's last class (11, from $AE): (type - $AE) &lt;&lt; 8 | 11, so a
 /// map record's rec[0] + Types[rec[1]] gives the type back as for any original one; past 256 of them the classes go on,
 /// 12, 13, ... each 256 types on (TypeBase). Nothing reads the class byte. NO CEILING: types are full words everywhere the port reads them
@@ -26,9 +30,18 @@ public static class ExtraKinds
 {
     public const int Original = 0xAF;            // the program's own types: $00-$AE
     public const int Harvester = 0xAF, SpiceFlower = 0xB0, Runner = 0xB1, Flapper = 0xB2,
-        Tripod = 0xB3, Bruiser = 0xB4, Mauler = 0xB5, Lobber = 0xB6, Rocketeer = 0xB7;
+        Tripod = 0xB3, Bruiser = 0xB4, Mauler = 0xB5, Lobber = 0xB6, Rocketeer = 0xB7, Wing = 0xB8;
+    /// <summary>The command game's buildings (Structures): the stores' record ($95) each - a box to hit, hit points, no driver.</summary>
+    public const int Yard = 0xB9, Windtrap = 0xBA, Silo = 0xBB, Barracks = 0xBC, LightFactory = 0xBD, HeavyFactory = 0xBE, HiTech = 0xBF,
+        Turret = 0xC0, RocketTurret = 0xC1, Outpost = 0xC2;
+    /// <summary>The command game's men on foot (Orders, the barracks): Hunter's own soldiers' records with no plan of their
+    /// own - the rifleman the rifle soldier's ($1F: bullets), the bazooka man the bazooka soldier's ($2E: shells). They take
+    /// orders as the machines do, and are no vehicle: nobody gets in.</summary>
+    public const int Rifleman = 0xC3, BazookaMan = 0xC4;
     /// <summary>One past the last type.</summary>
-    public const int End = 0xB8;
+    public const int End = 0xC5;
+    public static bool IsBuilding(int type) => type >= Yard && type <= Outpost;
+    public static bool IsOnFoot(int type) => type is Rifleman or BazookaMan;
     public const int At = 0xD45E, Size = 0x34;
     const int LastClass = 11, ClassBase = 0xAE;
 
@@ -37,10 +50,10 @@ public static class ExtraKinds
     /// <summary>A record of this type is a vehicle a driver sits in - the original's test (type below $1E: "not in a vehicle"
     /// at $2FE8, "boarded a X" at $2EA0, a fall at $2C92) and the harvester. The original's tests that read "past the
     /// people and items: an end" ($2EC4 type >= $35) skip it the same way (IsEnd).</summary>
-    public static bool IsVehicle(int type) => type < 0x1E || (Is(type) && type != SpiceFlower);
+    public static bool IsVehicle(int type) => type < 0x1E || (Is(type) && type != SpiceFlower && !IsBuilding(type) && !IsOnFoot(type));
 
     /// <summary>The player's record became an end - an explosion, a grave ($2EC4: type $35 or more) - not the harvester.</summary>
-    public static bool IsEnd(int type) => type >= 0x35 && !(Is(type) && type != SpiceFlower);
+    public static bool IsEnd(int type) => type >= 0x35 && !(Is(type) && type != SpiceFlower && !IsBuilding(type));
 
     /// <summary>The kind word of an extra type (KindForType's carry-on): index &lt;&lt; 8 | class.</summary>
     public static int KindWord(int type) { var (i, c) = RecordKind(type); return i << 8 | c; }
@@ -58,12 +71,17 @@ public static class ExtraKinds
 
     /// <summary>The type's name as the game prints it (the names list, Text table 1), for the extra types.</summary>
     public static string? Name(int type) => type switch { Harvester => "harvester", SpiceFlower => "specimen", Runner => "runner", Flapper => "flapper",
-        Tripod => "tripod", Bruiser => "bruiser", Mauler => "mauler", Lobber => "lobber", Rocketeer => "rocketeer", _ => null };
+        Tripod => "tripod", Bruiser => "bruiser", Mauler => "mauler", Lobber => "lobber", Rocketeer => "rocketeer", Wing => "wing",
+        Yard => "construction yard", Windtrap => "windtrap", Silo => "spice silo", Barracks => "barracks", LightFactory => "light factory",
+        HeavyFactory => "heavy factory", HiTech => "hi-tech factory", Turret => "turret", RocketTurret => "rocket turret", Outpost => "outpost",
+        Rifleman => "rifleman", BazookaMan => "bazooka man", _ => null };
 
     /// <summary>OUR OWN machines' place in the card's list of them (godot DuneModels.Own, the order PutOwn appends them: runner,
     /// wing, flapper, bruiser, mauler, lobber, rocketeer, hummer, builder, tripod, lander, knocker), -1 for any other type: the
     /// card draws a record of the type as that model (GpuWorld.ExtraModel).</summary>
-    public static int OwnIndex(int type) => type switch { Runner => 0, Flapper => 2, Bruiser => 3, Mauler => 4, Lobber => 5, Rocketeer => 6, Tripod => 9, _ => -1 };
+    public static int OwnIndex(int type) => type switch { Runner => 0, Wing => 1, Flapper => 2, Bruiser => 3, Mauler => 4, Lobber => 5, Rocketeer => 6, Tripod => 9,
+        Yard => 12, Windtrap => 13, Silo => 14, Barracks => 15, LightFactory => 16, HeavyFactory => 17, HiTech => 18, Turret => 19, RocketTurret => 20, Outpost => 21,
+        _ => -1 };
     /// <summary>The knocker's place in that list (Refinery: the planted lure, no record of its own).</summary>
     public const int KnockerIndex = 11;
 
@@ -90,7 +108,21 @@ public static class ExtraKinds
         Make(t, Mauler, from: 0x04, r => Word(r, 0x0A, 2 * (r[0x0A] << 8 | r[0x0B])));   // twice its tank's energy
         Make(t, Lobber, from: 0x03, _ => { });
         Make(t, Rocketeer, from: 0x03, _ => { });
+        Make(t, Wing, from: 0x05, _ => { });     // the helicopter's: Ferry flies it itself
+        for (var b = Yard; b <= Outpost; b++) Make(t, b, from: 0x95, _ => { });   // the stores'
+        Make(t, Rifleman, from: 0x1F, OnOrders);
+        Make(t, BazookaMan, from: 0x2E, OnOrders);
         return t;
+    }
+
+    /// <summary>A Hunter soldier's record for a man who takes orders: no plan of his own (+$1A; with one he would go for the
+    /// player's record) and nothing he notices (+$1D, the mask); his model the olive soldier's (+$05: 1; the other side's
+    /// is given when he is woken, StartState).</summary>
+    static void OnOrders(byte[] r)
+    {
+        Word(r, 0x1A, 0);
+        r[0x1D] = 0;
+        r[0x05] = 1;
     }
 
     static void Make(byte[] t, int type, int from, Action<byte[]> change)

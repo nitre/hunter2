@@ -1,0 +1,590 @@
+namespace Hunter.Rules;
+
+/// <summary>ENHANCEMENT, NOT THE ORIGINAL (Wormie): ORDERS. A machine standing with nobody in it can be told to go
+/// somewhere, and a harvester to work a field: it drives itself there, takes the specimens one by one, brings the load to its
+/// owner's refinery when full, and goes out again till the sand is bare.
+/// - WHO: any ground vehicle with no driver (Drives: not what flies or floats), on the sand island only (Units; Give by its type and place). One under orders takes
+///   them from the player who gave them; getting into it ends the order.
+/// - LIVE ANYWHERE: an ordered machine is not put back on the map when far from the camera (Objects.WriteBackIfFar), so it
+///   works unseen. The map screen, a save and a quit put everything back as the original does; Pass finds it again by its
+///   type and place and wakes it.
+/// - DRIVING: its own heading (+$7E) and speed (+$3E) are set before the pass moves it, so the game's own movement,
+///   shore, blocked squares and the worm's shake all apply. It turns on the spot (Turn a blank) at its slowest speed that
+///   still moves it (Crawl: the game's step rounds a speed of 1 down to nothing), and goes at its top once it faces its
+///   way. The way is Navigate's, asked for a leg at a time.
+/// - FAR SPECIMENS are not live, so nothing touches: at one it is taken straight from where it is kept (live or on the map).
+/// - FUEL: a machine under orders burns none (its tank is kept as it was when the order came): a harvester's own lasts
+///   about 9000 units of driving, less than a far field and back.
+/// - THE WORM: as Dune II's, a machine on orders is prey like any other on the sand, standing or moving - only rock, its
+///   own pace, the wing or a guard saves it.
+/// - ITS FIELD: a harvester keeps to the field it was sent to (FieldReach round the place), as Dune II's keeps to its
+///   spice; the field bare, it comes home and waits for a new order.
+/// - GUARD: an armed machine (Armed) sent to a place goes there and guards it - whatever foe (Foes) comes within
+///   GuardReach of its post it goes for, then back to the post. ATTACK: sent at a foe it closes to FireRange, turns to
+///   face it and holds its fire byte (+$1D) down, so the game's own gun, reload and shells do the rest; the foe gone, it
+///   guards where it stands. A foe that is a thing is woken and kept live while fired at (WorldState.OrderKeep).
+/// - FOES: with two players the rival's refinery, the rival himself and the machines on his orders; and the worm while
+///   it is up, at any depth (the overhead view marks it only while its sign shows). The worm is no record, so a shell
+///   cannot touch it: each shot at it from within the machine's range takes its damage off it (Gun), and under half its hit points
+///   it leaves (Sandworm.Hurt).
+/// - MEN ON FOOT (ExtraKinds.IsOnFoot, the command game's): they take the same orders by the same fields - a person's
+///   step is the game's own too. A man fires his Hunter soldier's own shots from that soldier's own range (Reach), his
+///   rounds never run out, he gets into nothing, and a machine of the other side driving into him runs him down
+///   (Collisions.Respond: the game's own ram).
+/// Not saved: after a load the machines stand where they were.</summary>
+public static class Orders
+{
+    public enum Kind { Move, Harvest, Home, Guard, Attack }
+    public enum Doing { Going, Home, Waiting }
+
+    public const int FieldReach = 2500;        // a field's specimens: this far from where it was sent
+    public const int TakeReach = 120;          // a specimen is taken from this near
+    public const int HomeOff = 450;            // it heads for a place this far from the refinery's middle, and is home once inside Refinery.Radius, where it is unloaded
+    public const int Near = 64;                // a machine is found again within this of where it last was
+    public const int WormStop = 6 * 512;       // a harvester lies still with a worm this near
+    public const int WormBored = 600;          // blanks a worm with nothing to go for stays by a still harvester
+    public const int Turn = 512, Crawl = 2;    // its heading's step a blank (65536 a turn), and its speed while turning hard
+    public const int GiveUp = 3000;            // blanks no nearer its goal: it finds no way
+    public const int HeldTicks = 40, RoundBy = 500;   // blanks held in one place before it goes round, and how far to the side
+    public const int FireRange = 500;          // it fires from this near (a shell goes about 1000, but dips: from 850 none reached a refinery)
+    public const int GuardReach = 3000;        // a guard goes for a foe this near its post
+    public const int AimWithin = 0x180;        // it fires when facing its foe this closely (65536 a turn)
+    public const double PassesATick = 112.0 / 80;   // our tank's gun reloads in 112 passes, Dune II's tank fires every 80 ticks
+    public const int AimHigh = 30;             // the gun is aimed this far above its foe's feet
+    const int MidReach = 128;
+    const int FootRoundBy = 60;                // a man held in one place steps this far to the side (a man's box is 24 across)
+    const int FootRounds = 50;                // a man on foot under this many rounds is given twice as many
+
+    public sealed class Order
+    {
+        public int Owner, Type;
+        public Kind Kind;
+        public int X, Z;                         // where it was sent (a harvest: its field's middle)
+        public Doing Doing;
+        public int LastX, LastZ;                 // its machine's place at the last pass
+        public int Fuel;                         // its tank when the order came
+        public int Still;                        // blanks it has lain still with an idle worm by it (-1: not hiding)
+        public (int X, int Z)? Flower;           // the specimen it is going for
+        public (int X, int Z)? Park;             // its place by the refinery
+        public List<(int X, int Z)>? Way;
+        public (int X, int Z) Leg;               // the leg's end the way was asked for
+        public int Next, Best, Slow;             // the way's next point; the nearest it has been to the leg's end, and the blanks since
+        public (int X, int Z) At;                // where it last made a step, and the blanks held there
+        public int Side = 1;                     // which side it goes round by (1 or -1)
+        public int Held, Tries;                  // the times it has gone round on this leg
+        public (int X, int Z)? Round;            // the point it is going round by
+        public readonly HashSet<(int, int)> Skip = [];   // specimens no way was found to
+        public Foe? Foe;                         // what it was sent at
+        public bool Firing;                      // it is in range, facing its foe, its fire held
+        public int Rounds;                       // its rounds at the last pass (one fewer: a shell went)
+        public bool Aimed;                       // its pitch byte is the gun's aim, not its tilt
+        public int SinceShot = 100000;           // blanks since its last shell: it fires again when its gun's time is up (Gun)
+        public (int X, int Z)? Lift;             // a harvester: where it waits for the wing to take it (Ferry)
+        public bool Carried;                     // the wing has it
+    }
+
+    /// <summary>Something to fire at, last seen here: the worm; the rival himself (Him); a machine on the rival's order (Of);
+    /// a machine of the other side with no order (Theirs, the command game); else the rival's refinery.</summary>
+    public readonly record struct Foe(bool Worm, int Type, int X, int Z, bool Him = false, Order? Of = null, bool Theirs = false, bool Building = false);
+
+    /// <summary>Each armed machine's gun against the worm, from Dune II's table (research/dune2/amiga-tables.md, unitinfo.c) for
+    /// the unit it stands for: how far it reaches (squares, a map cell each), what a shot takes off the worm, how often it
+    /// fires (ticks) and whether it fires twice. The bruiser the Tank (4, 25, 80); the lobber, a siege gun, the Siege Tank
+    /// (5, 30, 90, twice); the mauler, the heavy, the Devastator (5, 40, 100, twice); the rocketeer the Launcher (9, 75,
+    /// 120, twice). Hunter's own two tanks as the Tank. Against things its shells are the game's own and reach FireRange.</summary>
+    public static (int Range, int Hurt, int Every) Gun(int type) => type switch
+    {
+        ExtraKinds.Rifleman => (2 * 512, 3, (int)(45 * PassesATick)),       // the Soldier (2, 3, 45)
+        ExtraKinds.BazookaMan => (5 * 512, 5, (int)(50 * PassesATick)),     // the Trooper (5, 5, 50)
+        ExtraKinds.Lobber => (5 * 512, 2 * 30, (int)(90 * PassesATick)),
+        ExtraKinds.Mauler => (5 * 512, 2 * 40, (int)(100 * PassesATick)),
+        ExtraKinds.Rocketeer => (9 * 512, 2 * 75, (int)(120 * PassesATick)),
+        _ => (4 * 512, 25, (int)(80 * PassesATick)),
+    };
+
+    /// <summary>The machines with a gun that fires from the ground: the tanks, and ours with their records.</summary>
+    public static bool Armed(int type) => type is 0x03 or 0x04 or ExtraKinds.Bruiser or ExtraKinds.Mauler or ExtraKinds.Lobber or ExtraKinds.Rocketeer || ExtraKinds.IsOnFoot(type);
+
+    /// <summary>How near a thing's box it fires from. A machine: FireRange from the thing's middle. A man on foot: his
+    /// Hunter soldier's own range (the kind's +$1E: the rifle 200, the bazooka 700) from the side of the thing's box he
+    /// stands off (x, z: where he is) - a bullet flies 256 and a building's middle is further in than that.</summary>
+    static int Reach(WorldState s, int type, Entity? thing, int x, int z)
+    {
+        if (!ExtraKinds.IsOnFoot(type)) return FireRange;
+        var range = s.Data.KindWord(type, 0x1E);
+        if (thing is null) return range;
+        int hw = Math.Abs((int)thing.W(0x6E)), hd = Math.Abs((int)thing.W(0x72));
+        return range + (Math.Abs(x - thing.UW(0x4A)) - hw >= Math.Abs(z - thing.UW(0x4E)) - hd ? hw : hd);
+    }
+
+    /// <summary>What player n's machines may fire at now. seen: the worm only while its sign shows (what the overhead view
+    /// marks); the machines themselves know where it is at any depth, as Dune II's units fire on a worm whenever it is in range.</summary>
+    public static List<Foe> Foes(WorldState s, int n, bool seen = true)
+    {
+        var foes = new List<Foe>();
+        if (!Refinery.Here(s)) return foes;
+        if (s.Planet!.Worm is { Gone: false } w && (!seen || w.Depth <= Sandworm.ShallowDepth)) foes.Add(new(true, 0, w.X, w.Z));
+        if (s.Sides < 2) return foes;
+        var (rx, rz) = Refinery.Spot(s, 1 - n);
+        if (s.Commander)                                                     // every building of the other side
+            foreach (var b in Structures.Of(s, 1 - n)) foes.Add(new(false, b.Info.Type, b.X, b.Z, Building: true));
+        else foes.Add(new(false, Refinery.StoreType, rx, rz));
+        if (!s.Commander && 1 - n < s.Players && s.Entities.All[1 - n] is { Alive: true } him) foes.Add(new(false, him.W(4), him.UW(0x4A), him.UW(0x4E), Him: true));
+        foreach (var (e, o) in s.Orders)
+            if (o.Owner != n) foes.Add(new(false, o.Type, e.UW(0x4A), e.UW(0x4E), Of: o));
+        if (s.Commander)                                                     // and the other side's machines that stand with no order
+            foreach (var u in Units(s, 1 - n))
+                if (u.Order is null) foes.Add(new(false, u.Type, u.X, u.Z, Theirs: true));
+        return foes;
+    }
+
+    /// <summary>One machine that can take orders: live, or kept on the map.</summary>
+    public readonly record struct Unit(int Type, int X, int Z, int Load, Order? Order, int Y, int Side);
+
+    static int Off(int x, int z, int tx, int tz) => Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
+    static int TypeOf(WorldState s, byte[] rec, int at) => rec[at] + ExtraKinds.TypeBase(s.Data.Main, rec[at + 1]);
+    static (int X, int Z) PlaceOf(byte[] rec, int at) => (rec[at + 6] << 8 | rec[at + 7], rec[at + 10] << 8 | rec[at + 11]);
+    static bool Free(WorldState s, Entity e) => e.Alive && e.B[1] == 0 && e.B[0x1F] == 0 && Drives(s, e.W(4)) && Array.IndexOf(s.Entities.All, e, 0, s.Players) < 0;
+
+    /// <summary>What takes orders: a vehicle that goes on the ground - its kind's flags bit 14 (wheels) or 13 (tracks); what
+    /// flies or floats takes none - and our men on foot (the command game's).</summary>
+    public static bool Drives(WorldState s, int type) => ExtraKinds.IsVehicle(type) ? (s.Data.Kinds[type * ExtraKinds.Size + 2] & 0x60) != 0 : ExtraKinds.IsOnFoot(type);
+
+    /// <summary>Every map record: the grid's, then the full cells' lists.</summary>
+    static IEnumerable<(byte[] Rec, int At, List<byte[]>? List)> Stored(WorldState s)
+    {
+        for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
+            if ((s.Grid[at] | s.Grid[at + 1]) != 0) yield return (s.Grid, at, null);
+        foreach (var list in s.Overflow.Values)
+            foreach (var rec in list)
+                if ((rec[0] | rec[1]) != 0) yield return (rec, 0, list);
+    }
+
+    /// <summary>The machines that can take orders, wherever they are. side: only that side's (the command game), -1 all.</summary>
+    public static List<Unit> Units(WorldState s, int side = -1)
+    {
+        var units = new List<Unit>();
+        if (!Refinery.Here(s)) return units;
+        if (!s.Commander) side = -1;
+        foreach (var e in s.Entities.All)
+            if (Free(s, e) && (side < 0 || e.Side == side)) units.Add(new(e.W(4), e.UW(0x4A), e.UW(0x4E), e.Load, s.Orders.GetValueOrDefault(e), e.W(0x4C), e.Side));
+        foreach (var (rec, at, _) in Stored(s))
+        {
+            var type = TypeOf(s, rec, at);
+            if (!Drives(s, type) || rec[at + 2] != 0) continue;
+            var (x, z) = PlaceOf(rec, at);
+            var theirs = s.Commander ? rec[at + 0x0F] >> 7 : 0;
+            if (side >= 0 && theirs != side) continue;
+            units.Add(new(type, x, z, type == ExtraKinds.Harvester ? rec[at + 0x0F] & (s.Commander ? 0x7F : 0xFF) : 0, null, (short)(rec[at + 8] << 8 | rec[at + 9]), theirs));
+        }
+        return units;
+    }
+
+    /// <summary>The driverless machine of this type nearest (x, z) within reach: the live one, or the map's woken. full: it
+    /// is there but no slot is free to wake it into.</summary>
+    static Entity? Find(WorldState s, int type, int x, int z, int reach, out bool full)
+    {
+        full = false;
+        Entity? best = null; var bd = reach + 1;
+        foreach (var e in s.Entities.All)
+            if (Free(s, e) && e.W(4) == type && Off(e.UW(0x4A), e.UW(0x4E), x, z) is var d && d < bd) (best, bd) = (e, d);
+        if (best is not null) return best;
+        (byte[] Rec, int At, List<byte[]>? List)? kept = null;
+        foreach (var r in Stored(s))
+        {
+            if (TypeOf(s, r.Rec, r.At) != type || r.Rec[r.At + 2] != 0) continue;
+            var (rx, rz) = PlaceOf(r.Rec, r.At);
+            if (Off(rx, rz, x, z) is var d && d < bd) (kept, bd) = (r, d);
+        }
+        if (kept is not { } k) return null;
+        if (s.Players == 1 && !s.Entities.All[0].Alive) { full = true; return null; }   // the dead player's slot is free meanwhile: not into that one
+        var woken = StartState.SpawnRecord(s, k.Rec, k.At);
+        if (woken is null) { full = true; return null; }
+        k.List?.Remove(k.Rec);
+        return woken;
+    }
+
+    /// <summary>An order for the driverless machine of this type at (ux, uz), from player owner. Null when given, else why not.</summary>
+    public static string? Give(WorldState s, int type, int ux, int uz, int owner, Kind kind, int gx, int gz, Foe? foe = null)
+    {
+        if (!Refinery.Here(s)) return "No orders here";
+        var e = Find(s, type, ux, uz, Near, out var full);
+        if (e is null) return full ? "No room to wake it" : "Nothing there takes orders";
+        if (s.Orders.TryGetValue(e, out var had) && had.Owner != owner) return "It takes the other player's orders";
+        if (s.Commander && e.Side != owner) return "It is the other side's";
+        if (kind == Kind.Harvest && type != ExtraKinds.Harvester) kind = Kind.Move;
+        if (kind is Kind.Guard or Kind.Attack && !Armed(type)) return "It has no gun";
+        if (kind == Kind.Attack && foe is null) return "Nothing to fire at";
+        if (had is { Aimed: true } && ExtraKinds.IsOnFoot(type)) e.B[0x7C] = 0;   // a man's pitch byte held his gun's aim: level again (nothing else rewrites a person's)
+        s.Orders[e] = new Order { Owner = owner, Type = type, Kind = kind, X = gx & 0xFFFF, Z = gz & 0xFFFF, LastX = e.UW(0x4A), LastZ = e.UW(0x4E), Fuel = e.W(0x34), Still = -1, Foe = foe, Rounds = e.W(0x32),
+            Doing = kind == Kind.Home ? Doing.Home : Doing.Going };
+        return null;
+    }
+
+    /// <summary>The order ends: the machine stands, and goes back to the map when far as any other.</summary>
+    public static void Cancel(WorldState s, int type, int ux, int uz, int owner)
+    {
+        foreach (var (e, o) in s.Orders.ToArray())
+            if (o.Type == type && o.Owner == owner && Off(e.UW(0x4A), e.UW(0x4E), ux, uz) <= Near) { Stop(e); s.Orders.Remove(e); }
+    }
+
+    static void Stop(Entity e) { e.SetW(0x3E, 0); e.B[0x18] = 0; e.B[0x1D] = 0; }
+
+    /// <summary>This record is a machine on orders and moving: a soldier it meets is not taken aboard (Collisions.Respond) -
+    /// he would be carried off with nobody steering.</summary>
+    public static bool Underway(WorldState s, Entity e) => e.W(0x3E) != 0 && s.Orders.ContainsKey(e);
+
+    /// <summary>Once a pass, before the records move: each ordered machine found (woken again when the map took it), then driven a step.</summary>
+    public static void Pass(WorldState s, int ticks)
+    {
+        s.OrderKeep.Clear();
+        if (!Refinery.Here(s)) { s.Orders.Clear(); s.FerryHeld.Clear(); return; }
+        var live = new List<(Entity E, Order O)>();                          // each order's machine, found and checked this pass
+        foreach (var (was, o) in s.Orders.ToArray())
+        {
+            var e = was;
+            if (!(Free(s, e) && e.W(4) == o.Type && Off(e.UW(0x4A), e.UW(0x4E), o.LastX, o.LastZ) <= Near))
+            {
+                s.Orders.Remove(was);
+                var found = Find(s, o.Type, o.LastX, o.LastZ, Near, out var full);
+                if (found is null && full) { s.Orders[was] = o; continue; }      // on the map, no slot yet: tried again next pass
+                if (found is null || s.Orders.ContainsKey(found))
+                {
+                    var boarded = Enumerable.Range(0, s.Players).Any(n => s.Entities.All[n] is { Alive: true } p && p.W(4) == o.Type && Off(p.UW(0x4A), p.UW(0x4E), o.LastX, o.LastZ) <= 2 * Near);
+                    if (!boarded) Tell(s, o, $"Your {ExtraKinds.Name(o.Type) ?? "machine"} is lost");
+                    continue;
+                }
+                s.Orders[e = found] = o;
+            }
+            live.Add((e, o));
+        }
+        Ferry.Pass(s, ticks, live);                                          // the wings first: what one carries does not step
+        foreach (var (e, o) in live)
+        {
+            (o.LastX, o.LastZ) = (e.UW(0x4A), e.UW(0x4E));
+            if (e.W(0x34) < o.Fuel) e.SetW(0x34, o.Fuel);
+            if (!Step(s, e, o, ticks)) { Stop(e); s.Orders.Remove(e); }
+        }
+    }
+
+    /// <summary>One pass of an order. False: it is over.</summary>
+    static bool Step(WorldState s, Entity e, Order o, int ticks)
+    {
+        var name = ExtraKinds.Name(o.Type) ?? "machine";
+        if (o.Carried) return true;                                          // in the air under the wing
+        if (e.Flag(26) && e.W(0x34) <= 0) { Tell(s, o, $"Your {name} is out of fuel"); return false; }
+        o.Still = -1;
+        if (o.Kind is Kind.Guard or Kind.Attack) return Fight(s, e, o, ticks, name);
+        if (o.Kind == Kind.Move)
+            switch (Drive(s, e, o, ticks, (o.X, o.Z), TakeReach))
+            {
+                case Went.NoWay: Tell(s, o, $"Your {name} finds no way there"); return false;
+                case Went.There: return false;
+                default: return true;
+            }
+        if (o.Doing == Doing.Going)                                          // a harvest: out to the field
+        {
+            if (e.Load >= Refinery.CapacityOf(s)) { o.Doing = Doing.Home; return true; }
+            if (o.Flower is { } f && !Flowers(s).Contains(f)) o.Flower = null;   // taken meanwhile
+            o.Flower ??= Choose(s, e, o);
+            if (o.Flower is not { } at) { o.Doing = Doing.Home; return true; }   // the sand is bare
+            if (Ferry.Wanted(s, e, o, at)) return true;                      // a long way: the wing takes it
+            switch (Drive(s, e, o, ticks, at, TakeReach))
+            {
+                case Went.NoWay: o.Skip.Add(at); o.Flower = null; break;
+                case Went.There: Take(s, at); e.Load = Math.Min(Refinery.CapacityOf(s), e.Load + Refinery.Picked(s)); o.Flower = null; break;
+            }
+            return true;
+        }
+        if (o.Doing == Doing.Home)
+        {
+            if (Refinery.Home(s, o.Owner, e.UW(0x4A), e.UW(0x4E)) is not var (hx, hz)) { Tell(s, o, $"Your {name} has no refinery to go to"); return false; }
+            o.Park ??= Park(s, e, o.Owner);                                  // near enough to be unloaded: home, whoever stands on its place
+            if (Off(e.UW(0x4A), e.UW(0x4E), hx, hz) > Refinery.Radius && Ferry.Wanted(s, e, o, Spread(s, o, o.Park.Value))) return true;
+            if (Off(e.UW(0x4A), e.UW(0x4E), hx, hz) <= Refinery.Radius) { Stop(e); (o.Way, o.Round, o.Doing) = (null, null, Doing.Waiting); return true; }
+            switch (Drive(s, e, o, ticks, o.Park.Value, MidReach / 2))
+            {
+                case Went.NoWay: Tell(s, o, $"Your {name} finds no way home"); return false;
+                case Went.There:
+                    Stop(e);
+                    o.Doing = Doing.Waiting;
+                    break;
+            }
+            return true;
+        }
+        Stop(e);                                                             // by the refinery: it is unloaded at the pass's end (Refinery.Pass)
+        if (o.Kind == Kind.Home) return false;
+        if (e.Load >= Refinery.MinLoad) return true;
+        if (e.Load < Refinery.CapacityOf(s) && Choose(s, e, o) is not null) { (o.Doing, o.Park) = (Doing.Going, null); return true; }
+        Tell(s, o, $"Your {name}'s field is bare: it waits by the refinery");
+        return false;
+    }
+
+    /// <summary>One pass of a guard or an attack. A guard never ends by itself.</summary>
+    static bool Fight(WorldState s, Entity e, Order o, int ticks, string name)
+    {
+        int x = e.UW(0x4A), z = e.UW(0x4E);
+        var shot = e.W(0x32) < o.Rounds;                                     // a shell went since the last pass
+        var gun = Gun(o.Type);
+        o.SinceShot = shot ? 0 : Math.Min(o.SinceShot + ticks, 100000);
+        if (ExtraKinds.IsOnFoot(o.Type) && e.W(0x32) < FootRounds) e.SetW(0x32, 2 * FootRounds);   // a man's rounds never run out, as Dune II's units'
+        o.Rounds = e.W(0x32);
+        if (o.Kind == Kind.Guard && o.Foe is null)                           // at its post: the nearest foe within reach of it
+        {
+            var near = Foes(s, o.Owner, seen: false).Where(f => Off(f.X, f.Z, o.X, o.Z) <= GuardReach || f.Worm && Off(f.X, f.Z, x, z) <= gun.Range).OrderBy(f => Off(f.X, f.Z, x, z)).ToList();
+            if (near.Count > 0) o.Foe = near[0];
+        }
+        (int X, int Z)? at = null;
+        int? foeY = null;                                                    // a thing's height: the gun is aimed down or up at it
+        Entity? thing = null;
+        if (o.Aimed) { e.B[0x7C] = 0; o.Aimed = false; }
+        if (o.Foe is { Worm: true })
+        {
+            if (s.Planet!.Worm is { Gone: false } w)
+            {
+                if (shot && o.Firing && Off(w.X, w.Z, x, z) <= gun.Range + 100)
+                {
+                    w.Hurt(gun.Hurt);
+                    if (w.Gone) Tell(s, o, "Wormie is driven off");
+                }
+                if (!w.Gone && (o.Kind == Kind.Attack || Off(w.X, w.Z, o.X, o.Z) <= GuardReach || Off(w.X, w.Z, x, z) <= gun.Range)) at = (w.X, w.Z);   // near its post, or near itself on the way there
+            }
+        }
+        else if (o.Foe is { } f)
+        {
+            if (Thing(s, o, f) is { } t)
+            {
+                o.Foe = f with { X = t.UW(0x4A), Z = t.UW(0x4E) };
+                s.OrderKeep.Add(t);
+                if (o.Kind == Kind.Attack || Off(t.UW(0x4A), t.UW(0x4E), o.X, o.Z) <= GuardReach) (at, foeY, thing) = ((t.UW(0x4A), t.UW(0x4E)), t.W(0x4C) + AimHigh, t);
+            }
+        }
+        o.Firing = false;
+        if (at is not { } foe)                                               // no foe (left): an attack becomes a guard where it stands
+        {
+            if (o.Kind == Kind.Attack) (o.Kind, o.X, o.Z) = (Kind.Guard, x, z);
+            o.Foe = null;
+            switch (Drive(s, e, o, ticks, (o.X, o.Z), TakeReach))
+            {
+                case Went.NoWay: (o.X, o.Z) = (x, z); Stop(e); break;        // its post is where it stands
+                case Went.There: Stop(e); break;
+            }
+            return true;
+        }
+        if (e.W(0x32) <= 0) { Tell(s, o, $"Your {name} is out of rounds"); return false; }
+        var range = o.Foe is { Worm: true } ? gun.Range : Reach(s, o.Type, thing, x, z);
+        var outOfRange = Off(x, z, foe.X, foe.Z) > range;
+        if (thing is not null && ExtraKinds.IsOnFoot(o.Type))               // a man: the straight distance to the thing's box, as his bullet flies -
+        {                                                                    // off a corner the longer side's measure left him firing short for good
+            double gx = Math.Max(Math.Abs(x - thing.UW(0x4A)) - Math.Abs((int)thing.W(0x6E)), 0), gz = Math.Max(Math.Abs(z - thing.UW(0x4E)) - Math.Abs((int)thing.W(0x72)), 0);
+            outOfRange = Math.Sqrt(gx * gx + gz * gz) > s.Data.KindWord(o.Type, 0x1E);
+            if (outOfRange) range = 100;                                     // (Drive below stops at range - 100: he walks on till he is in reach)
+        }
+        if (outOfRange)                                                      // closing: the way asked again only when the foe has moved well off it
+        {
+            var goal = o.Way is not null && Off(o.Leg.X, o.Leg.Z, foe.X, foe.Z) <= 300 ? o.Leg : foe;
+            if (Drive(s, e, o, ticks, goal, range - 100) == Went.NoWay)
+            {
+                Tell(s, o, $"Your {name} finds no way to it");
+                (o.Kind, o.X, o.Z, o.Foe) = (Kind.Guard, x, z, null);
+            }
+            return true;
+        }
+        Stop(e);                                                             // in range: face it, then fire
+        (o.Way, o.Round) = (null, null);
+        var want = (ushort)((int)Math.Round(Math.Atan2(foe.X - x, foe.Z - z) * 32768 / Math.PI) & 0xFFFF);
+        var diff = (short)(want - e.UW(0x7E));
+        var heading = (ushort)(e.UW(0x7E) + Math.Clamp((int)diff, -Turn * ticks, Turn * ticks));
+        e.SetW(0x7E, heading); e.HeadingFine = heading;
+        if (Math.Abs((short)(want - heading)) > AimWithin) return true;
+        if (foeY is { } ty)                                                  // the shell leaves along its pitch byte (+$7C, Weapons.Fire): level, it goes over a low thing
+        {
+            double drop = e.W(0x64) + e.W(0x4C) + e.W(0x7A) - ty, far = Math.Sqrt(Math.Pow(foe.X - x, 2) + Math.Pow(foe.Z - z, 2));
+            e.B[0x7C] = (byte)(sbyte)Math.Clamp((int)Math.Round(Math.Atan2(drop, Math.Max(far, 1)) * 128 / Math.PI), -24, 40);
+            o.Aimed = true;
+        }
+        o.Firing = true;
+        if (o.SinceShot >= gun.Every) e.B[0x1D] = 0xFF;                      // its gun's own time between shots (never under the game's reload)
+        return true;
+    }
+
+    /// <summary>The foe as a live record. The rival himself: his own slot while he lives. A machine on the rival's order: that
+    /// order's machine while the order stands. The rival's refinery: the building within 600 of where it stands, the map's
+    /// woken when it is kept there. Null: gone. Never anything of the shooter's own side.</summary>
+    static Entity? Thing(WorldState s, Order o, Foe f)
+    {
+        if (f.Him) return s.Players > 1 && s.Entities.All[1 - o.Owner] is { Alive: true } him && !ExtraKinds.IsEnd(him.W(4)) ? him : null;
+        if (f.Of is { } theirs) return s.Orders.FirstOrDefault(kv => kv.Value == theirs).Key;
+        if (f.Type != Refinery.StoreType && !f.Theirs && !f.Building) return null;
+        Entity? best = null; var bd = 601;
+        foreach (var e in s.Entities.All)
+            if (e.Alive && e.W(4) == f.Type && (!f.Theirs || e.Side != o.Owner && Free(s, e)) && (!f.Building || e.Side != o.Owner) && Off(e.UW(0x4A), e.UW(0x4E), f.X, f.Z) is var d && d < bd) (best, bd) = (e, d);
+        if (best is not null) return best;
+        if (s.Players == 1 && !s.Entities.All[0].Alive) return null;
+        foreach (var r in Stored(s))
+        {
+            if (TypeOf(s, r.Rec, r.At) != f.Type || f.Theirs && r.Rec[r.At + 0x0F] >> 7 == o.Owner) continue;
+            var (rx, rz) = PlaceOf(r.Rec, r.At);
+            if (Off(rx, rz, f.X, f.Z) > 600) continue;
+            var woken = StartState.SpawnRecord(s, r.Rec, r.At);
+            if (woken is not null) r.List?.Remove(r.Rec);
+            return woken;
+        }
+        return null;
+    }
+
+    static void Tell(WorldState s, Order o, string line)
+    {
+        Refinery.Say(s, line, o.Owner);
+        s.OrderNews.Add((o.Owner, line));
+        if (s.OrderNews.Count > 16) s.OrderNews.RemoveAt(0);
+    }
+
+    /// <summary>The specimens, live and on the map.</summary>
+    static IEnumerable<(int X, int Z)> Flowers(WorldState s)
+    {
+        foreach (var e in s.Entities.All)
+            if (Spice.IsFlower(e)) yield return (e.UW(0x4A), e.UW(0x4E));
+        var (k0, k1) = ExtraKinds.RecordKind(ExtraKinds.SpiceFlower);
+        foreach (var (rec, at, _) in Stored(s))
+            if (rec[at] == k0 && rec[at + 1] == k1) yield return PlaceOf(rec, at);
+    }
+
+    /// <summary>A machine takes this much off its hit points, wherever it is kept. None left and it is destroyed, as Dune II's
+    /// (unit.c Unit_Damage: hit points 0): its live record's go under 0, where the game ends it at its next pass; its map
+    /// record goes from the map.</summary>
+    public static void Hurt(WorldState s, Unit u, int damage)
+    {
+        foreach (var e in s.Entities.All)
+            if (Free(s, e) && e.W(4) == u.Type && e.UW(0x4A) == u.X && e.UW(0x4E) == u.Z) { e.SetW(0x2A, e.W(0x2A) > damage ? e.W(0x2A) - damage : -1); return; }
+        foreach (var (rec, at, list) in Stored(s))
+        {
+            if (TypeOf(s, rec, at) != u.Type || PlaceOf(rec, at) != (u.X, u.Z)) continue;
+            var hp = (short)(rec[at + 4] << 8 | rec[at + 5]) - damage;
+            if (hp <= 0) { rec[at] = rec[at + 1] = 0; list?.Remove(rec); }
+            else { rec[at + 4] = (byte)(hp >> 8); rec[at + 5] = (byte)hp; }
+            return;
+        }
+    }
+
+    /// <summary>Every specimen's place.</summary>
+    public static List<(int X, int Z)> Specimens(WorldState s) => [.. Flowers(s)];
+
+    /// <summary>A specimen stands within reach of (x, z).</summary>
+    public static bool SpecimenNear(WorldState s, int x, int z, int reach) => Flowers(s).Any(f => Off(f.X, f.Z, x, z) <= reach);
+
+    /// <summary>The next specimen: the nearest to the harvester in its field. Null: none left there it can get to.</summary>
+    static (int X, int Z)? Choose(WorldState s, Entity e, Order o)
+    {
+        int x = e.UW(0x4A), z = e.UW(0x4E);
+        (int X, int Z)? inField = null, any = null;
+        long fd = long.MaxValue, ad = long.MaxValue;
+        foreach (var f in Flowers(s))
+        {
+            if (o.Skip.Contains(f)) continue;
+            long d = (long)(f.X - x) * (f.X - x) + (long)(f.Z - z) * (f.Z - z);
+            if (d < ad) (any, ad) = (f, d);
+            if (Off(f.X, f.Z, o.X, o.Z) <= FieldReach && d < fd) (inField, fd) = (f, d);
+        }
+        return inField;
+    }
+
+    /// <summary>The specimen at this place taken away: its live record freed, or its map record cleared.</summary>
+    static void Take(WorldState s, (int X, int Z) at)
+    {
+        foreach (var e in s.Entities.All)
+            if (Spice.IsFlower(e) && (e.UW(0x4A), e.UW(0x4E)) == at) { e.B[0] = 0; return; }
+        var (k0, k1) = ExtraKinds.RecordKind(ExtraKinds.SpiceFlower);
+        foreach (var (rec, i, list) in Stored(s))
+            if (rec[i] == k0 && rec[i + 1] == k1 && PlaceOf(rec, i) == at)
+            {
+                rec[i] = rec[i + 1] = 0;
+                list?.Remove(rec);
+                return;
+            }
+    }
+
+    /// <summary>Where it parks by its owner's refinery: west, south or north of it, the dry one nearest where it is.</summary>
+    static (int X, int Z) Park(WorldState s, Entity e, int n)
+    {
+        var (rx, rz) = Refinery.Home(s, n, e.UW(0x4A), e.UW(0x4E)) ?? Refinery.Spot(s, s.Sides > 1 ? n : 0);
+        var sand = s.Planet!.Faces[s.Planet.Current].Sand!;
+        return new[] { (X: rx - HomeOff, Z: rz), (X: rx, Z: rz - HomeOff), (X: rx, Z: rz + HomeOff) }
+            .Where(p => sand.At(p.X, p.Z) != SandZone.Sea)
+            .OrderBy(p => Off(p.X, p.Z, e.UW(0x4A), e.UW(0x4E)))
+            .DefaultIfEmpty((rx - HomeOff, rz)).First();
+    }
+
+    /// <summary>Where the wing sets this harvester down by the refinery: its parking place, each of the player's harvesters 280
+    /// further along that side of it, so no two are put on one spot and none into the building.</summary>
+    static (int X, int Z) Spread(WorldState s, Order o, (int X, int Z) park)
+    {
+        var (rx, rz) = Refinery.Home(s, o.Owner, park.X, park.Z) ?? Refinery.Spot(s, s.Sides > 1 ? o.Owner : 0);
+        var k = s.Orders.Values.Where(q => q.Owner == o.Owner && q.Kind == Kind.Harvest).TakeWhile(q => q != o).Count() % 5;
+        var by = 280 * ((k + 1) / 2) * (k % 2 == 0 ? -1 : 1);                // 0, 280, -280, 560, -560: along the refinery's side, inside its radius
+        return Math.Abs(park.X - rx) > Math.Abs(park.Z - rz) ? (park.X, park.Z + by) : (park.X + by, park.Z);
+    }
+
+    /// <summary>The squares a way keeps off: a mission's mountain (Desert.Shun) and, in the command game, every square a
+    /// building stands on - but not the square the goal is in (a building to fire at, a place by the refinery). The way
+    /// finder knows only the ground; led straight through its own base a harvester stood against a building for good.</summary>
+    static Func<int, int, bool>? Keep(WorldState s, (int X, int Z) goal)
+    {
+        var shun = Desert.Shun(s);
+        if (!s.Commander || s.Structures.Count == 0) return shun;
+        var built = new HashSet<(int, int)>();
+        foreach (var b in s.Structures)
+        {
+            if (b.Covers(goal.X >> 9, goal.Z >> 9)) continue;                // the building the goal is at: come at it from any side (kept off
+            for (var dz = 0; dz < b.Info.H; dz++)                            // all but the goal's own square, every unit went round to that one
+                for (var dx = 0; dx < b.Info.W; dx++) built.Add((b.Cx + dx, b.Cz + dz));   // square's side and queued there)
+        }
+        built.Remove((goal.X >> 9, goal.Z >> 9));
+        return (x, z) => built.Contains((x >> 9, z >> 9)) || shun?.Invoke(x, z) == true;
+    }
+
+    enum Went { Going, There, NoWay }
+
+    /// <summary>A step toward goal: the way asked for when the goal is new, its heading turned to the next point of it. Held
+    /// where it is (a parked machine, a building, a put-back at the shore: the way knows only the ground) it goes round - a
+    /// point to one side then the other, wider each time. No nearer the goal for GiveUp blanks: no way.</summary>
+    static Went Drive(WorldState s, Entity e, Order o, int ticks, (int X, int Z) goal, int reach)
+    {
+        int x = e.UW(0x4A), z = e.UW(0x4E);
+        var foot = ExtraKinds.IsOnFoot(o.Type);
+        if (Off(x, z, goal.X, goal.Z) <= reach) { (o.Way, o.Round) = (null, null); return Went.There; }
+        if (o.Way is null || o.Leg != goal)
+        {
+            o.Way = Navigate.Way(s, x, z, goal.X, goal.Z, avoid: Keep(s, goal));   // round the mountain (a mission) and the buildings
+            (o.Leg, o.Next, o.Best, o.Slow, o.Held, o.Tries, o.Round, o.At) = (goal, 0, int.MaxValue, 0, 0, 0, null, (x, z));
+            if (o.Way is null) return Went.NoWay;
+        }
+        var p = o.Way[o.Next];
+        while (o.Next < o.Way.Count - 1 && Off(x, z, p.X, p.Z) <= MidReach) p = o.Way[++o.Next];
+        var left = Off(x, z, goal.X, goal.Z);
+        if (left < o.Best - 16) (o.Best, o.Slow) = (left, 0);
+        else if ((o.Slow += ticks) > GiveUp) { o.Way = null; return Went.NoWay; }
+        var facing = o.Round ?? p;                                           // turning on the spot is not being held: a half turn takes 64
+        var turning = Math.Abs((int)(short)((ushort)((int)Math.Round(Math.Atan2(facing.X - x, facing.Z - z) * 32768 / Math.PI) & 0xFFFF) - e.UW(0x7E))) > 0x1000;   // blanks, more than HeldTicks, and each "held" sent it round the other way: it swung for ever
+        if (Off(x, z, o.At.X, o.At.Z) > 12 || turning) (o.At, o.Held) = ((x, z), 0);
+        else if ((o.Held += ticks) > HeldTicks)                              // held: round it, the other side from the last try
+        {
+            double wx = p.X - x, wz = p.Z - z, len = Math.Max(1, Math.Sqrt(wx * wx + wz * wz));
+            var by = foot ? FootRoundBy : RoundBy;                           // a man steps round a man: a machine's 500 takes him far from where he was going
+            if (o.Round is not null) o.Side = -o.Side;                       // held on its way round: the other side. Held again after it got round (the
+            var side = o.Side * by;                                          // next one of a file stood there too): the same side once more, from where it is -
+            o.Round = ((int)(x - wz / len * side - wx / len * by / 4) & 0xFFFF, (int)(z + wx / len * side - wz / len * by / 4) & 0xFFFF);   // turn about each time, it came back behind the first
+            (o.Held, o.Tries) = (0, o.Tries + 1);
+        }
+        if (o.Round is { } r && Off(x, z, r.X, r.Z) <= (foot ? FootRoundBy / 4 : MidReach)) o.Round = null;
+        var to = o.Round ?? p;
+        double dx = to.X - x, dz = to.Z - z;
+        var want = (ushort)((int)Math.Round(Math.Atan2(dx, dz) * 32768 / Math.PI) & 0xFFFF);
+        var diff = (short)(want - e.UW(0x7E));
+        var heading = (ushort)(e.UW(0x7E) + Math.Clamp((int)diff, -Turn * ticks, Turn * ticks));
+        e.SetW(0x7E, heading); e.HeadingFine = heading;
+        e.B[0x18] = 0;
+        e.SetW(0x3E, Math.Abs((int)diff) > 0x1000 ? Crawl : Math.Max(Crawl, (int)e.W(0x36)));
+        return Went.Going;
+    }
+}

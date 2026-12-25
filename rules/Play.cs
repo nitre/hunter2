@@ -161,6 +161,13 @@ public sealed partial class Play
     /// is the original's.</summary>
     public bool SkySteps { get => _sky.Steps; set => _sky.Steps = value; }
 
+    /// <summary>(DRONE AUTO-ADD): what a drone's map shows goes into the log book and the M map (WorldState.DroneLog). Off - the
+    /// default - the original's: Add Item, by hand. Never the attract demo.</summary>
+    public bool DroneLog { get => State.DroneLog; set => State.DroneLog = value; }
+
+    /// <summary>The log book's page turned, -1 back, 1 on (the wheel, Page Up / Page Down); nothing while it fades.</summary>
+    public void TurnLogPage(int by) { if (!ScreenFading) Screens.TurnLogPage(View, by); }
+
     /// <summary>(MessageLog): the panel's 2-line message window can
     /// be scrolled back through the last 64 lines that left it (rules/Text.cs MessageHistory,
     /// recorded only while this is on). Off - the default - nothing is recorded and every byte is
@@ -351,9 +358,9 @@ public sealed partial class Play
     }
 
     public Play(GameData d, GameMode mode, byte[]? world = null, short? energy = null, Soldier? soldier = null, int fullerWorld = 0, int players = 1, bool maths32 = false,
-        int finerGround = 0, bool fixSpikes = false, ushort? groundSeed = null, int relief = 0, bool planet = false, int scrTrack = -1, bool sandIsland = false)
+        int finerGround = 0, bool fixSpikes = false, ushort? groundSeed = null, int relief = 0, bool planet = false, int scrTrack = -1, bool sandIsland = false, bool commander = false, int mission = 0)
         : this(d, StartState.For(mode, d, world, soldier, energy: energy, fullerWorld: fullerWorld, players: players, maths32: maths32,
-            finerGround: finerGround, fixSpikes: fixSpikes, groundSeed: groundSeed, relief: relief, planet: planet, scrTrack: scrTrack, sandIsland: sandIsland)) { }
+            finerGround: finerGround, fixSpikes: fixSpikes, groundSeed: groundSeed, relief: relief, planet: planet, scrTrack: scrTrack, sandIsland: sandIsland, commander: commander, mission: mission)) { }
 
     /// <summary>A game from a state already made: a loaded one (SaveGame.Read; PlayGame $24B4 from $23BE).</summary>
     public Play(GameData d, WorldState state)
@@ -500,16 +507,18 @@ public sealed partial class Play
         // $C45E PanelTimeAndLight -> $C47C FadeToLight(2): issued once per target change - an hour
         // tick ($C430), the flare's fire ($A7CC) and out ($A7D4), and the restart ($255A, _lastFadeTarget
         // -1) - never per pass, or the start counter $19C would reset every blank and no fade would begin
+        if (State.DemoMode) _demoStartHour ??= State.Hour;                   // (for a building's way out in a demo started at another hour)
         Fade.FlareOn = (State.Flags0A2 & 1) != 0;
         Fade.FlareLight = State.Light184;
         Fade.FadeTarget = State.DaylightLevel;
-        if (Mode == PlayMode.Play && _visitInto is null && !_playStarting && FadeTarget != _lastFadeTarget)
+        if (Mode == PlayMode.Play && _visitInto is null && !_leavingBuilding && !_playStarting && FadeTarget != _lastFadeTarget)
         {
             _lastFadeTarget = FadeTarget;
             Fade.FadeToLight(2);                                             // toward the hour's light, 15 while a flare burns
         }
         if (_visitInto is not null) VisitWaitBlank();                        // a visit's FadeToAndWait ($4758): the room's set-up blanks
         Fade.Blank();                                                        // $C722 FadeStep ($95 bit 5) + the $6234-$6250 start counter
+        if (_leavingBuilding) LeaveWaitBlank();                              // a building's way out: its FadeOut over ($479C), on to $47A0
         if (_deathFadeOn && _deathStep < 15) _deathStep = Fade.FadeLevel;    // the death's steps: frozen at 15 once it is over
         // WriteFadedColours $6A4A skips colour i while bit i of $184 is set ($6A62 base colours, $6A98 the copper's):
         // a flare ($A7C0 bit 15) leaves colour 15 - the sky band and its six horizon reloads - at the level it had
@@ -525,12 +534,12 @@ public sealed partial class Play
     /// original's d7 is whatever DrawView left (tests pass the oracle's).
     /// In the demo every key (a release too) is QuitKey before it is decoded ($B1E6 bmi -> $B20C);
     /// the recording's own keys go to Keys.Down from the blank (Demo.Replay).</summary>
-    public void KeyDown(byte raw, bool shift = false, bool ctrl = false, int d7 = 0)
+    public void KeyDown(byte raw, bool shift = false, bool ctrl = false, int d7 = 0, int n = 0)
     {
         Taping?.Key(raw, shift, ctrl, d7);                                   // ENHANCEMENT (the bot's TAPES, rules/Tape.cs)
         if (State.DemoMode) Keys.QuitKey(State);
-        else if (raw == Refinery.KnockerKey && Mode == PlayMode.Play && Refinery.Here(State)) Refinery.Plant(State);   // ENHANCEMENT (Refinery): K plants a knocker
-        else Keys.Down(this, raw, shift, ctrl, d7);
+        else if (raw == Refinery.KnockerKey && Mode == PlayMode.Play && Refinery.Here(State)) Refinery.Plant(State, n);  // ENHANCEMENT (Refinery): K plants a knocker
+        else Keys.Down(this, raw, shift, ctrl, d7, n);
     }
     int _demoMapWait;
 
@@ -900,6 +909,7 @@ public sealed partial class Play
     public void Top()
     {
         if (_visitInto is not null) EndVisitWait();                          // the original's wait ends before its next pass
+        if (_leavingBuilding) LeftBuilding();
         State.InPlay = true;                                                // $2560 / $47BE bset #7,$99
         LastTicks = Blanks;
         Blanks = 0;
@@ -933,12 +943,14 @@ public sealed partial class Play
         for (var p = 0; p < s.Players; p++)                                  // mp_life: every player's own $99 bit 4 /
             if (s.PlayerAt(p).RespawnPending && s.PaceTick)                      // $1536 - the dying player's own state (A500 PACE: on an A500 pass)
             { s.PlayerAt(p).RespawnPending = false; Vehicles.Respawn(s, p); }    // $25C8 $99 bit 4 -> $2E28
-        Controls.Apply(_d.Main, s.Entities.All[0], D6, (D4 & 1) != 0, s.ViewAngle1);   // $25D8
+        if (s.Commander) { Hunter.Rules.Commander.Hold(s); if (!_interior) { Structures.Pass(s, LastTicks); Rival.Pass(s, LastTicks); } }   // Wormie as a command game: no soldier to walk or fire; the buildings build
+        else Controls.Apply(_d.Main, s.Entities.All[0], D6, (D4 & 1) != 0, s.ViewAngle1);   // $25D8
         if (s.Players > 1 && s.Entities.Count > 1 && s.Entities.All[1].Alive) // mp_two_soldiers: player 2's own port drives HIS
             Controls.Apply(_d.Main, s.Entities.All[1], D6Second, (D4Second & 1) != 0,   // record - the original ran $25D8 for entity 0 only
                 s.ViewAngle2);                                // mp_view_finish: his stick is relative to HIS south-facing camera
+        if (!_interior && (s.Orders.Count > 0 || s.OrderKeep.Count > 0 || s.FerryHeld.Count > 0)) Orders.Pass(s, LastTicks);   // Wormie: the machines under orders steer themselves (and what the last one fired at is let go)
         for (var n = 0; n < s.Entities.Count; n++)                           // $2610: every live record, in slot order
-            if (s.Entities.All[n].Alive && Convoy?.Holds(n) != true) Movement.Update(s, s.Entities.All[n], LastTicks, n);   // the convoy's escorts: flown by it alone
+            if (s.Entities.All[n].Alive && Convoy?.Holds(n) != true && !s.FerryHeld.Contains(s.Entities.All[n])) Movement.Update(s, s.Entities.All[n], LastTicks, n);   // the convoy's escorts: flown by it alone
         if (!_interior) Convoy?.Step(_d, s);                                 // recording only (HUNTER_CONVOY): the followers on his way
     }
 
@@ -1050,6 +1062,7 @@ public sealed partial class Play
             for (var row = 0; row < _objects.Rows.Length; row++) _objects.StepRow(s.Entities, row);
         }
         if (ScrPanel.On(s)) ScrPanel.Update(s, s.Panel);                     // STUNTIN': the panel as a racing console
+        else if (s.Commander) CommandPanel.Update(s, s.Panel);               // Wormie's command game: its own panel
         else s.Panel.Update(s, s.Entities.All[0]);                           // $25B0 UpdatePanel $9A60
         if (s.Panel2 is { } p2) p2.Update(s, s.Entities.All[1], 1);          // ENHANCEMENT (mp_panel): his own panel, his entity, n = 1
         _pictureCamera = null;
@@ -1066,7 +1079,7 @@ public sealed partial class Play
         if (!_interior && State.VisitRequest)                                // $3476 bclr #1,$99: VisitBuilding $46F0
         {
             State.VisitRequest = false;
-            Visit();
+            Visit(State.Visitor);
             return;
         }
         Keys.EndOfPass(State);

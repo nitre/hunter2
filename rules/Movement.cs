@@ -342,7 +342,7 @@ public static partial class Movement
         {
             if ((st & 0x20) == 0) return;                                    // $2BD8 bclr #5
             st = (byte)(st & ~0x20 | 0x40);
-            s.Timer1AC = 0x206;                                              // $2BDE
+            mine.Timer1AC = 0x206;                                           // $2BDE
         }
         else
         {

@@ -26,6 +26,9 @@ public sealed class Entity
     /// rides the record's byte $0F, which the original never reads or writes (Objects / Buildings write-back, the player
     /// record); a spawn puts it back (Builder.Spawn), the vehicle copy carries it (Vehicles.Copy).</summary>
     public int Load;
+    /// <summary>ENHANCEMENT (Wormie as a command game): whose it is, 0 the player's, 1 the computer's. Rides the top bit of
+    /// the map record's byte $0F beside the load (Objects.WriteBack, Builder.Spawn). 0 in every other game.</summary>
+    public int Side;
     /// <summary>(LIVING WORLD): who last hurt it (Collisions $454E), for its kill's score
     /// (Vehicles.End). Not saved.</summary>
     public LivingWorld.Side HurtBy;

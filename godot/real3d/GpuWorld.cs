@@ -272,6 +272,9 @@ public sealed partial class GpuWorld : Node3D
     int smokeNext, smokeCount;
     readonly (int X, int Y, int Z, float Reach)[] starWas = new (int, int, int, float)[LiveRows];
     const float SmokeLeast = 30;                 // a star reaching less (a bullet's spark) leaves none
+    const int MarkScorch = 3;                    // BETTER EXPLOSIONS step 8: the mark ring's kind for a scorch
+    const float ScorchSize = 0.5f;               // its half size each way, in the star's reach
+    static readonly bool ScorchCheck = System.Environment.GetEnvironmentVariable("HUNTER_SCORCHCHECK") is not null;   // checks: a line a scorch
 
     /// <summary>A live record this frame: a star ($61-$67) that stood here last frame and is gone now leaves smoke.</summary>
     void TrackStar(int r, Entity e, bool on, float clock)
@@ -281,6 +284,11 @@ public sealed partial class GpuWorld : Node3D
         var star = on && e.B[0] != 0 && type >= 0x61 && type <= 0x67 && model >= Fireball.First && model <= Fireball.Last;
         if (starWas[r].Reach > 0 && !star && on)
         {
+            // step 8, the scorch: a dark flat patch on the ground where the star stood, a mark of the tracks' ring (kind 3,
+            // gputracks.gdshader) - its own turn, half the star's reach each way, the star's height for the shader to leave
+            // out one that burst high in the air; none at sea (NoteMark)
+            NoteMark(starWas[r].X, starWas[r].Z, smokeCount * 2.4, clock, MarkScorch, starWas[r].Reach * ScorchSize, starWas[r].Reach * ScorchSize,
+                ScorchCheck ? $"scorch row {r} reach {starWas[r].Reach} height {starWas[r].Y}" : null, starWas[r].Y);
             smokeAt[smokeNext] = new Vector4(starWas[r].X, starWas[r].Y, starWas[r].Z, smokeCount++ % 1000);
             smokeInfo[smokeNext] = new Vector2(clock, starWas[r].Reach);
             smokeNext = (smokeNext + 1) % Smokes;
@@ -293,6 +301,26 @@ public sealed partial class GpuWorld : Node3D
             if (h.W > 0.5f && Math.Min(Math.Abs(x - h.X), 65536 - Math.Abs(x - h.X)) <= 96 && Math.Min(Math.Abs(z - h.Y), 65536 - Math.Abs(z - h.Y)) <= 96) big = Math.Max(big, h.Z / Math.Max(own, 1f));
         var reach = own * Math.Min(big, 3f);
         starWas[r] = reach >= SmokeLeast ? (x, e.W(0x4C), z, reach) : default;
+    }
+
+    // BETTER EXPLOSIONS step 9: a flying missile (bazooka shell $53, SAM $57, ASM $58) leaves one small smoke shape every
+    // TrailEvery frames where it is - a row of the same ring, its size written under 0 (smoke.gdshaderinc)
+    const float TrailEvery = 7, TrailSize = 12;
+    readonly float[] trailDue = new float[LiveRows];
+    static readonly bool TrailCheck = System.Environment.GetEnvironmentVariable("HUNTER_TRAILCHECK") is not null;   // checks: a line a shape
+
+    /// <summary>A live record this frame: a missile in flight leaves its trail's next shape when that is due.</summary>
+    void TrackTrail(int r, Entity e, bool on, float clock)
+    {
+        var missile = on && e.B[0] != 0 && e.W(4) is 0x53 or 0x57 or 0x58;
+        if (!missile) { trailDue[r] = 0; return; }
+        if (trailDue[r] == 0) { trailDue[r] = clock + TrailEvery; return; }      // (none at the muzzle: the first a step on)
+        if (clock < trailDue[r]) return;
+        trailDue[r] = clock + TrailEvery;
+        smokeAt[smokeNext] = new Vector4(e.UW(0x4A), e.W(0x4C), e.UW(0x4E), smokeCount++ % 1000);
+        smokeInfo[smokeNext] = new Vector2(clock, -TrailSize);
+        if (TrailCheck) GD.Print($"TRAIL: slot {r} type {e.W(4):X2} row {smokeNext} at {e.UW(0x4A)} {e.W(0x4C)} {e.UW(0x4E)} frame {clock}");
+        smokeNext = (smokeNext + 1) % Smokes;
     }
 
     /// <summary>The smoke's own material as the game wires it, and its ring (the live "smoke" reads them).</summary>
@@ -1092,7 +1120,7 @@ public sealed partial class GpuWorld : Node3D
     /// <summary>ENHANCEMENT (PLANET step 4, docs/planet-plan.md): the card draws another face - its heights (and finer
     /// ground, same fineness), its cell types and the band and coast tables, written into the same textures so every
     /// material keeps its binding. sand: THE SAND ZONE's kinds (SandZone.Kind, 128 x 128) - a land cell's colour becomes
-    /// sand (11) or rock (9), the tags the bands read: on the sand face the bands are always on, with their own sand and
+    /// sand (11) or rock (9), and in a mission's desert mountain (10) or dunes (12), the tags the bands read: on the sand face the bands are always on, with their own sand and
     /// rock colours ($0RGB keys, ground_bands.gdshaderinc sand_face) - the palette's 11 and 9 only if the bands are off.</summary>
     public void SetGround(byte[] terrainMap, Hunter.Rules.FineGround? fine, byte[]? sand, bool dust = false)
     {
@@ -1109,7 +1137,7 @@ public sealed partial class GpuWorld : Node3D
         for (var i = 0; i < types.Length; i++)
         {
             var t = terrainMap[i * 2 + 1];
-            if (sand is not null && t != 0) t = (byte)(t & 0xF0 | (sand[i] == Hunter.Rules.SandZone.Rock ? 9 : 11));
+            if (sand is not null && t != 0) t = (byte)(t & 0xF0 | (sand[i] switch { Hunter.Rules.SandZone.Rock => 9, Hunter.Rules.SandZone.Mountain => 10, Hunter.Rules.SandZone.Dune => 12, _ => 11 }));
             types[i] = t;
         }
         typesTex.Update(Bytes(128, 128, types).GetImage());
@@ -1803,7 +1831,7 @@ public sealed partial class GpuWorld : Node3D
         // GLASS: the glass ones alone, SEE-THROUGH only. Made in the glass state Update already set: the game's first Update
         // runs before this bake ends, so a mesh made hidden was never shown and the panes were missing in every game
         AddChild(glassMesh = new MultiMeshInstance3D { Multimesh = slotMesh, MaterialOverride = glassFaces, CustomAabb = Huge, Visible = glassShown });
-        AddChild(shadowMesh = new MultiMeshInstance3D { Multimesh = slotMesh, MaterialOverride = shadows, CustomAabb = Huge });
+        AddChild(new MultiMeshInstance3D { Multimesh = slotMesh, MaterialOverride = shadows, CustomAabb = Huge });
         sunSlots = slotMesh;
         if (SunDepthPath is not null) MakeSunDepth(slotMesh);
         Ready = true;
@@ -2412,8 +2440,7 @@ public sealed partial class GpuWorld : Node3D
     Vector3 sunToward;                               // and the sun (sun_dir)
     /// <summary>SHADOWS: REAL (GameView sets it each frame): the sun's picture is made the first frame it is asked for.</summary>
     public bool RealShadows;
-    bool realShown;                                  // real_shadows as last sent (and the flat pass hidden)
-    MultiMeshInstance3D? shadowMesh;                 // the flat pressed-down shadow pass (gpushadow.gdshader)
+    bool realShown;                                  // real_shadows as last sent
     MultiMesh? sunSlots;                             // the triangle slots, for a sun pass made later
     // HUNTER_SHADOW_FORCE=dark|lit (a debug aid for checking REAL): every tested spot in shadow / none
     static readonly int ShadowForce = System.Environment.GetEnvironmentVariable("HUNTER_SHADOW_FORCE") switch { "dark" => 1, "lit" => 2, _ => 0 };
@@ -2464,19 +2491,21 @@ public sealed partial class GpuWorld : Node3D
     /// height +$4C, z +$4E), the sun's direction; the picture drawn only while the sun is up and the view is outdoors.</summary>
     void SunDepthFrame((float X, float Y, float Z)? toward, bool insideView, bool sunShading)
     {
-        var on = toward is not null && !insideView && (SunDepthPath is not null || RealShadows);
+        var on = toward is not null && !insideView && (SunDepthPath is not null || RealShadows && sunShading);   // (without the sun's shading nothing reads the pictures)
         sunView!.RenderTargetUpdateMode = on ? SubViewport.UpdateMode.Always : SubViewport.UpdateMode.Disabled;
         nearView!.RenderTargetUpdateMode = sunView.RenderTargetUpdateMode;
         // SHADOWS: REAL while the picture is drawn (the sun up, outdoors) and the faces take the sun (SUN SHADING: the shade
-        // is its paint): the receivers read it and the flat pass is not drawn. Otherwise as MORE: a picture not drawn this
+        // is its paint): the receivers read it, and the flat pass draws only what the picture does not hold - the land past
+        // its square, and the sea (gpushadow.gdshader). Otherwise as MORE: a picture not drawn this
         // frame is last frame's or older, so nothing reads it
         var real = on && RealShadows && sunShading;
         if (real != realShown)
         {
             realShown = real;
             foreach (var m in new[] { ground, models, lines }) { m.SetShaderParameter("real_shadows", real); m.SetShaderParameter("shadow_near_on", real); }
-            shadowMesh!.Visible = !real;
-            GD.Print($"REALSHADOWS: {(real ? "on" : "off")} (flat shadow pass {(real ? "hidden" : "drawn")})");
+            shadows.SetShaderParameter("real_shadows", real);
+            shadows.SetShaderParameter("shadow_box_size", SunBoxSize);
+            GD.Print($"REALSHADOWS: {(real ? "on (the flat shadow pass past the sun's picture and on the sea)" : "off")}");
         }
         if (!on) return;
         foreach (var n in sunCopied) { var val = models.GetShaderParameter(n); sunDepth!.SetShaderParameter(n, val); nearDepth!.SetShaderParameter(n, val); }
@@ -2486,7 +2515,7 @@ public sealed partial class GpuWorld : Node3D
         sunToward = new Vector3(t.X, t.Y, t.Z);
         sunDepth!.SetShaderParameter("sun_box_centre", sunCentre);
         nearDepth!.SetShaderParameter("sun_box_centre", sunCentre);
-        if (real) foreach (var m in new[] { ground, models, lines }) m.SetShaderParameter("shadow_box_centre", sunCentre);
+        if (real) foreach (var m in new[] { ground, models, lines, shadows }) m.SetShaderParameter("shadow_box_centre", sunCentre);
     }
 
     /// <summary>HUNTER_SUN_DEPTH: the depth picture as a grey PNG (covered pixels stretched from their farthest, dark, to
@@ -2607,6 +2636,7 @@ public sealed partial class GpuWorld : Node3D
         {
             var b = entities.All[r].B;
             TrackStar(r, entities.All[r], cardPieces, clock);            // step 7: a star gone since the last frame leaves smoke
+            TrackTrail(r, entities.All[r], cardPieces, clock);           // step 9: a missile in flight leaves its trail
             for (var o = 0; o < 0xA0; o++) entFloats[r * 0xA0 + o] = b[o];
             Fine(entFloats, r * 0xA0, FineAngles ? entities.All[r] : null);
             ExtraModel(r * 0xA0);
@@ -2786,7 +2816,7 @@ public sealed partial class GpuWorld : Node3D
         SunToward = toward;                                               // CLOUDS: the low layer's lit side (Real3DView.Frame)
         if (world != null) Clock = (world.Hour, world.Minute, world.Day); // CLOUDS' night: the moon's place and phase (Real3DView.Frame)
         var offset = Objects.SunOffset(world);
-        foreach (var m in sunLit ??= [ground, models, glassFaces, pieces, lines])   // lines: the window borders take the sun as the faces do
+        foreach (var m in sunLit ??= [ground, models, glassFaces, pieces, lines, shadows])   // lines: the window borders take the sun as the faces do; shadows: how light one is past the sun's picture
         {
             m.SetShaderParameter("sun_shading", sunShading);
             m.SetShaderParameter("sun_up", toward != null);
