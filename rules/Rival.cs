@@ -78,7 +78,8 @@ public static class Rival
             {
                 if (Structures.Place(s, yard, cx, cz) is null || Structures.PlaceNear(s, yard) is null) s.RivalLost.RemoveAt(0);
             }
-            else if (!yard.Building && bank.SpiceBank >= Structures.Table[kind].Cost) Structures.Start(s, yard, kind);
+            else if (!yard.Building && (bank.SpiceBank >= Structures.Table[kind].Cost || kind == Structures.Kind.Refinery && !Structures.Has(s, Side, kind)))
+                Structures.Start(s, yard, kind);                              // (its only refinery: built without the money, Structures.Pass)
         }
         // the heavy factory: a unit whenever it stands idle with the money
         var armed = mine.Count(u => Orders.Armed(u.Type))                    // those standing and those being built

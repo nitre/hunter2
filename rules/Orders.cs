@@ -46,7 +46,8 @@ public static class Orders
     public const int Turn = 512, Crawl = 2;    // its heading's step a blank (65536 a turn), and its speed while turning hard
     public const int GiveUp = 3000;            // blanks no nearer its goal: it finds no way
     public const int HeldTicks = 40, RoundBy = 500;   // blanks held in one place before it goes round, and how far to the side
-    public const int FireRange = 500;          // it fires from this near (a shell goes about 1000, but dips: from 850 none reached a refinery)
+    public const int FireBack = 700;           // a unit on an attack order turns on an armed foe this near it
+    public const int FireRange = 500;         // it fires from this near (a shell goes about 1000, but dips: from 850 none reached a refinery)
     public const int GuardReach = 3000;        // a guard goes for a foe this near its post
     public const int AimWithin = 0x180;        // it fires when facing its foe this closely (65536 a turn)
     public const double PassesATick = 112.0 / 80;   // our tank's gun reloads in 112 passes, Dune II's tank fires every 80 ticks
@@ -74,6 +75,7 @@ public static class Orders
         public int Side = 1;                     // which side it goes round by (1 or -1)
         public int Quiet;                        // blanks a guard that found no way to a foe leaves foes be (it said so once, not every pass)
         public bool Spent;                       // a guard that was an attack: its target fell
+        public Foe? Back;                        // an attack firing back at what came near: the target it goes back to
         public int Held, Tries;                  // the times it has gone round on this leg
         public (int X, int Z)? Round;            // the point it is going round by
         public readonly HashSet<(int, int)> Skip = [];   // specimens no way was found to
@@ -340,6 +342,17 @@ public static class Orders
             var near = Foes(s, o.Owner, seen: false).Where(f => Off(f.X, f.Z, o.X, o.Z) <= GuardReach || f.Worm && Off(f.X, f.Z, x, z) <= gun.Range).OrderBy(f => Off(f.X, f.Z, x, z)).ToList();
             if (near.Count > 0) o.Foe = near[0];
         }
+        if (o.Kind == Kind.Attack && o.Foe is { Worm: false } sentAt)        // on its way to its target it fires back: an armed unit or a
+        {                                                                    // turret of the other side within FireBack of it is dealt with first
+            if (o.Back is { } first && Off(sentAt.X, sentAt.Z, x, z) > 2 * FireBack) { (o.Foe, o.Back, o.Way) = (first, null, null); }   // (it got away: the target again)
+            else if (o.Back is null && o.Quiet <= 0)
+            {
+                Foe? near = null; var nd = FireBack + 1;
+                foreach (var f in Foes(s, o.Owner, seen: false))
+                    if (!f.Worm && (f.Building ? f.Type is ExtraKinds.Turret or ExtraKinds.RocketTurret : Armed(f.Type)) && Off(f.X, f.Z, x, z) is var d && d < nd) (near, nd) = (f, d);
+                if (near is { } threat && !(threat.Building == sentAt.Building && threat.Of == sentAt.Of && Off(threat.X, threat.Z, sentAt.X, sentAt.Z) < Near)) (o.Back, o.Foe, o.Way) = (sentAt, threat, null);   // (not its own target)
+            }
+        }
         (int X, int Z)? at = null;
         int? foeY = null;                                                    // a thing's height: the gun is aimed down or up at it
         Entity? thing = null;
@@ -368,6 +381,7 @@ public static class Orders
         o.Firing = false;
         if (at is not { } foe)                                               // no foe (left): an attack becomes a guard where it stands
         {
+            if (o.Kind == Kind.Attack && o.Back is { } target) { (o.Foe, o.Back, o.Way) = (target, null, null); return true; }   // what it fired back at is gone: its target again
             if (o.Kind == Kind.Attack) (o.Kind, o.X, o.Z, o.Spent) = (Kind.Guard, x, z, true);
             o.Foe = null;
             // its post on a building's square (built on while it was away, or given so): the free square nearest it
@@ -584,7 +598,9 @@ public static class Orders
         if (Off(x, z, goal.X, goal.Z) <= reach) { (o.Way, o.Round) = (null, null); return Went.There; }
         if (o.Way is null || o.Leg != goal)
         {
-            o.Way = Navigate.Way(s, x, z, goal.X, goal.Z, avoid: Keep(s, goal));   // round the mountain (a mission) and the buildings
+            var keep = Keep(s, goal);                                        // round the mountain (a mission) and the buildings
+            if (Desert.Shun(s)?.Invoke(x, z) == true) keep = null;           // it stands on mountain (it followed a foe in among it), where no way goes: any way off
+            o.Way = Navigate.Way(s, x, z, goal.X, goal.Z, avoid: keep);
             (o.Leg, o.Next, o.Best, o.Slow, o.Held, o.Tries, o.Round, o.At) = (goal, 0, int.MaxValue, 0, 0, 0, null, (x, z));
             if (o.Way is null) return Went.NoWay;
         }
@@ -604,8 +620,15 @@ public static class Orders
             double wx = p.X - x, wz = p.Z - z, len = Math.Max(1, Math.Sqrt(wx * wx + wz * wz));
             var by = foot ? FootRoundBy : RoundBy;                           // a man steps round a man: a machine's 500 takes him far from where he was going
             if (o.Round is not null) o.Side = -o.Side;                       // held on its way round: the other side. Held again after it got round (the
-            var side = o.Side * by;                                          // next one of a file stood there too): the same side once more, from where it is -
-            o.Round = ((int)(x - wz / len * side - wx / len * by / 4) & 0xFFFF, (int)(z + wx / len * side - wz / len * by / 4) & 0xFFFF);   // turn about each time, it came back behind the first
+            (int X, int Z) Aside(int side) => ((int)(x - wz / len * side - wx / len * by / 4) & 0xFFFF, (int)(z + wx / len * side - wz / len * by / 4) & 0xFFFF);
+            o.Round = Aside(o.Side * by);                                    // next one of a file stood there too): the same side once more, from where it is -
+                                                                             // turn about each time, it came back behind the first
+            if (Desert.Shun(s) is { } off && !off(x, z) && off(o.Round.Value.X, o.Round.Value.Z))   // not onto a mission's mountain: the other side, or no step
+            {
+                o.Side = -o.Side;
+                o.Round = Aside(o.Side * by);
+                if (off(o.Round.Value.X, o.Round.Value.Z)) o.Round = null;
+            }
             (o.Held, o.Tries) = (0, o.Tries + 1);
         }
         if (o.Round is { } r && Off(x, z, r.X, r.Z) <= (foot ? FootRoundBy / 4 : MidReach)) o.Round = null;

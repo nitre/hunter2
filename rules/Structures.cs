@@ -307,10 +307,13 @@ public static class Structures
             if (speed < 256) step = speed * step / 256;
             step += b.Remainder;
             var bank = s.PlayerAt(b.Side);
-            if (step / 256 > bank.SpiceBank) continue;                       // no money, no step
+            // OURS: a yard's refinery for a side that has none goes on without the money, taking what there is - a side
+            // that lost its only refinery with under its price in the bank had no income and no way back to one
+            var owed = b.Structure && b.Next == Kind.Refinery && !Has(s, b.Side, Kind.Refinery) ? Math.Min(step / 256, bank.SpiceBank) : step / 256;
+            if (owed > bank.SpiceBank) continue;                             // no money, no step
             b.Remainder = step & 0xFF;
-            bank.SpiceBank -= step / 256;
-            b.Paid += step / 256;
+            bank.SpiceBank -= owed;
+            b.Paid += owed;
             if (speed < b.CountDown) { b.CountDown -= speed; continue; }
             (b.CountDown, b.Remainder) = (0, 0);
             if (b.Structure) b.Ready = true;
@@ -327,19 +330,22 @@ public static class Structures
 
     /// <summary>The turrets fire (script/structure.c Script_Structure_Fire): a turret's bullet does 20 with the tank's time
     /// between shots; a rocket turret's missile 30 with the launcher's, on a target 3 squares off or more, else it fires
-    /// as a turret. The script that picks the range is not on disk: ours, the tank's 4 squares for the turret and the
-    /// launcher's 9 for the rocket turret. The nearest machine of the other side in range is hit (FindTargetUnit); its hit
-    /// points go down at once - no shell flies.</summary>
+    /// as a turret. The script that picks the range is not on disk: ours, the tank's reach for the turret and the
+    /// launcher's for the rocket turret - 4 and 9 in Dune II's table, and in OUR measure: a machine here fires from
+    /// Orders.FireRange (its shells are the game's own), so the turret reaches that and the rocket turret 9/4 of it, its
+    /// missile from 3/4 of it out. (At 4 and 9 squares a turret reached four to nine times as far as any machine: a tank
+    /// was gone before it was a third of the way in.) The nearest machine of the other side in range is hit
+    /// (FindTargetUnit); its hit points go down at once - no shell flies.</summary>
     static void Turrets(WorldState s)
     {
         foreach (var t in s.Structures)
         {
             if (t.Kind is not (Kind.Turret or Kind.RocketTurret)) continue;
             if ((t.Cool -= TickPasses) > 0) continue;
-            var range = (t.Kind == Kind.RocketTurret ? 9 : 4) * Square;
+            var range = (t.Kind == Kind.RocketTurret ? 9 : 4) * Orders.FireRange / 4;
             var target = Orders.Units(s, 1 - t.Side).Where(u => Off(u.X, u.Z, t.X, t.Z) <= range).OrderBy(u => Off(u.X, u.Z, t.X, t.Z)).Cast<Orders.Unit?>().FirstOrDefault();
             if (target is not { } u2) { t.Cool = 0; continue; }
-            var rocket = t.Kind == Kind.RocketTurret && Off(u2.X, u2.Z, t.X, t.Z) >= 3 * Square;
+            var rocket = t.Kind == Kind.RocketTurret && Off(u2.X, u2.Z, t.X, t.Z) >= 3 * Orders.FireRange / 4;
             t.Cool = (int)((rocket ? 120 : 80) * Orders.PassesATick);
             Orders.Hurt(s, u2, rocket ? 30 : 20);
         }
