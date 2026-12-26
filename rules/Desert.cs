@@ -141,7 +141,8 @@ public sealed class Desert
 /// set down by each side's yard as the mission starts. RivalWaits: the passes before the computer sends its first wave
 /// (in mission two its machines were at the player's base by pass 3000 and an idle player had lost by 10048).
 /// Mission three brings the heavy factory and its first tank, the bruiser, to both sides, a harvester to buy, and no
-/// goal in credits: only their base.
+/// goal in credits: only their base. Mission four brings the rocketeer and the rocket turret, two of them standing in
+/// the computer's base from the start.
 /// THE BRIEFING (Brief): our own words, five lines of the command
 /// panel's readout, shown as the mission starts.</summary>
 public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C, int R) Theirs, int Money, int RivalMoney,
@@ -179,6 +180,18 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             RivalForce: [ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             Brief: ["THE IRON SHELF", "They bring tanks now: bruisers, from a heavy", "factory. Build one of your own, and a second",
                 "harvester to pay for it. No credits will win", "this one: break their base. Any key to begin."]),
+        new("The Rocket Line", 0x3D52, (32, 9), (31, 54), 2500, 1500,
+            [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory, Structures.Kind.HeavyFactory,
+                Structures.Kind.Turret, Structures.Kind.RocketTurret, Structures.Kind.RocketTurret],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Bruiser, ExtraKinds.Rocketeer],
+            [Structures.Kind.Slab, Structures.Kind.Slab4, Structures.Kind.Windtrap, Structures.Kind.Refinery, Structures.Kind.Silo, Structures.Kind.Outpost, Structures.Kind.Barracks,
+                Structures.Kind.LightFactory, Structures.Kind.HeavyFactory, Structures.Kind.Turret, Structures.Kind.RocketTurret],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Harvester, ExtraKinds.Bruiser, ExtraKinds.Rocketeer],
+            Worms: 0, RivalUnits: 6, Quota: 0, RivalWaits: 20000,
+            Force: [ExtraKinds.Bruiser, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
+            RivalForce: [ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
+            Brief: ["THE ROCKET LINE", "Their base stands behind rocket turrets, and", "their rocketeers outreach your tanks. Build",
+                "rocketeers of your own to break the turrets", "from afar, then send the tanks in. Any key."]),
     ];
 
     /// <summary>Mission n (1 the first); null: none, the sand island's own game.</summary>
