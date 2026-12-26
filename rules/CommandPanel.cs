@@ -18,9 +18,9 @@ namespace Hunter.Rules;
 public static class CommandPanel
 {
     /// <summary>What the readout shows: the first line's left and right ends, the keys' line, and a picked building's list.</summary>
-    public sealed record Shown(string Status, string Right, string Help, (string Name, int Cost, bool Can)[] List)
+    public sealed record Shown(string Status, string Right, string Help, (string Name, int Cost, bool Can)[] List, string[]? Brief = null, string Foot = "")
     {
-        public string Key => $"{Status}|{Right}|{Help}|{string.Join("|", List.Select(e => $"{(e.Can ? "+" : "-")}{e.Name} {e.Cost}"))}";
+        public string Key => $"{Foot}|{Status}|{Right}|{Help}|{string.Join("|", List.Select(e => $"{(e.Can ? "+" : "-")}{e.Name} {e.Cost}"))}|{(Brief is null ? "" : string.Join("/", Brief))}";
     }
 
     /// <summary>A press's meaning for the view: BASE, STOP, or a build button's number (0-11).</summary>
@@ -29,7 +29,7 @@ public static class CommandPanel
     const int Black = 0, White = 3, Yellow = 7, Edge = 11, Grey = 12, Dim = 13, Plate = 14, Groove = 15;
     const int Rows = 40;                                                           // the instrument rows: 0-39, the message strip under them
     const int TextX0 = 3, TextX1 = 288;                                            // the readout, inside its side edges
-    const int HelpY = 16;                                                          // the keys' line
+    const int HelpY = 16, FootY = 31;                                              // the keys' line; the last line
     const int Across = 4, Down = 3, BuildWide = 70, BuildPitch = 72, BuildHigh = 10, BuildY0 = 9;   // the build buttons: 4 x 3 under the first line
     const int SideX0 = 293, SideX1 = 318, SideHigh = 11, SideGap = 2, SideY0 = 1;  // the side buttons
     static readonly string[] Side = ["BASE", "STOP", "QUIT"];
@@ -96,9 +96,15 @@ public static class CommandPanel
         if (shown.Key == st.Key) return;
         st.Key = shown.Key;
         Fill(2, 0, TextX1 + 1, Rows - 1, Black);
+        if (shown.Brief is { Length: > 0 } brief)                                  // a mission's briefing: its name, then its lines, the whole readout
+        {
+            for (var i = 0; i < brief.Length && i < Rows / 8; i++) Draw(p, TextX0, i * 8, brief[i], i == 0 ? Yellow : White, TextX1);
+            return;
+        }
         var right = TextX1 - Wide(p, shown.Right);
         Draw(p, TextX0, 0, shown.Status, Yellow, right - 6);
         Draw(p, right, 0, shown.Right, Yellow, TextX1);
+        if (shown.List.Length <= Across * (Down - 1)) Draw(p, TextX0, FootY, shown.Foot, Yellow, TextX1);   // the last line, free with eight buttons or fewer: a mission's goal
         if (shown.List.Length == 0) { Draw(p, TextX0, HelpY, shown.Help, White, TextX1); return; }
         for (var i = 0; i < shown.List.Length && i < Across * Down; i++)
         {
@@ -127,7 +133,7 @@ public static class CommandPanel
                 }
             return;
         }
-        if (s.CommandShown is not { List.Length: > 0 } shown) return;
+        if (s.CommandShown is not { List.Length: > 0, Brief: null } shown) return;
         for (var i = 0; i < shown.List.Length && i < Across * Down; i++)
             if (BuildAt(i) is var (x0, y0) && x >= x0 && x < x0 + BuildWide && y >= y0 && y < y0 + BuildHigh) { s.CommandClick = i; return; }
     }

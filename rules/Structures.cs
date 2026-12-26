@@ -78,6 +78,7 @@ public static class Structures
     };
 
     public const int TickPasses = 25;             // Dune II's building step: every 30 game ticks, half a second
+    public const int OpenSquares = 40;            // a unit by a new building must still reach this many free squares
     public const int Square = 512;                // a Dune II square: one map cell
 
     /// <summary>A building standing on the map, or (Kind Yard and so on) what it is building.</summary>
@@ -157,6 +158,23 @@ public static class Structures
                 }
             if (!beside) return 0;
         }
+        if (kind is not (Kind.Slab or Kind.Slab4))                           // OURS: not where it would wall a machine or a man in. From
+            foreach (var u in machines)                                      // each one standing by it, the free squares it could still
+            {                                                                // get to (four ways, no building, no mountain) must number
+                int ux = u.X >> 9, uz = u.Z >> 9;                            // OpenSquares at least: a base built tight round its first
+                if (ux < cx - 2 || ux > cx + info.W + 1 || uz < cz - 2 || uz > cz + info.H + 1) continue;   // units left them shut in for the game
+                bool Shut(int x, int z) => (uint)x >= Terrain.Size || (uint)z >= Terrain.Size || sand.Kind[z * Terrain.Size + x] == SandZone.Mountain
+                    || x >= cx && x < cx + info.W && z >= cz && z < cz + info.H || s.Structures.Any(b => b.Covers(x, z));
+                var seen = new HashSet<(int, int)> { (ux, uz) };
+                var todo = new Queue<(int X, int Z)>([(ux, uz)]);
+                while (todo.Count > 0 && seen.Count < OpenSquares)
+                {
+                    var (x, z) = todo.Dequeue();
+                    foreach (var (nx, nz) in new[] { (x + 1, z), (x - 1, z), (x, z + 1), (x, z - 1) })
+                        if (!Shut(nx, nz) && seen.Add((nx, nz))) todo.Enqueue((nx, nz));
+                }
+                if (seen.Count < OpenSquares) return 0;
+            }
         return kind is Kind.Slab or Kind.Slab4 || bare == 0 ? 1 : -bare;
     }
 
@@ -299,6 +317,11 @@ public static class Structures
             else { Deliver(s, b, b.Item); (b.Building, b.Paid) = (false, 0); }
         }
         for (var side = 0; side < s.Sides; side++) EnsureHarvester(s, side);
+        if (s.Winner < 0 && s.Sortie is { Quota: > 0 } goal && s.PlayerAt(0).SpiceBank >= goal.Quota)   // a mission's goal: the credits brought in
+        {
+            (s.Winner, s.WonAt) = (0, s.BlankCount);
+            Hunter.Rules.Refinery.Say(s, $"{goal.Quota} credits brought in. You win!", 0);
+        }
         Turrets(s);
     }
 
@@ -334,7 +357,7 @@ public static class Structures
 
     /// <summary>A unit built: set down on the free rock nearest its building (Structure_FindFreePosition), the side's, with
     /// the unit table's hit points. The wing is no map thing: the side's ferry starts there (Ferry).</summary>
-    static void Deliver(WorldState s, Built maker, int type)
+    internal static void Deliver(WorldState s, Built maker, int type)
     {
         if (type == ExtraKinds.Wing)
         {
@@ -354,6 +377,9 @@ public static class Structures
         rec[0x0E] = Hunter.Rules.Refinery.VehicleRounds;
         rec[0x0F] = (byte)(maker.Side << 7);
         StartState.StoreRecord(s.Grid, s.Overflow, rec);
+        // the player's armed unit guards where it is set down, as a Dune II unit's first action is to guard: standing with
+        // no order it did not fire back (the computer gives its own their orders, Rival)
+        if (maker.Side == 0 && Orders.Armed(type)) Orders.Give(s, type, spot.x, spot.z, 0, Orders.Kind.Guard, spot.x, spot.z);
     }
 
     /// <summary>Structure_Destroy: a building's record ended (Vehicles.End). It leaves the list, its share of the side's

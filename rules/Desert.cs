@@ -131,9 +131,19 @@ public sealed class Desert
 /// factory may build, and what the player's yard and factories may be asked for (Builds, Units; Structures.Offered).
 /// Mission one is riflemen against riflemen: no turret and no machine to buy on either side - a turret's shot ends a
 /// rifleman from far outside his reach - and no worm (Worms: how many come in the game; Dune II's scenario files give
-/// each house's first four missions none). Every number here is our own pick, to tune.</summary>
+/// each house's first four missions none) - and the computer keeps four armed units at most (RivalUnits; eight, its own
+/// most, was a game nobody could win: the men lost were built again as fast as they fell). Every number here is our
+/// own pick, to tune.
+/// THE GOAL (Quota), as Dune II's first missions (their scenario files: Quota 1000 with WinFlags 6 - the level is over
+/// when the player's credits reach the quota or his buildings are gone, opendune.c GameLoop_IsLevelFinished): the
+/// mission is won when the player's bank reaches it (Structures.Pass); 0: none, only the last building. Destroying
+/// every building of the other side wins as before. STARTING FORCES (Force, RivalForce), as a Dune II scenario's units:
+/// set down by each side's yard as the mission starts. RivalWaits: the passes before the computer sends its first wave
+/// (in mission two its machines were at the player's base by pass 3000 and an idle player had lost by 10048).
+/// THE BRIEFING (Brief): our own words, five lines of the command
+/// panel's readout, shown as the mission starts.</summary>
 public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C, int R) Theirs, int Money, int RivalMoney,
-    Structures.Kind[] RivalBase, int[] RivalBuilds, Structures.Kind[] Builds, int[] Units, int Worms)
+    Structures.Kind[] RivalBase, int[] RivalBuilds, Structures.Kind[] Builds, int[] Units, int Worms, int RivalUnits, int Quota, string[] Brief, int[]? Force = null, int[]? RivalForce = null, int RivalWaits = 0)
 {
     public static readonly Mission[] All =
     [
@@ -142,7 +152,20 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             [ExtraKinds.Rifleman],
             [Structures.Kind.Slab, Structures.Kind.Slab4, Structures.Kind.Windtrap, Structures.Kind.Refinery, Structures.Kind.Silo, Structures.Kind.Outpost, Structures.Kind.Barracks],
             [ExtraKinds.Rifleman],
-            Worms: 0),
+            Worms: 0, RivalUnits: 4, Quota: 3000,
+            Brief: ["THE SALT PAN", "Bring in 3000 credits. A refinery holds 1005:", "build spice silos to hold the rest.",
+                "Their riflemen will come for your base. Train", "your own at a barracks. Any key to begin."]),
+        new("The Narrows", 0x2B0E, (12, 14), (51, 49), 1200, 1000,
+            [Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod],
+            [Structures.Kind.Slab, Structures.Kind.Slab4, Structures.Kind.Windtrap, Structures.Kind.Refinery, Structures.Kind.Silo, Structures.Kind.Outpost, Structures.Kind.Barracks,
+                Structures.Kind.LightFactory, Structures.Kind.Turret],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod],
+            Worms: 0, RivalUnits: 5, Quota: 4000, RivalWaits: 12000,
+            Force: [ExtraKinds.Runner, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Rifleman, ExtraKinds.Rifleman],
+            RivalForce: [ExtraKinds.Runner, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
+            Brief: ["THE NARROWS", "They have machines now, runners and tripods,", "and men with bazookas. Build a light factory,",
+                "and turrets to hold your base. Bring in 4000", "credits or break their base. Any key to begin."]),
     ];
 
     /// <summary>Mission n (1 the first); null: none, the sand island's own game.</summary>

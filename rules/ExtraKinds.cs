@@ -42,6 +42,14 @@ public static class ExtraKinds
     public const int End = 0xC5;
     public static bool IsBuilding(int type) => type >= Yard && type <= Outpost;
     public static bool IsOnFoot(int type) => type is Rifleman or BazookaMan;
+    /// <summary>It fires bullets (or a man's shell) from close by, not a tank's shell from 500: the men, the runner, the tripod.</summary>
+    public static bool FiresClose(int type) => IsOnFoot(type) || type is Runner or Tripod;
+    /// <summary>THE COMMAND GAME'S GUN ON A LIGHT MACHINE (Dune II's trike and quad): the shot the runner fires (bullets, 2 a
+    /// hit) and the tripod (tracer bullets, 5); 0 for any other type. Given to the record when it is woken there
+    /// (StartState.Spawn) with the rifle soldier's time between shots - the kind itself stays the jeep's, so the runner a
+    /// soldier drives in the other games has none. LightRange: how near its foe's box it fires from, that soldier's 200.</summary>
+    public static int LightShot(int type) => type == Runner ? 0x52 : type == Tripod ? 0x5F : 0;
+    public const int LightRange = 200, LightReload = 32;
     public const int At = 0xD45E, Size = 0x34;
     const int LastClass = 11, ClassBase = 0xAE;
 
@@ -101,7 +109,7 @@ public static class ExtraKinds
             var flags = (r[0] << 24 | r[1] << 16 | r[2] << 8 | r[3]) & ~(1 << 21);   // not a ghost: its touch counts
             r[0] = (byte)(flags >> 24); r[1] = (byte)(flags >> 16); r[2] = (byte)(flags >> 8); r[3] = (byte)flags;
         });
-        Make(t, Runner, from: 0x0D, _ => { });   // the jeep's, whole
+        Make(t, Runner, from: 0x0D, _ => { });   // the jeep's, whole (its gun in the command game: LightShot)
         Make(t, Flapper, from: 0x05, _ => { });  // the helicopter's, whole
         Make(t, Tripod, from: 0x0D, _ => { });   // the jeep's
         Make(t, Bruiser, from: 0x03, _ => { });  // the tanks' ($03, $04): they drive and fire as Hunter's

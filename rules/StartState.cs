@@ -170,6 +170,8 @@ public sealed class WorldState
     /// <summary>The command game's panel (CommandPanel): what its readout shows, said by the view each frame; and a press
     /// on it the view has yet to act on (-1 none; CommandPanel.Base, Stop, or a list place's number).</summary>
     public CommandPanel.Shown? CommandShown;
+    /// <summary>Passes the computer's side has played (Rival.Pass): a mission may hold its first wave back by it.</summary>
+    public int RivalAge;
     public int CommandClick = -1;
     /// <summary>The sides on the sand island: two with two players, and in the command game (the player and the computer).
     /// Side n's bank, shelf and refinery are PlayerAt(n)'s and Refinery.Spot(s, n).</summary>
@@ -1012,6 +1014,7 @@ public static class StartState
             if (type == ExtraKinds.Harvester) e.Load = rec[at + 0x0F];      // ENHANCEMENT (Refinery): its load, in the byte the original never uses
             if (s.Commander) (e.Load, e.Side) = (type == ExtraKinds.Harvester ? rec[at + 0x0F] & 0x7F : 0, rec[at + 0x0F] >> 7);   // the command game: its side in that byte's top bit
             if (s.Commander && ExtraKinds.IsOnFoot(type) && e.Side == 1) e.B[0x25] = 2;   // the other side's man: the enemy soldier's model
+            if (s.Commander && ExtraKinds.LightShot(type) is var shot and > 0) { e.SetW(0x26, shot); e.B[0x2F] = ExtraKinds.LightReload; }   // the command game: the runner's and the tripod's gun
             return e;
         }
 

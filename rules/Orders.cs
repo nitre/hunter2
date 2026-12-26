@@ -52,6 +52,7 @@ public static class Orders
     public const double PassesATick = 112.0 / 80;   // our tank's gun reloads in 112 passes, Dune II's tank fires every 80 ticks
     public const int AimHigh = 30;             // the gun is aimed this far above its foe's feet
     const int MidReach = 128;
+    const int NoWayQuiet = 500;                // a guard with no way to a foe looks for one again after this many blanks
     const int FootRoundBy = 60;                // a man held in one place steps this far to the side (a man's box is 24 across)
     const int FootRounds = 50;                // a man on foot under this many rounds is given twice as many
 
@@ -71,6 +72,7 @@ public static class Orders
         public int Next, Best, Slow;             // the way's next point; the nearest it has been to the leg's end, and the blanks since
         public (int X, int Z) At;                // where it last made a step, and the blanks held there
         public int Side = 1;                     // which side it goes round by (1 or -1)
+        public int Quiet;                        // blanks a guard that found no way to a foe leaves foes be (it said so once, not every pass)
         public int Held, Tries;                  // the times it has gone round on this leg
         public (int X, int Z)? Round;            // the point it is going round by
         public readonly HashSet<(int, int)> Skip = [];   // specimens no way was found to
@@ -95,6 +97,8 @@ public static class Orders
     public static (int Range, int Hurt, int Every) Gun(int type) => type switch
     {
         ExtraKinds.Rifleman => (2 * 512, 3, (int)(45 * PassesATick)),       // the Soldier (2, 3, 45)
+        ExtraKinds.Runner => (3 * 512, 5, (int)(50 * PassesATick)),         // the Trike (3, 5, 50)
+        ExtraKinds.Tripod => (3 * 512, 7, (int)(50 * PassesATick)),         // the Quad (3, 7, 50)
         ExtraKinds.BazookaMan => (5 * 512, 5, (int)(50 * PassesATick)),     // the Trooper (5, 5, 50)
         ExtraKinds.Lobber => (5 * 512, 2 * 30, (int)(90 * PassesATick)),
         ExtraKinds.Mauler => (5 * 512, 2 * 40, (int)(100 * PassesATick)),
@@ -103,15 +107,15 @@ public static class Orders
     };
 
     /// <summary>The machines with a gun that fires from the ground: the tanks, and ours with their records.</summary>
-    public static bool Armed(int type) => type is 0x03 or 0x04 or ExtraKinds.Bruiser or ExtraKinds.Mauler or ExtraKinds.Lobber or ExtraKinds.Rocketeer || ExtraKinds.IsOnFoot(type);
+    public static bool Armed(int type) => type is 0x03 or 0x04 or ExtraKinds.Bruiser or ExtraKinds.Mauler or ExtraKinds.Lobber or ExtraKinds.Rocketeer or ExtraKinds.Runner or ExtraKinds.Tripod || ExtraKinds.IsOnFoot(type);
 
     /// <summary>How near a thing's box it fires from. A machine: FireRange from the thing's middle. A man on foot: his
     /// Hunter soldier's own range (the kind's +$1E: the rifle 200, the bazooka 700) from the side of the thing's box he
     /// stands off (x, z: where he is) - a bullet flies 256 and a building's middle is further in than that.</summary>
     static int Reach(WorldState s, int type, Entity? thing, int x, int z)
     {
-        if (!ExtraKinds.IsOnFoot(type)) return FireRange;
-        var range = s.Data.KindWord(type, 0x1E);
+        if (!ExtraKinds.FiresClose(type)) return FireRange;
+        var range = ExtraKinds.IsOnFoot(type) ? s.Data.KindWord(type, 0x1E) : ExtraKinds.LightRange;
         if (thing is null) return range;
         int hw = Math.Abs((int)thing.W(0x6E)), hd = Math.Abs((int)thing.W(0x72));
         return range + (Math.Abs(x - thing.UW(0x4A)) - hw >= Math.Abs(z - thing.UW(0x4E)) - hd ? hw : hd);
@@ -327,9 +331,10 @@ public static class Orders
         var shot = e.W(0x32) < o.Rounds;                                     // a shell went since the last pass
         var gun = Gun(o.Type);
         o.SinceShot = shot ? 0 : Math.Min(o.SinceShot + ticks, 100000);
-        if (ExtraKinds.IsOnFoot(o.Type) && e.W(0x32) < FootRounds) e.SetW(0x32, 2 * FootRounds);   // a man's rounds never run out, as Dune II's units'
+        if (ExtraKinds.FiresClose(o.Type) && e.W(0x32) < FootRounds) e.SetW(0x32, 2 * FootRounds);   // a man's rounds never run out, as Dune II's units'
         o.Rounds = e.W(0x32);
-        if (o.Kind == Kind.Guard && o.Foe is null)                           // at its post: the nearest foe within reach of it
+        if (o.Quiet > 0) o.Quiet -= ticks;
+        if (o.Kind == Kind.Guard && o.Foe is null && o.Quiet <= 0)           // at its post: the nearest foe within reach of it
         {
             var near = Foes(s, o.Owner, seen: false).Where(f => Off(f.X, f.Z, o.X, o.Z) <= GuardReach || f.Worm && Off(f.X, f.Z, x, z) <= gun.Range).OrderBy(f => Off(f.X, f.Z, x, z)).ToList();
             if (near.Count > 0) o.Foe = near[0];
@@ -374,10 +379,10 @@ public static class Orders
         if (e.W(0x32) <= 0) { Tell(s, o, $"Your {name} is out of rounds"); return false; }
         var range = o.Foe is { Worm: true } ? gun.Range : Reach(s, o.Type, thing, x, z);
         var outOfRange = Off(x, z, foe.X, foe.Z) > range;
-        if (thing is not null && ExtraKinds.IsOnFoot(o.Type))               // a man: the straight distance to the thing's box, as his bullet flies -
+        if (thing is not null && ExtraKinds.FiresClose(o.Type))             // a man (and the light machines' bullets): the straight distance to the thing's box, as his bullet flies -
         {                                                                    // off a corner the longer side's measure left him firing short for good
             double gx = Math.Max(Math.Abs(x - thing.UW(0x4A)) - Math.Abs((int)thing.W(0x6E)), 0), gz = Math.Max(Math.Abs(z - thing.UW(0x4E)) - Math.Abs((int)thing.W(0x72)), 0);
-            outOfRange = Math.Sqrt(gx * gx + gz * gz) > s.Data.KindWord(o.Type, 0x1E);
+            outOfRange = Math.Sqrt(gx * gx + gz * gz) > (ExtraKinds.IsOnFoot(o.Type) ? s.Data.KindWord(o.Type, 0x1E) : ExtraKinds.LightRange);
             if (outOfRange) range = 100;                                     // (Drive below stops at range - 100: he walks on till he is in reach)
         }
         if (outOfRange)                                                      // closing: the way asked again only when the foe has moved well off it
@@ -386,7 +391,7 @@ public static class Orders
             if (Drive(s, e, o, ticks, goal, range - 100) == Went.NoWay)
             {
                 Tell(s, o, $"Your {name} finds no way to it");
-                (o.Kind, o.X, o.Z, o.Foe) = (Kind.Guard, x, z, null);
+                (o.Kind, o.X, o.Z, o.Foe, o.Quiet) = (Kind.Guard, x, z, null, NoWayQuiet);
             }
             return true;
         }
@@ -400,7 +405,8 @@ public static class Orders
         if (foeY is { } ty)                                                  // the shell leaves along its pitch byte (+$7C, Weapons.Fire): level, it goes over a low thing
         {
             double drop = e.W(0x64) + e.W(0x4C) + e.W(0x7A) - ty, far = Math.Sqrt(Math.Pow(foe.X - x, 2) + Math.Pow(foe.Z - z, 2));
-            e.B[0x7C] = (byte)(sbyte)Math.Clamp((int)Math.Round(Math.Atan2(drop, Math.Max(far, 1)) * 128 / Math.PI), -24, 40);
+            e.B[0x7C] = (byte)(Math.Clamp((int)Math.Round(Math.Atan2(drop, Math.Max(far, 1)) * 128 / Math.PI), -24, 40)
+                + Arms.Flight(s, e.W(0x26)).Trim);                           // ... plus the shot's own pitch trim (its flight turns by the pitch less it: a tracer's sent it up at 48 degrees)
             o.Aimed = true;
         }
         o.Firing = true;

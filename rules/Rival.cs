@@ -25,6 +25,7 @@ public static class Rival
 
     static readonly (int Type, int Priority)[] Heavy = [(ExtraKinds.Bruiser, 80), (ExtraKinds.Rocketeer, 100), (ExtraKinds.Lobber, 130), (ExtraKinds.Mauler, 175)];
 
+    static readonly (int Type, int Priority)[] Light = [(ExtraKinds.Runner, 50), (ExtraKinds.Tripod, 60)];   // Trike 50, Quad 60
     static readonly (int Type, int Priority)[] Foot = [(ExtraKinds.Rifleman, 10), (ExtraKinds.BazookaMan, 20)];   // Soldier 10, Trooper 20
 
     static int Off(int x, int z, int tx, int tz) => Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
@@ -34,7 +35,11 @@ public static class Rival
     {
         foreach (var kind in s.Sortie?.RivalBase ?? Prebuilt) Structures.PutNear(s, Side, kind);
         s.RivalLost.Clear();
-        s.RivalClock = 0;
+        (s.RivalClock, s.RivalAge) = (0, 0);
+        if (s.Sortie is { } m)                                              // a mission's starting forces, by each side's yard
+            for (var side = 0; side < 2; side++)
+                if (Structures.Of(s, side).FirstOrDefault(b => b.Kind == Structures.Kind.Yard) is { } yard)
+                    foreach (var type in (side == 0 ? m.Force : m.RivalForce) ?? []) Structures.Deliver(s, yard, type);
     }
 
     /// <summary>Structure_AI_PickNextToBuild for a factory's units.</summary>
@@ -54,6 +59,7 @@ public static class Rival
     /// <summary>Once a pass in the command game; every Every passes it looks at its side.</summary>
     public static void Pass(WorldState s, int ticks)
     {
+        s.RivalAge += ticks;
         if ((s.RivalClock += ticks) < Every || s.Winner >= 0) return;
         s.RivalClock -= Every;
         var bank = s.PlayerAt(Side);
@@ -71,16 +77,24 @@ public static class Rival
         }
         // the heavy factory: a unit whenever it stands idle with the money
         var armed = mine.Count(u => Orders.Armed(u.Type));
+        var cap = s.Sortie?.RivalUnits ?? UnitCap;                           // a mission: its own most
         foreach (var f in Structures.Of(s, Side).Where(b => b.Kind == Structures.Kind.HeavyFactory && !b.Building))
         {
-            if (armed >= UnitCap) break;
+            if (armed >= cap) break;
             var type = Pick(s, Heavy);
+            if (type >= 0 && bank.SpiceBank >= Structures.Unit(type).Cost) { Structures.Start(s, f, type); armed++; }
+        }
+        // the light factory: a light machine the same way
+        foreach (var f in Structures.Of(s, Side).Where(b => b.Kind == Structures.Kind.LightFactory && !b.Building))
+        {
+            if (armed >= cap) break;
+            var type = Pick(s, Light);
             if (type >= 0 && bank.SpiceBank >= Structures.Unit(type).Cost) { Structures.Start(s, f, type); armed++; }
         }
         // the barracks: a man the same way
         foreach (var f in Structures.Of(s, Side).Where(b => b.Kind == Structures.Kind.Barracks && !b.Building))
         {
-            if (armed >= UnitCap) break;
+            if (armed >= cap) break;
             var type = Pick(s, Foot);
             if (type >= 0 && bank.SpiceBank >= Structures.Unit(type).Cost) { Structures.Start(s, f, type); armed++; }
         }
@@ -101,7 +115,7 @@ public static class Rival
             Orders.Give(s, u.Type, u.X, u.Z, Side, Orders.Kind.Guard, rally.X + s.RivalDice.Next(-500, 501), rally.Z + s.RivalDice.Next(-300, 301));
         var waiting = s.Orders.Where(kv => kv.Value.Owner == Side && kv.Value.Kind == Orders.Kind.Guard && kv.Value.Foe is null
                                            && Off(kv.Key.UW(0x4A), kv.Key.UW(0x4E), rally.X, rally.Z) < 1200).ToList();
-        if (waiting.Count < WaveSize) return;
+        if (waiting.Count < WaveSize || s.RivalAge < (s.Sortie?.RivalWaits ?? 0)) return;
         var target = Structures.Of(s, 0).OrderBy(b => Off(b.X, b.Z, rally.X, rally.Z)).FirstOrDefault();
         if (target is null) return;
         foreach (var (e, o) in waiting)

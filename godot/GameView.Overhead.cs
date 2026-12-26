@@ -26,6 +26,7 @@ public partial class GameView
     (int Cx, int Cz, int Valid)? overPlace;                // where the yard's finished building would stand, under the pointer
     OverheadOverlay? overOverlay;
     string overSaid = "";
+    bool overBriefed;                            // the mission's briefing has been put away
     /// <summary>Places round the point a group is sent to, one a machine, 400 apart.</summary>
     static readonly (int X, int Z)[] OverSpread = [(0, 0), (400, 0), (-400, 0), (0, 400), (0, -400), (400, 400), (-400, 400), (400, -400), (-400, -400), (800, 0), (-800, 0), (0, 800), (0, -800)];
 
@@ -316,6 +317,12 @@ public partial class GameView
     /// stop. Page Up / Page Down zoom too (OverheadStep), so they are kept from the message log. True when it was the view's.</summary>
     bool OverheadInput(InputEvent e)
     {
+        if (!overBriefed && e is InputEventKey { Pressed: true } or InputEventMouseButton { Pressed: true })   // a mission's briefing: the first key or press puts it away
+        {
+            var first = !overBriefed && play.State.Sortie is { Brief.Length: > 0 };
+            overBriefed = true;
+            if (first) return true;
+        }
         if (e is InputEventKey { Pressed: true } k)
         {
             switch (k.PhysicalKeycode)
@@ -466,8 +473,10 @@ public partial class GameView
                 var n => $"{n} picked: {string.Join(", ", picked.GroupBy(k => Doing(k.Order)).Select(g => $"{g.Count()} {g.Key}"))}",
             };
             if (status.Length > 0) status = char.ToUpperInvariant(status[0]) + status[1..];
+            var goal = s.Sortie is { Quota: > 0 } m ? $"Goal: bring in {m.Quota} credits" : "";
             s.CommandShown = new CommandPanel.Shown(status, $"Credits {s.SpiceBank}/{Structures.Storage(s, 0)}  Power {made2}/{used2}", char.ToUpperInvariant(o.Help[0]) + o.Help[1..],
-                overBuilding is null ? [] : [.. OverheadList().Take(12).Select(e => (char.ToUpperInvariant(e.Name[0]) + e.Name[1..], e.Cost, e.Can))]);
+                overBuilding is null ? [] : [.. OverheadList().Take(12).Select(e => (char.ToUpperInvariant(e.Name[0]) + e.Name[1..], e.Cost, e.Can))],
+                overBriefed || s.Sortie is not { Brief.Length: > 0 } ? null : s.Sortie.Brief, goal);
             if (s.CommandClick is var press and >= 0)
             {
                 s.CommandClick = -1;
@@ -502,6 +511,7 @@ public partial class GameView
             case "picked": return string.Join("\n", OverheadPicked().Select(k => $"{ExtraKinds.Name(k.Type)} {k.X},{k.Z}{(k.Order is { } o ? $" {o.Kind}" : "")}"));
             case "foes": return string.Join("\n", Orders.Foes(s, 0).Select(f => $"{(f.Worm ? "worm" : $"type {f.Type:X2}")} {f.X},{f.Z} pixel {(OverheadPixel(f.X, f.Z) is { } q ? $"{q.X:F0},{q.Y:F0}" : "-")}"));
             case "zoom": OverheadZoom(D(2), a.Length > 4 ? D(3) : Overhead.MidX, a.Length > 4 ? D(4) : Overhead.MidRow); return $"height {overHigh:F0} over {overX:F0},{overZ:F0}";
+            case "brief": overBriefed = true; return "briefing put away";
             case "next": return OverheadNext() + $" at {overX:F0},{overZ:F0}";
             case "stop": return OverheadStop();
             case "kind": return OverheadKind(D(2), D(3), false);
