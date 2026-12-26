@@ -142,7 +142,7 @@ public sealed class Desert
 /// (in mission two its machines were at the player's base by pass 3000 and an idle player had lost by 10048).
 /// Mission three brings the heavy factory and its first tank, the bruiser, to both sides, a harvester to buy, and no
 /// goal in credits: only their base. Mission four brings the rocketeer and the rocket turret, two of them standing in
-/// the computer's base from the start.
+/// the computer's base from the start. Mission five brings the lobber and the first worm.
 /// THE BRIEFING (Brief): our own words, five lines of the command
 /// panel's readout, shown as the mission starts.</summary>
 public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C, int R) Theirs, int Money, int RivalMoney,
@@ -192,6 +192,18 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             RivalForce: [ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             Brief: ["THE ROCKET LINE", "Their base stands behind rocket turrets that", "reach further than your tanks. Gather your",
                 "force first, break the turrets together, then", "take the base. Any key to begin."]),
+        new("Wormsign", 0x64A9, (9, 10), (54, 53), 3200, 1000,
+            [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory, Structures.Kind.HeavyFactory,
+                Structures.Kind.Turret, Structures.Kind.RocketTurret, Structures.Kind.RocketTurret],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber],
+            [Structures.Kind.Slab, Structures.Kind.Slab4, Structures.Kind.Windtrap, Structures.Kind.Refinery, Structures.Kind.Silo, Structures.Kind.Outpost, Structures.Kind.Barracks,
+                Structures.Kind.LightFactory, Structures.Kind.HeavyFactory, Structures.Kind.Turret, Structures.Kind.RocketTurret],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Harvester, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber],
+            Worms: 1, RivalUnits: 5, Quota: 0, RivalWaits: 26000,
+            Force: [ExtraKinds.Bruiser, ExtraKinds.Bruiser, ExtraKinds.Lobber, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
+            RivalForce: [ExtraKinds.Bruiser, ExtraKinds.Lobber, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
+            Brief: ["WORMSIGN", "A worm hunts this sand. It takes what moves", "on open sand; only rock is safe. It will cost",
+                "you harvesters; a new one is always sent.", "Both sides bring lobbers now. Any key."]),
     ];
 
     /// <summary>Mission n (1 the first); null: none, the sand island's own game.</summary>
