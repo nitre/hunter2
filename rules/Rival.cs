@@ -18,7 +18,7 @@ public static class Rival
 {
     public const int Side = 1;
     public const int Every = 50;                 // passes between its looks
-    public const int UnitCap = 8, WaveSize = 3;
+    public const int UnitCap = 8, WaveSize = 3, MostFlappers = 2;
 
     public static readonly Structures.Kind[] Prebuilt = [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost,
         Structures.Kind.LightFactory, Structures.Kind.HeavyFactory, Structures.Kind.Turret, Structures.Kind.Turret];
@@ -73,10 +73,13 @@ public static class Rival
         // the yard: what was destroyed, again where it stood
         if (yard is not null && s.RivalLost.Count > 0)
         {
-            var (kind, cx, cz) = s.RivalLost[0];
+            // in the order they fell - but its only refinery first: behind a building it could not pay for it was never reached
+            var at = yard.Ready || yard.Building ? s.RivalLost.FindIndex(l => l.Kind == yard.Next) : Structures.Has(s, Side, Structures.Kind.Refinery) ? 0 : s.RivalLost.FindIndex(l => l.Kind == Structures.Kind.Refinery);
+            if (at < 0) at = 0;
+            var (kind, cx, cz) = s.RivalLost[at];
             if (yard.Ready)
             {
-                if (Structures.Place(s, yard, cx, cz) is null || Structures.PlaceNear(s, yard) is null) s.RivalLost.RemoveAt(0);
+                if (Structures.Place(s, yard, cx, cz) is null || Structures.PlaceNear(s, yard) is null) s.RivalLost.RemoveAt(at);
             }
             else if (!yard.Building && (bank.SpiceBank >= Structures.Table[kind].Cost || kind == Structures.Kind.Refinery && !Structures.Has(s, Side, kind)))
                 Structures.Start(s, yard, kind);                              // (its only refinery: built without the money, Structures.Pass)
@@ -105,6 +108,12 @@ public static class Rival
             var type = Pick(s, Foot);
             if (type >= 0 && bank.SpiceBank >= Structures.Unit(type).Cost) { Structures.Start(s, f, type); armed++; }
         }
+        // the hi-tech factory: a flapper, MostFlappers of them at most (they are outside the armed units' count)
+        foreach (var f in Structures.Of(s, Side).Where(b => b.Kind == Structures.Kind.HiTech && !b.Building))
+            if ((s.Sortie is not { } sortie || sortie.RivalBuilds.Contains(ExtraKinds.Flapper) && s.RivalAge >= sortie.RivalWaits / 2)   // (a mission: none in the first half of its wait)
+                && bank.SpiceBank >= Structures.Unit(ExtraKinds.Flapper).Cost
+                && s.Flappers.Count(q => q.Owner == Side) + Structures.Of(s, Side).Count(b => b.Building && !b.Structure && b.Item == ExtraKinds.Flapper) < MostFlappers)
+                Structures.Start(s, f, ExtraKinds.Flapper);
         // the harvesters with nothing to do: the field nearest its refinery
         if (Structures.Of(s, Side).FirstOrDefault(b => b.Kind == Structures.Kind.Refinery) is { } refinery)
             foreach (var h in mine.Where(u => u.Type == ExtraKinds.Harvester && u.Order is null))
@@ -124,12 +133,12 @@ public static class Rival
         // building nearest it
         if (s.RivalAge >= (s.Sortie?.RivalWaits ?? 0))
             foreach (var (e, o) in s.Orders.Where(kv => kv.Value.Owner == Side && kv.Value.Kind == Orders.Kind.Guard && kv.Value.Spent && kv.Value.Foe is null && kv.Value.Quiet <= 0).ToList())
-                if (Structures.Of(s, 0).OrderBy(b => Off(b.X, b.Z, e.UW(0x4A), e.UW(0x4E))).FirstOrDefault() is { } next)
+                if (Structures.Of(s, 0).OrderBy(b => b.Kind == Structures.Kind.Wall).ThenBy(b => Off(b.X, b.Z, e.UW(0x4A), e.UW(0x4E))).FirstOrDefault() is { } next)   // (a wall only when nothing else stands)
                     Orders.Give(s, o.Type, e.UW(0x4A), e.UW(0x4E), Side, Orders.Kind.Attack, next.X, next.Z, new Orders.Foe(false, next.Info.Type, next.X, next.Z, Building: true));
         var waiting = s.Orders.Where(kv => kv.Value.Owner == Side && kv.Value.Kind == Orders.Kind.Guard && kv.Value.Foe is null
                                            && Off(kv.Key.UW(0x4A), kv.Key.UW(0x4E), rally.X, rally.Z) < 1200).ToList();
         if (waiting.Count < WaveSize || s.RivalAge < (s.Sortie?.RivalWaits ?? 0)) return;
-        var target = Structures.Of(s, 0).OrderBy(b => Off(b.X, b.Z, rally.X, rally.Z)).FirstOrDefault();
+        var target = Structures.Of(s, 0).OrderBy(b => b.Kind == Structures.Kind.Wall).ThenBy(b => Off(b.X, b.Z, rally.X, rally.Z)).FirstOrDefault();
         if (target is null) return;
         foreach (var (e, o) in waiting)
             Orders.Give(s, o.Type, e.UW(0x4A), e.UW(0x4E), Side, Orders.Kind.Attack, target.X, target.Z, new Orders.Foe(false, target.Info.Type, target.X, target.Z, Building: true));

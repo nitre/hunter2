@@ -143,7 +143,7 @@ public sealed class Desert
 /// Mission three brings the heavy factory and its first tank, the bruiser, to both sides, a harvester to buy, and no
 /// goal in credits: only their base. Mission four brings the rocketeer and the rocket turret, two of them standing in
 /// the computer's base from the start. Mission five brings the lobber and the first worm; mission
-/// six the mauler, the hi-tech factory with its wing, and two worms.
+/// six the mauler, the hi-tech factory with its wing, and two worms; mission seven the flapper (Raid) and the wall.
 /// THE BRIEFING (Brief): our own words, five lines of the command
 /// panel's readout, shown as the mission starts.</summary>
 public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C, int R) Theirs, int Money, int RivalMoney,
@@ -218,6 +218,21 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             RivalForce: [ExtraKinds.Mauler, ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             Brief: ["THE DEEP DESERT", "Maulers, the heaviest machines, take the field.", "A hi-tech factory builds the wing, which lifts",
                 "harvesters over the worm's sand. Two worms", "hunt here. Break their base. Any key."]),
+        // (thirteen buildings are one more than the panel's buttons: the single slab is left out, the four-slab stays)
+        new("The Open Sky", 0x7C21, (32, 54), (31, 9), 3500, 1200,
+            [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory,
+                Structures.Kind.HeavyFactory, Structures.Kind.HiTech, Structures.Kind.Turret, Structures.Kind.RocketTurret, Structures.Kind.RocketTurret],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber, ExtraKinds.Mauler,
+                ExtraKinds.Flapper],
+            [Structures.Kind.Slab4, Structures.Kind.Windtrap, Structures.Kind.Refinery, Structures.Kind.Silo, Structures.Kind.Outpost, Structures.Kind.Barracks,
+                Structures.Kind.LightFactory, Structures.Kind.HeavyFactory, Structures.Kind.HiTech, Structures.Kind.Turret, Structures.Kind.RocketTurret, Structures.Kind.Wall],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Harvester, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber,
+                ExtraKinds.Mauler, ExtraKinds.Wing, ExtraKinds.Flapper],
+            Worms: 1, RivalUnits: 4, Quota: 0, RivalWaits: 26000,
+            Force: [ExtraKinds.Mauler, ExtraKinds.Bruiser, ExtraKinds.Bruiser, ExtraKinds.Lobber, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
+            RivalForce: [ExtraKinds.Mauler, ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
+            Brief: ["THE OPEN SKY", "Flappers fly on their own and strike what is", "nearest. Only rocket turrets bring one down.",
+                "Walls shut a gap; nothing drives through one.", "Break their base. Any key to begin."]),
     ];
 
     /// <summary>Mission n (1 the first); null: none, the sand island's own game.</summary>

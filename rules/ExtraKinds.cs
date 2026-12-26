@@ -38,9 +38,11 @@ public static class ExtraKinds
     /// own - the rifleman the rifle soldier's ($1F: bullets), the bazooka man the bazooka soldier's ($2E: shells). They take
     /// orders as the machines do, and are no vehicle: nobody gets in.</summary>
     public const int Rifleman = 0xC3, BazookaMan = 0xC4;
+    /// <summary>The command game's wall (Structures): a building of one square that only stands in the way.</summary>
+    public const int Wall = 0xC5;
     /// <summary>One past the last type.</summary>
-    public const int End = 0xC5;
-    public static bool IsBuilding(int type) => type >= Yard && type <= Outpost;
+    public const int End = 0xC6;
+    public static bool IsBuilding(int type) => type >= Yard && type <= Outpost || type == Wall;
     public static bool IsOnFoot(int type) => type is Rifleman or BazookaMan;
     /// <summary>It fires bullets (or a man's shell) from close by, not a tank's shell from 500: the men, the runner, the tripod.</summary>
     public static bool FiresClose(int type) => IsOnFoot(type) || type is Runner or Tripod;
@@ -82,14 +84,14 @@ public static class ExtraKinds
         Tripod => "tripod", Bruiser => "bruiser", Mauler => "mauler", Lobber => "lobber", Rocketeer => "rocketeer", Wing => "wing",
         Yard => "construction yard", Windtrap => "windtrap", Silo => "spice silo", Barracks => "barracks", LightFactory => "light factory",
         HeavyFactory => "heavy factory", HiTech => "hi-tech factory", Turret => "turret", RocketTurret => "rocket turret", Outpost => "outpost",
-        Rifleman => "rifleman", BazookaMan => "bazooka man", _ => null };
+        Rifleman => "rifleman", BazookaMan => "bazooka man", Wall => "wall", _ => null };
 
     /// <summary>OUR OWN machines' place in the card's list of them (godot DuneModels.Own, the order PutOwn appends them: runner,
     /// wing, flapper, bruiser, mauler, lobber, rocketeer, hummer, builder, tripod, lander, knocker), -1 for any other type: the
     /// card draws a record of the type as that model (GpuWorld.ExtraModel).</summary>
     public static int OwnIndex(int type) => type switch { Runner => 0, Wing => 1, Flapper => 2, Bruiser => 3, Mauler => 4, Lobber => 5, Rocketeer => 6, Tripod => 9,
         Yard => 12, Windtrap => 13, Silo => 14, Barracks => 15, LightFactory => 16, HeavyFactory => 17, HiTech => 18, Turret => 19, RocketTurret => 20, Outpost => 21,
-        _ => -1 };
+        Wall => 22, _ => -1 };
     /// <summary>The knocker's place in that list (Refinery: the planted lure, no record of its own).</summary>
     public const int KnockerIndex = 11;
 
@@ -120,6 +122,7 @@ public static class ExtraKinds
         for (var b = Yard; b <= Outpost; b++) Make(t, b, from: 0x95, _ => { });   // the stores'
         Make(t, Rifleman, from: 0x1F, OnOrders);
         Make(t, BazookaMan, from: 0x2E, OnOrders);
+        Make(t, Wall, from: 0x95, _ => { });     // the stores', as the other buildings
         return t;
     }
 

@@ -949,6 +949,7 @@ public sealed partial class Play
             Controls.Apply(_d.Main, s.Entities.All[1], D6Second, (D4Second & 1) != 0,   // record - the original ran $25D8 for entity 0 only
                 s.ViewAngle2);                                // mp_view_finish: his stick is relative to HIS south-facing camera
         if (!_interior && (s.Orders.Count > 0 || s.OrderKeep.Count > 0 || s.FerryHeld.Count > 0)) Orders.Pass(s, LastTicks);   // Wormie: the machines under orders steer themselves (and what the last one fired at is let go)
+        if (!_interior && s.Flappers.Count > 0) Raid.Pass(s, LastTicks);     // the command game's flappers, after the orders (which clear what is held out of the game's movement)
         for (var n = 0; n < s.Entities.Count; n++)                           // $2610: every live record, in slot order
             if (s.Entities.All[n].Alive && Convoy?.Holds(n) != true && !s.FerryHeld.Contains(s.Entities.All[n])) Movement.Update(s, s.Entities.All[n], LastTicks, n);   // the convoy's escorts: flown by it alone
         if (!_interior) Convoy?.Step(_d, s);                                 // recording only (HUNTER_CONVOY): the followers on his way

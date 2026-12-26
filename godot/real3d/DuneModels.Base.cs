@@ -7,14 +7,23 @@ namespace Hunter;
 public static partial class DuneModels
 {
     /// <summary>The buildings, in the order they follow the knocker in Own (rules ExtraKinds.OwnIndex).</summary>
-    static readonly string[] BaseNames = ["yard", "windtrap", "silo", "barracks", "lightfactory", "heavyfactory", "hitech", "turret", "rocketturret", "outpost"];
+    static readonly string[] BaseNames = ["yard", "windtrap", "silo", "barracks", "lightfactory", "heavyfactory", "hitech", "turret", "rocketturret", "outpost", "wall"];
 
     static Shape? BaseShape(string name, Colours c) => name switch
     {
         "yard" => YardShape(c), "windtrap" => WindtrapShape(c), "silo" => SiloShape(c), "barracks" => BarracksShape(c),
         "lightfactory" => LightFactoryShape(c), "heavyfactory" => HeavyFactoryShape(c), "hitech" => HiTechShape(c),
-        "turret" => TurretShape(c), "rocketturret" => RocketTurretShape(c), "outpost" => OutpostShape(c), _ => null,
+        "turret" => TurretShape(c), "rocketturret" => RocketTurretShape(c), "outpost" => OutpostShape(c), "wall" => WallShape(c), _ => null,
     };
+
+    /// <summary>THE WALL: a plain block filling its square, a lighter cap on it; walls side by side read as one run.</summary>
+    static Shape WallShape(Colours c)
+    {
+        var s = new Shape(c.Under);
+        s.Box(-500, 500, 0, 260, -500, 500, c.Side, c.Deep, bottom: c.Dark);
+        s.Box(-440, 440, 260, 320, -440, 440, c.Light, c.Side, bottom: c.Dark);
+        return s;
+    }
 
     /// <summary>THE CONSTRUCTION YARD: a wide apron, an office block in one corner, a tall crane mast with its jib across the yard.</summary>
     static Shape YardShape(Colours c)

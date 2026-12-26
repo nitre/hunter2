@@ -589,7 +589,7 @@ public sealed partial class GpuWorld : Node3D
     /// <summary>The overhead view: those machines and men throw no shadow.</summary>
     public bool BigNoShadow { get; set; }
     static readonly int[] BigMachines = [.. new[] { ExtraKinds.Harvester, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Bruiser, ExtraKinds.Mauler, ExtraKinds.Lobber,
-        ExtraKinds.Rocketeer, ExtraKinds.Wing }.Select(t => t + 1), 0, 0, 0, 0];
+        ExtraKinds.Rocketeer, ExtraKinds.Wing, ExtraKinds.Flapper }.Select(t => t + 1), 0, 0, 0];
     static readonly int[] BigMen = [ExtraKinds.Rifleman + 1, ExtraKinds.BazookaMan + 1, 0, 0];
     /// <summary>The sun this frame, toward it (SunShade.Toward), null at night - for the low clouds' shading.</summary>
     public (float X, float Y, float Z)? SunToward { get; private set; }

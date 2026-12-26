@@ -22,7 +22,7 @@ namespace Hunter.Rules;
 /// list here (WorldState.Structures) beside them, matched by type and place. Not saved yet.</summary>
 public static class Structures
 {
-    public enum Kind { Slab, Slab4, Yard, Windtrap, Refinery, Silo, Barracks, LightFactory, HeavyFactory, HiTech, Turret, RocketTurret, Outpost }
+    public enum Kind { Slab, Slab4, Yard, Windtrap, Refinery, Silo, Barracks, LightFactory, HeavyFactory, HiTech, Turret, RocketTurret, Outpost, Wall }
 
     /// <summary>One building's row of the table. Power: what it uses (a windtrap: -100). Builds: the unit types it makes.</summary>
     public readonly record struct Info(string Name, int Type, int HitPoints, int Cost, int Time, int Power, int Storage, int W, int H, Kind[] Needs, int[] Builds);
@@ -40,14 +40,17 @@ public static class Structures
         [Kind.LightFactory] = new("Light Factory", ExtraKinds.LightFactory, 350, 400, 96, 20, 0, 2, 2, [Kind.Refinery, Kind.Windtrap], [ExtraKinds.Runner, ExtraKinds.Tripod]),
         [Kind.HeavyFactory] = new("Heavy Factory", ExtraKinds.HeavyFactory, 200, 600, 144, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory],
             [ExtraKinds.Harvester, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber, ExtraKinds.Mauler]),
-        [Kind.HiTech] = new("Hi-Tech Factory", ExtraKinds.HiTech, 400, 500, 120, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory], [ExtraKinds.Wing]),
+        [Kind.HiTech] = new("Hi-Tech Factory", ExtraKinds.HiTech, 400, 500, 120, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory], [ExtraKinds.Wing, ExtraKinds.Flapper]),
+        // the wall, Dune II's (cost 50, hit points 50, no power, by an outpost): one square that only stands in the way.
+        // A side with nothing but walls left has lost, and the computer never sends a wave at one while anything else stands.
+        [Kind.Wall] = new("Wall", ExtraKinds.Wall, 50, 50, 40, 0, 0, 1, 1, [Kind.Outpost], []),
         [Kind.Turret] = new("Turret", ExtraKinds.Turret, 200, 125, 64, 10, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
         [Kind.RocketTurret] = new("Rocket Turret", ExtraKinds.RocketTurret, 200, 250, 96, 25, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
     };
 
     /// <summary>What the construction yard can be asked for, in the bar's order.</summary>
     public static readonly Kind[] Buildable = [Kind.Slab, Kind.Slab4, Kind.Windtrap, Kind.Refinery, Kind.Silo, Kind.Outpost, Kind.Barracks, Kind.LightFactory,
-        Kind.HeavyFactory, Kind.HiTech, Kind.Turret, Kind.RocketTurret];
+        Kind.HeavyFactory, Kind.HiTech, Kind.Turret, Kind.RocketTurret, Kind.Wall];
 
     /// <summary>What this side's yard can be asked for: Buildable, in a mission the player's only what the mission allows.</summary>
     public static Kind[] Offered(WorldState s, int side) =>
@@ -74,6 +77,7 @@ public static class Structures
         ExtraKinds.Runner => (150, 40, 100),
         ExtraKinds.Tripod => (200, 48, 130),
         ExtraKinds.Wing => (800, 64, 100),
+        ExtraKinds.Flapper => (600, 96, Raid.HitPoints),   // Dune II's ornithopter costs 600 and takes 96; its hit points are ours (Raid)
         _ => (0, 1, 1),
     };
 
@@ -309,7 +313,11 @@ public static class Structures
             var bank = s.PlayerAt(b.Side);
             // OURS: a yard's refinery for a side that has none goes on without the money, taking what there is - a side
             // that lost its only refinery with under its price in the bank had no income and no way back to one
-            var owed = b.Structure && b.Next == Kind.Refinery && !Has(s, b.Side, Kind.Refinery) ? Math.Min(step / 256, bank.SpiceBank) : step / 256;
+            // ... and so does a factory's harvester for a side that has none: the one sent to such a side (EnsureHarvester)
+            // waits while one is being built, and unpaid that one never came
+            var free = b.Structure ? b.Next == Kind.Refinery && !Has(s, b.Side, Kind.Refinery)
+                : b.Item == ExtraKinds.Harvester && !Orders.Units(s, b.Side).Any(u => u.Type == ExtraKinds.Harvester);
+            var owed = free ? Math.Min(step / 256, bank.SpiceBank) : step / 256;
             if (owed > bank.SpiceBank) continue;                             // no money, no step
             b.Remainder = step & 0xFF;
             bank.SpiceBank -= owed;
@@ -344,7 +352,17 @@ public static class Structures
             if ((t.Cool -= TickPasses) > 0) continue;
             var range = (t.Kind == Kind.RocketTurret ? 9 : 4) * Orders.FireRange / 4;
             var target = Orders.Units(s, 1 - t.Side).Where(u => Off(u.X, u.Z, t.X, t.Z) <= range).OrderBy(u => Off(u.X, u.Z, t.X, t.Z)).Cast<Orders.Unit?>().FirstOrDefault();
-            if (target is not { } u2) { t.Cool = 0; continue; }
+            if (target is not { } u2)
+            {
+                // nothing on the ground: a rocket turret's missile goes for a flapper of the other side over it (Raid.AirReach)
+                if (t.Kind == Kind.RocketTurret && s.Flappers.Where(f => f.Owner != t.Side && Off((int)f.X, (int)f.Z, t.X, t.Z) <= Raid.AirReach).MinBy(f => Off((int)f.X, (int)f.Z, t.X, t.Z)) is { } flyer)
+                {
+                    t.Cool = (int)(120 * Orders.PassesATick);
+                    flyer.Hp -= 30;
+                }
+                else t.Cool = 0;
+                continue;
+            }
             var rocket = t.Kind == Kind.RocketTurret && Off(u2.X, u2.Z, t.X, t.Z) >= 3 * Orders.FireRange / 4;
             t.Cool = (int)((rocket ? 120 : 80) * Orders.PassesATick);
             Orders.Hurt(s, u2, rocket ? 30 : 20);
@@ -370,6 +388,11 @@ public static class Structures
             s.Wings[maker.Side] ??= new Ferry.Wing { Owner = maker.Side, X = maker.X, Z = maker.Z, Y = s.Ground.Height((ushort)maker.X, (ushort)maker.Z) + Ferry.High };
             return;
         }
+        if (type == ExtraKinds.Flapper)                                      // no map thing either: it flies itself from over its factory (Raid)
+        {
+            s.Flappers.Add(new Raid.Flapper { Owner = maker.Side, X = maker.X, Z = maker.Z, Y = s.Ground.Height((ushort)maker.X, (ushort)maker.Z) + Raid.High, Home = (maker.X, maker.Z) });
+            return;
+        }
         var sand = Sand(s);
         var taken = Orders.Units(s).Select(u => (u.X, u.Z)).ToList();
         var spot = (from ring in Enumerable.Range(1, 16) from a in Enumerable.Range(-ring, 2 * ring + 1)
@@ -392,13 +415,36 @@ public static class Structures
     /// storage goes with it, and a side with no building left has lost.</summary>
     public static void Destroyed(WorldState s, Entity e)
     {
-        if (s.Structures.FirstOrDefault(b => b.Info.Type == e.W(4) && Off(e.UW(0x4A), e.UW(0x4E), b.X, b.Z) < 64) is not { } gone) return;
+        if (s.Structures.FirstOrDefault(b => b.Info.Type == e.W(4) && Off(e.UW(0x4A), e.UW(0x4E), b.X, b.Z) < 64) is { } gone) Gone(s, gone);
+    }
+
+    /// <summary>A building takes this much off its hit points, wherever it is kept (a flapper's shot, Raid): its live record's
+    /// go under 0, where the game ends it at its next pass; its map record goes from the map and the building from the list.</summary>
+    public static void Hurt(WorldState s, Built b, int damage)
+    {
+        foreach (var e in s.Entities.All)
+            if (e.Alive && e.W(4) == b.Info.Type && Off(e.UW(0x4A), e.UW(0x4E), b.X, b.Z) < 64) { e.SetW(0x2A, e.W(0x2A) > damage ? e.W(0x2A) - damage : -1); return; }
+        for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
+        {
+            if ((s.Grid[at] | s.Grid[at + 1]) == 0 || s.Grid[at] + ExtraKinds.TypeBase(s.Data.Main, s.Grid[at + 1]) != b.Info.Type
+                || Off(s.Grid[at + 6] << 8 | s.Grid[at + 7], s.Grid[at + 10] << 8 | s.Grid[at + 11], b.X, b.Z) >= 64) continue;
+            var hp = (short)(s.Grid[at + 4] << 8 | s.Grid[at + 5]) - damage;
+            if (hp > 0) { s.Grid[at + 4] = (byte)(hp >> 8); s.Grid[at + 5] = (byte)hp; return; }
+            s.Grid[at] = s.Grid[at + 1] = 0;
+            Hunter.Rules.Refinery.Say(s, $"{(b.Side == 0 ? "Your" : "Their")} {b.Info.Name.ToLowerInvariant()} is destroyed", 0);
+            Gone(s, b);
+            return;
+        }
+    }
+
+    static void Gone(WorldState s, Built gone)
+    {
         var bank = s.PlayerAt(gone.Side);
         var storage = Storage(s, gone.Side);
         bank.SpiceBank -= storage == 0 ? bank.SpiceBank : Math.Min(bank.SpiceBank, bank.SpiceBank * 256 / storage * gone.Info.Storage / 256);
         s.Structures.Remove(gone);
-        if (gone.Side == Rival.Side && gone.Kind != Kind.Yard) s.RivalLost.Add((gone.Kind, gone.Cx, gone.Cz));   // its yard builds it again
-        if (s.Winner < 0 && !Of(s, gone.Side).Any())
+        if (gone.Side == Rival.Side && gone.Kind is not (Kind.Yard or Kind.Wall)) s.RivalLost.Add((gone.Kind, gone.Cx, gone.Cz));   // its yard builds it again
+        if (s.Winner < 0 && !Of(s, gone.Side).Any(b => b.Kind != Kind.Wall))
         {
             (s.Winner, s.WonAt) = (1 - gone.Side, s.BlankCount);
             Hunter.Rules.Refinery.Say(s, gone.Side == 0 ? "Your last building is gone. You lose" : "Their last building is gone. You win!", 0);

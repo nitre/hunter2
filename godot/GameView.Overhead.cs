@@ -516,7 +516,8 @@ public partial class GameView
             case "box": return OverheadBox(new Rect2((float)D(2), (float)D(3), (float)(D(4) - D(2)), (float)(D(5) - D(3))).Abs(), a.Length > 6 && a[6] == "more");
             case "order": return OverheadOrder(D(2), D(3));
             case "units":
-                return string.Join("\n", Orders.Units(s).Select(u => $"{(s.Commander ? u.Side == 0 ? "mine " : "theirs " : "")}{ExtraKinds.Name(u.Type)} {u.X},{u.Z} load {u.Load}{(u.Order is { } o ? $" {o.Kind} {o.Doing} to {o.X},{o.Z}{(o.Firing ? " firing" : "")}" : "")} pixel {(OverheadPixel(u.X, u.Z) is { } q ? $"{q.X:F0},{q.Y:F0}" : "-")}"));
+                return string.Join("\n", Orders.Units(s).Select(u => $"{(s.Commander ? u.Side == 0 ? "mine " : "theirs " : "")}{ExtraKinds.Name(u.Type)} {u.X},{u.Z} load {u.Load}{(u.Order is { } o ? $" {o.Kind} {o.Doing} to {o.X},{o.Z}{(o.Firing ? " firing" : "")}" : "")} pixel {(OverheadPixel(u.X, u.Z) is { } q ? $"{q.X:F0},{q.Y:F0}" : "-")}")
+                    .Concat(s.Flappers.Select(f => $"{(f.Owner == 0 ? "mine " : "theirs ")}flapper {(int)f.X},{(int)f.Z} {f.Doing} hit points {f.Hp}")));
             case "picked": return string.Join("\n", OverheadPicked().Select(k => $"{ExtraKinds.Name(k.Type)} {k.X},{k.Z}{(k.Order is { } o ? $" {o.Kind}" : "")}"));
             case "foes": return string.Join("\n", Orders.Foes(s, 0).Select(f => $"{(f.Worm ? "worm" : $"type {f.Type:X2}")} {f.X},{f.Z} pixel {(OverheadPixel(f.X, f.Z) is { } q ? $"{q.X:F0},{q.Y:F0}" : "-")}"));
             case "zoom": OverheadZoom(D(2), a.Length > 4 ? D(3) : Overhead.MidX, a.Length > 4 ? D(4) : Overhead.MidRow); return $"height {overHigh:F0} over {overX:F0},{overZ:F0}";

@@ -185,6 +185,8 @@ public sealed class WorldState
     public readonly Ferry.Wing?[] Wings = new Ferry.Wing?[2];
     /// <summary>The wings and what they carry this pass: placed by Ferry, not moved by the game.</summary>
     public readonly HashSet<Entity> FerryHeld = [];
+    /// <summary>The command game's flappers (Raid): they fly themselves.</summary>
+    public readonly List<Raid.Flapper> Flappers = [];
     /// <summary>The command game's buildings (Structures), the squares with a concrete slab and whose each slab is, and the
     /// passes since the last building step.</summary>
     public readonly List<Structures.Built> Structures = [];
