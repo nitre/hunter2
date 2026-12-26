@@ -599,8 +599,12 @@ public static class Orders
         if (o.Way is null || o.Leg != goal)
         {
             var keep = Keep(s, goal);                                        // round the mountain (a mission) and the buildings
-            if (Desert.Shun(s)?.Invoke(x, z) == true) keep = null;           // it stands on mountain (it followed a foe in among it), where no way goes: any way off
-            o.Way = Navigate.Way(s, x, z, goal.X, goal.Z, avoid: keep);
+            if (Desert.Shun(s)?.Invoke(x, z) == true)                        // it stands on mountain (it went for a foe on the mountain's edge), where no way starts:
+            {                                                                // first straight to the nearest square that is not, then the way from there
+                if (FreeNear(s, x, z) is var (ex, ez) && Navigate.Way(s, ex, ez, goal.X, goal.Z, avoid: keep) is { } on) o.Way = [(ex, ez), .. on];
+                else o.Way = Navigate.Way(s, x, z, goal.X, goal.Z);
+            }
+            else o.Way = Navigate.Way(s, x, z, goal.X, goal.Z, avoid: keep);
             (o.Leg, o.Next, o.Best, o.Slow, o.Held, o.Tries, o.Round, o.At) = (goal, 0, int.MaxValue, 0, 0, 0, null, (x, z));
             if (o.Way is null) return Went.NoWay;
         }
