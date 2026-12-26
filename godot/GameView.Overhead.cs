@@ -407,8 +407,8 @@ public partial class GameView
             };
             if (to is { } t && OverheadPixel(t.X, t.Z) is { } end) o.Ways.Add((from, end, ord.Kind == Orders.Kind.Attack || ord.Foe is not null));
         }
-        foreach (var f in Orders.Foes(s, 0))
-            if (OverheadPixel(f.X, f.Z) is { } p) o.Foes.Add(p);
+        foreach (var sel in picked)                                          // a red square only on what a picked unit is going for
+            if (sel.Order?.Foe is { } f && OverheadPixel(f.X, f.Z) is { } p) o.Foes.Add(p);
         var (shopX, shopZ) = Refinery.Spot(s, 0);
         o.Shop = s.Commander ? null : OverheadPixel(shopX, shopZ);
         o.Buildings.Clear(); o.Bar.Clear(); o.Footprint = null; o.Console = s.Commander; var making = "";
@@ -579,13 +579,12 @@ public partial class OverheadOverlay : Node2D
             if (view.HasPoint(at)) DrawRect(new Rect2(at.X - 6, at.Y - 6, 12, 12), red, false, 1);
         foreach (var (at, picked) in Marks)
         {
-            if (!view.HasPoint(at)) continue;
-            var half = picked ? 7 : 4;
-            DrawRect(new Rect2(at.X - half, at.Y - half, 2 * half, 2 * half), picked ? gold : new Color(1, 1, 1, 0.8f), false, 1);
+            if (!picked || !view.HasPoint(at)) continue;                     // a square means picked: none on the rest
+            DrawRect(new Rect2(at.X - 7, at.Y - 7, 14, 14), gold, false, 1);
         }
         if (Shop is { } shop && view.HasPoint(shop)) DrawRect(new Rect2(shop.X - 9, shop.Y - 7, 18, 14), new Color(0.4f, 0.9f, 1f, 0.9f), false, 1);
         foreach (var (at, picked) in Buildings)
-            if (view.HasPoint(at)) DrawRect(new Rect2(at.X - 10, at.Y - 8, 20, 16), picked ? gold : new Color(0.4f, 0.9f, 1f, 0.9f), false, 1);
+            if (picked && view.HasPoint(at)) DrawRect(new Rect2(at.X - 10, at.Y - 8, 20, 16), gold, false, 1);
         if (Footprint is var (corners, ok))
             for (var i = 0; i < corners.Length; i++)
                 if (Inside(view, corners[i], corners[(i + 1) % corners.Length]) is var (fa, fb)) DrawLine(fa, fb, ok ? new Color(0.3f, 1f, 0.4f) : red, 1);
