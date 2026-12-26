@@ -111,6 +111,7 @@ public static class Collisions
         }
         if (_s is { Commander: true } su && a4.Side == a3.Side && Orders.Drives(su, a4.W(4)) && Orders.Drives(su, a3.W(4)))
         {                                                                     // Wormie's command game: two units of one side (machines too)
+            if (ExtraKinds.IsOnFoot(a4.W(4)) != ExtraKinds.IsOnFoot(a3.W(4))) return;   // a machine and a man of its side pass each other (a man in its way holds a tank to his pace)
             Apart(a4, a3);
             return;
         }

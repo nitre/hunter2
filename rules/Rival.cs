@@ -116,14 +116,13 @@ public static class Rival
         // the armed ones: to the rally point; enough of them there, at the player
         if (yard is null && !Structures.Of(s, Side).Any()) return;
         var home = yard ?? Structures.Of(s, Side).First();
-        var rally = (X: home.X, Z: home.Z - 1400);
+        var rally = Orders.FreeNear(s, home.X, home.Z - 1400) ?? (X: home.X, Z: home.Z - 1400);   // never on a building's square
         foreach (var u in mine.Where(u => Orders.Armed(u.Type) && u.Order is null))
             Orders.Give(s, u.Type, u.X, u.Z, Side, Orders.Kind.Guard, rally.X + s.RivalDice.Next(-500, 501), rally.Z + s.RivalDice.Next(-300, 301));
-        // an attack whose target fell leaves its unit on guard where it stands (Orders.Fight), off the rally point: on to
-        // the player's building nearest it
+        // an attack whose target fell leaves its unit on guard where it stands (Orders.Fight, Spent): on to the player's
+        // building nearest it
         if (s.RivalAge >= (s.Sortie?.RivalWaits ?? 0))
-            foreach (var (e, o) in s.Orders.Where(kv => kv.Value.Owner == Side && kv.Value.Kind == Orders.Kind.Guard && kv.Value.Foe is null && kv.Value.Quiet <= 0
-                                                        && Off(kv.Value.X, kv.Value.Z, rally.X, rally.Z) >= 1200).ToList())
+            foreach (var (e, o) in s.Orders.Where(kv => kv.Value.Owner == Side && kv.Value.Kind == Orders.Kind.Guard && kv.Value.Spent && kv.Value.Foe is null && kv.Value.Quiet <= 0).ToList())
                 if (Structures.Of(s, 0).OrderBy(b => Off(b.X, b.Z, e.UW(0x4A), e.UW(0x4E))).FirstOrDefault() is { } next)
                     Orders.Give(s, o.Type, e.UW(0x4A), e.UW(0x4E), Side, Orders.Kind.Attack, next.X, next.Z, new Orders.Foe(false, next.Info.Type, next.X, next.Z, Building: true));
         var waiting = s.Orders.Where(kv => kv.Value.Owner == Side && kv.Value.Kind == Orders.Kind.Guard && kv.Value.Foe is null

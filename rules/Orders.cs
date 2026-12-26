@@ -73,6 +73,7 @@ public static class Orders
         public (int X, int Z) At;                // where it last made a step, and the blanks held there
         public int Side = 1;                     // which side it goes round by (1 or -1)
         public int Quiet;                        // blanks a guard that found no way to a foe leaves foes be (it said so once, not every pass)
+        public bool Spent;                       // a guard that was an attack: its target fell
         public int Held, Tries;                  // the times it has gone round on this leg
         public (int X, int Z)? Round;            // the point it is going round by
         public readonly HashSet<(int, int)> Skip = [];   // specimens no way was found to
@@ -367,11 +368,11 @@ public static class Orders
         o.Firing = false;
         if (at is not { } foe)                                               // no foe (left): an attack becomes a guard where it stands
         {
-            if (o.Kind == Kind.Attack) (o.Kind, o.X, o.Z) = (Kind.Guard, x, z);
+            if (o.Kind == Kind.Attack) (o.Kind, o.X, o.Z, o.Spent) = (Kind.Guard, x, z, true);
             o.Foe = null;
-            // its post built on while it was away: its post is where it stands (among the building's squares it has no
-            // way out to the next foe)
-            if (s.Commander && s.Structures.Any(b => b.Covers(o.X >> 9, o.Z >> 9))) (o.X, o.Z) = (x, z);
+            // its post on a building's square (built on while it was away, or given so): the free square nearest it
+            // (among a building's squares it has no way out to the next foe)
+            if (s.Commander && s.Structures.Any(b => b.Covers(o.X >> 9, o.Z >> 9))) (o.X, o.Z) = FreeNear(s, o.X, o.Z) ?? (x, z);
             switch (Drive(s, e, o, ticks, (o.X, o.Z), TakeReach))
             {
                 case Went.NoWay: (o.X, o.Z) = (x, z); Stop(e); break;        // its post is where it stands
@@ -551,6 +552,24 @@ public static class Orders
         built.Remove((goal.X >> 9, goal.Z >> 9));
         var at = (goal.X >> 9, goal.Z >> 9);                                 // (the goal's own square is never kept off: a foe that has strayed onto a mountain's edge can still be gone for)
         return (x, z) => built.Contains((x >> 9, z >> 9)) || (x >> 9, z >> 9) != at && shun?.Invoke(x, z) == true;
+    }
+
+    /// <summary>The middle of the square nearest (x, z), itself first, that no building stands on and that is not a
+    /// mission's mountain; null: none within six squares.</summary>
+    public static (int X, int Z)? FreeNear(WorldState s, int x, int z)
+    {
+        var shun = Desert.Shun(s);
+        int cx = x >> 9, cz = z >> 9;
+        for (var ring = 0; ring <= 6; ring++)
+            for (var dz = -ring; dz <= ring; dz++)
+                for (var dx = -ring; dx <= ring; dx++)
+                {
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dz)) != ring) continue;
+                    int qx = cx + dx, qz = cz + dz, mx = qx * 512 + 256, mz = qz * 512 + 256;
+                    if ((uint)qx >= Terrain.Size || (uint)qz >= Terrain.Size || s.Structures.Any(b => b.Covers(qx, qz)) || shun?.Invoke(mx, mz) == true) continue;
+                    return ring == 0 ? (x, z) : (mx, mz);
+                }
+        return null;
     }
 
     enum Went { Going, There, NoWay }
