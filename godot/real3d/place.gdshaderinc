@@ -141,6 +141,13 @@ uniform int big_machines[12];
 uniform int big_men[4];
 uniform float big_machine = 1.0;
 uniform float big_man = 1.0;
+uniform bool big_no_shadow = false;   // the overhead view: these types throw no shadow (a blot round a small unit seen from above)
+uniform bool big_skip = false;        // ... and are left out of the sun's own picture (gpusundepth.gdshader), which the thrown shadows come from
+bool big_type(int type) {
+    for (int i = 0; i < 12; i++) if (type + 1 == big_machines[i]) return true;
+    for (int i = 0; i < 4; i++) if (type + 1 == big_men[i]) return true;
+    return false;
+}
 float big_of(int type) {
     if (big_machine != 1.0) for (int i = 0; i < 12; i++) if (type + 1 == big_machines[i]) return big_machine;
     if (big_man != 1.0) for (int i = 0; i < 4; i++) if (type + 1 == big_men[i]) return big_man;

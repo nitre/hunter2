@@ -16,6 +16,7 @@ public partial class GameView
     sealed class OverPick { public Orders.Order? Order; public (int Type, int X, int Z) At; }
 
     bool overheadOn;
+    bool overUnitShadows;                  // live "rts shadows on": the units' shadows back, for a check
     double overX, overZ, overHigh = Overhead.Start;
     Overhead.View overView;
     readonly List<OverPick> overPicks = [];
@@ -520,6 +521,7 @@ public partial class GameView
             case "foes": return string.Join("\n", Orders.Foes(s, 0).Select(f => $"{(f.Worm ? "worm" : $"type {f.Type:X2}")} {f.X},{f.Z} pixel {(OverheadPixel(f.X, f.Z) is { } q ? $"{q.X:F0},{q.Y:F0}" : "-")}"));
             case "zoom": OverheadZoom(D(2), a.Length > 4 ? D(3) : Overhead.MidX, a.Length > 4 ? D(4) : Overhead.MidRow); return $"height {overHigh:F0} over {overX:F0},{overZ:F0}";
             case "brief": overBriefed = true; return "briefing put away";
+            case "shadows": overUnitShadows = a.Length > 2 && a[2] == "on"; return overUnitShadows ? "units throw shadows" : "units throw none";   // a check's switch
             case "next": return OverheadNext() + $" at {overX:F0},{overZ:F0}";
             case "stop": return OverheadStop();
             case "kind": return OverheadKind(D(2), D(3), false);

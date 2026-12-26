@@ -2001,6 +2001,7 @@ public partial class GameView : Node2D
         }
         real3d!.Gpu.PiecesStay = Settings.CardPieces && Settings.PiecesStay;            // EXPLOSIONS: LASTING
         (real3d.Gpu.BigMachine, real3d.Gpu.BigMan) = OverheadBig();                     // BIGGER UNITS in the overhead view
+        real3d.Gpu.BigNoShadow = overheadOn && !overUnitShadows;                                           // ... and no shadow under them there
         real3d.Gpu.FireTicks = play.Smooth ? play.LastTicks * (1f - play.AnimFraction) : 0f;   // the star's age runs every frame between passes
         real3d.Gpu.FineAngles = Settings.FineAngles;                                   // FINE ANGLES: the records' fine angles drawn
         // SHADOWS: MORE or REAL - in the 3D view both are the sun's real shadows (MORE's flat

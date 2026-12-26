@@ -586,6 +586,8 @@ public sealed partial class GpuWorld : Node3D
     /// foot are drawn (place.gdshaderinc big_of). 1: as they are.</summary>
     public float BigMachine { get; set; } = 1f;
     public float BigMan { get; set; } = 1f;
+    /// <summary>The overhead view: those machines and men throw no shadow.</summary>
+    public bool BigNoShadow { get; set; }
     static readonly int[] BigMachines = [.. new[] { ExtraKinds.Harvester, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Bruiser, ExtraKinds.Mauler, ExtraKinds.Lobber,
         ExtraKinds.Rocketeer, ExtraKinds.Wing }.Select(t => t + 1), 0, 0, 0, 0];
     static readonly int[] BigMen = [ExtraKinds.Rifleman + 1, ExtraKinds.BazookaMan + 1, 0, 0];
@@ -2456,7 +2458,7 @@ public sealed partial class GpuWorld : Node3D
     {
         (sunView, sunDepth) = SunPicture(slotMesh, SunDepthPixels, SunBoxSize);
         (nearView, nearDepth) = SunPicture(slotMesh, NearDepthPixels, NearBoxSize);
-        sunCopied = [.. sunDepth.Shader.GetShaderUniformList().Select(u => (string)u.AsGodotDictionary()["name"]).Where(n => !n.StartsWith("sun_box_"))];
+        sunCopied = [.. sunDepth.Shader.GetShaderUniformList().Select(u => (string)u.AsGodotDictionary()["name"]).Where(n => !n.StartsWith("sun_box_") && n != "big_skip")];   // (big_skip is the sun's pass's own: Update)
         sunOwner = this;
         // SHADOWS: REAL - the receivers read the pictures (sunshadow.gdshaderinc), with the same boxes
         foreach (var m in new[] { ground, models, lines })
@@ -2823,6 +2825,13 @@ public sealed partial class GpuWorld : Node3D
             m.SetShaderParameter("big_men", BigMen);
             m.SetShaderParameter("big_machine", BigMachine);
             m.SetShaderParameter("big_man", BigMan);
+            m.SetShaderParameter("big_no_shadow", BigNoShadow);
+        }
+        foreach (var m in new[] { sunDepth, nearDepth })                    // the sun's pictures: no such unit in them
+        {
+            m?.SetShaderParameter("big_machines", BigMachines);
+            m?.SetShaderParameter("big_men", BigMen);
+            m?.SetShaderParameter("big_skip", BigNoShadow);
         }
         // the sun, one copy - the rules' (Objects.SunOffset from the game clock): the faces' and the ground's shades
         // (sun_shading) and the thrown shadows (own_shadows) all follow it

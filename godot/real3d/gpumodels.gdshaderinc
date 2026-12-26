@@ -299,6 +299,7 @@ bool gpu_model_vertex_rot(int id, out vec3 pos, out int colour, out bool pull, o
     // painted into the model) is the card's shadow, not the thing's: the shadow pass lays it on the ground
     bool plate = ((meta >> 5) & 1) != 0;
     if (layer == 0 ? plate && !shell : (plates && !plate) || (sun && plate)) return false;
+    if ((big_skip || layer != 0 && big_no_shadow) && big_type(type)) return false;        // the overhead view: a unit throws no shadow
     if (layer != 0 && !sun && ((meta >> 8) & 1) != 0) return false;                       // a rod (meta bit 8) casts a flat shadow only in the sun's
     if (layer != 0 && ((meta >> 13) & 1) != 0) return false;                              // the sunk glass and its frame (bit 13) throw no shadow of their own
     colour = (meta & 15) | (painted_light && !inside_view && ((meta >> 10) & 1) != 0 ? 128 | ((meta >> 11) & 1) * 256 : 0);   // + 128 painted light, + 256 a copied back
