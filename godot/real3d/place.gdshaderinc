@@ -135,6 +135,18 @@ ivec4 entity_artic(sampler2D ent, sampler2D pent, sampler2D anim, int arow, int 
     return a;
 }
 
+// BIGGER UNITS (the overhead view, GameView): a record of one of these types is drawn this many times its size, from
+// its lowest point up, so it still stands on the ground. big_machines, big_men: the types + 1, 0 = none. 1.0: as it is.
+uniform int big_machines[12];
+uniform int big_men[4];
+uniform float big_machine = 1.0;
+uniform float big_man = 1.0;
+float big_of(int type) {
+    if (big_machine != 1.0) for (int i = 0; i < 12; i++) if (type + 1 == big_machines[i]) return big_machine;
+    if (big_man != 1.0) for (int i = 0; i < 4; i++) if (type + 1 == big_men[i]) return big_man;
+    return 1.0;
+}
+
 bool entity_unrotated(sampler2D ent, int row) { return ((_eb(ent, row, 7) >> 2) & 1) != 0; }
 
 // FINE ANGLES: the record's (roll, pitch, yaw) parts of a step past their bytes, 1/256 steps - GpuWorld puts them in the

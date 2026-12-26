@@ -386,6 +386,14 @@ public partial class GameView
 
     /// <summary>What the overlay draws this frame: each machine that takes orders, the picked ones and where each is going,
     /// the foes, the drag's box, the pointer, and the text.</summary>
+    /// <summary>BIGGER UNITS: how many times their size the overhead view draws the command game's machines and its men, by
+    /// the eye's height - a machine as it is down to the start height and growing above it, a man bigger from MenFrom up, so
+    /// neither shrinks to a few pixels (as a strategy game draws its soldiers as tall as a door). The rules' sizes are
+    /// untouched: only the picture. Our picks.</summary>
+    const double MenFrom = 2500, MachineMost = 2.5, ManMost = 5;
+    (float Machine, float Man) OverheadBig() => !overheadOn ? (1f, 1f)
+        : ((float)Math.Clamp(overHigh / Overhead.Start, 1, MachineMost), (float)Math.Clamp(overHigh / MenFrom, 1, ManMost));
+
     void OverheadMarks()
     {
         if (overOverlay is not { } o) return;

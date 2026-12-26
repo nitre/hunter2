@@ -215,7 +215,7 @@ public sealed partial class GpuWorld : Node3D
     readonly byte[] model0Seen = new byte[11], model0Now = new byte[11];   // its scale byte and the ten face colours: as last uploaded, and now
     /// <summary>The materials that need the palette uniforms every frame (Real3DView.Frame).</summary>
     public ShaderMaterial[] Materials => materials ??= [ground, models, glassFaces, shadows, lines, dots, debris, pieces, breakStars, smoke, marks];
-    ShaderMaterial[]? materials, things, sunLit;  // made once: the lists Update sets uniforms on every frame
+    ShaderMaterial[]? materials, things, sunLit, bigUnits;  // made once: the lists Update sets uniforms on every frame
     readonly float[] animFloats = new float[320 * 2], dposFloats = new float[30];   // SMOOTH PARTS: anim row 1 = the table one step back
     readonly byte[] animBytes = new byte[320 * 2 * 4], dposBytes = new byte[30 * 4];
     // SMOOTH PARTS: the animation table and the record part bytes (+$84.., +$18) as they were one
@@ -582,6 +582,13 @@ public sealed partial class GpuWorld : Node3D
     public bool Ready { get; private set; }
     /// <summary>EXPLOSIONS: LASTING (Settings.PiecesStay): resting pieces stay, not shrinking away after piece_rest.</summary>
     public bool PiecesStay { get; set; }
+    /// <summary>BIGGER UNITS (the overhead view): how many times their size the command game's machines and its men on
+    /// foot are drawn (place.gdshaderinc big_of). 1: as they are.</summary>
+    public float BigMachine { get; set; } = 1f;
+    public float BigMan { get; set; } = 1f;
+    static readonly int[] BigMachines = [.. new[] { ExtraKinds.Harvester, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Bruiser, ExtraKinds.Mauler, ExtraKinds.Lobber,
+        ExtraKinds.Rocketeer, ExtraKinds.Wing }.Select(t => t + 1), 0, 0, 0, 0];
+    static readonly int[] BigMen = [ExtraKinds.Rifleman + 1, ExtraKinds.BazookaMan + 1, 0, 0];
     /// <summary>The sun this frame, toward it (SunShade.Toward), null at night - for the low clouds' shading.</summary>
     public (float X, float Y, float Z)? SunToward { get; private set; }
     /// <summary>The game's clock this frame ($1B2 hour, $1B0 minute, the day) - for CLOUDS' night sky's moon.</summary>
@@ -2809,6 +2816,13 @@ public sealed partial class GpuWorld : Node3D
             m.SetShaderParameter("inside_view", insideView);
             m.SetShaderParameter("shell_row", shellRow);                  // the building drawn from inside ($48F8)
             m.SetShaderParameter("anim_frac", animFrac);                 // SMOOTH PARTS: how far into the step's blanks the game is
+        }
+        foreach (var m in bigUnits ??= [models, glassFaces, shadows, lines])   // BIGGER UNITS: the faces, their glass, shadows and lines
+        {
+            m.SetShaderParameter("big_machines", BigMachines);
+            m.SetShaderParameter("big_men", BigMen);
+            m.SetShaderParameter("big_machine", BigMachine);
+            m.SetShaderParameter("big_man", BigMan);
         }
         // the sun, one copy - the rules' (Objects.SunOffset from the game clock): the faces' and the ground's shades
         // (sun_shading) and the thrown shadows (own_shadows) all follow it

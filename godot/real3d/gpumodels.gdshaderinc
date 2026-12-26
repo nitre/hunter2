@@ -84,6 +84,8 @@ bool gpu_line_vertex(int id, out vec3 pos, out int colour) {
     // window's frame is part of the thing and goes wherever its faces go
     int low;
     vec3 rot = entity_corner_rot(trig_tex, ent_tex, entprev_tex, anim_tex, 0, 1, row, base, vidx, low);
+    float big = big_of(_ew(ent_tex, row, 4));                             // BIGGER UNITS: as the faces (gpu_model_vertex_rot)
+    if (big != 1.0) { int y = _ew(ent_tex, row, 0x4C); low = y + int(round(float(low - y) * big)); rot *= big; }
     pos = entity_place(ent_tex, row, rot, low);
     return true;
 }
@@ -325,9 +327,9 @@ bool gpu_model_vertex_rot(int id, out vec3 pos, out int colour, out bool pull, o
         rot = entity_corner_rot(trig_tex, ent_tex, entprev_tex, anim_tex, 0, 1, row, base, vidx, low);
     int x = _euw(ent_tex, row, 0x4A), y = _ew(ent_tex, row, 0x4C), z = _euw(ent_tex, row, 0x4E), ground = _ew(ent_tex, row, 0x74);
     float fine = fine_of(base);                                                           // STUNTIN's racer: its quarter units back down,
-    float sc = fine > 1.0 ? RACER_SIZE / fine : 1.0;                                     // (and RACER_SIZE up: the physics car's size)
+    float sc = (fine > 1.0 ? RACER_SIZE / fine : 1.0) * big_of(type);                    // (and RACER_SIZE up: the physics car's size; BIGGER UNITS)
     vec3 frot = vec3(rot) * sc;                                                         // its place kept to them; its lowest corner and
-    if (fine > 1.0) { low = y + int(round(float(low - y) * sc)); rot = frot; }   // what else reads rot in model units
+    if (sc != 1.0) { low = y + int(round(float(low - y) * sc)); rot = frot; }    // what else reads rot in model units
     // a racer at its unrounded place (GpuWorld.RacerPlace), as the in-car eye is: the whole-unit words left the body up to half a unit off the eye
     vec3 at = racer_row(row) && racer_place[row].w > 0.5 ? racer_place[row].xyz : vec3(float(x), float(y), float(z));
     if (layer == 0 && fine > 1.0) {
