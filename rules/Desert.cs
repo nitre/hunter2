@@ -140,6 +140,8 @@ public sealed class Desert
 /// every building of the other side wins as before. STARTING FORCES (Force, RivalForce), as a Dune II scenario's units:
 /// set down by each side's yard as the mission starts. RivalWaits: the passes before the computer sends its first wave
 /// (in mission two its machines were at the player's base by pass 3000 and an idle player had lost by 10048).
+/// Mission three brings the heavy factory and its first tank, the bruiser, to both sides, a harvester to buy, and no
+/// goal in credits: only their base.
 /// THE BRIEFING (Brief): our own words, five lines of the command
 /// panel's readout, shown as the mission starts.</summary>
 public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C, int R) Theirs, int Money, int RivalMoney,
@@ -166,6 +168,17 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             RivalForce: [ExtraKinds.Runner, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             Brief: ["THE NARROWS", "They have machines now, runners and tripods,", "and men with bazookas. Build a light factory,",
                 "and turrets to hold your base. Bring in 4000", "credits or break their base. Any key to begin."]),
+        new("The Iron Shelf", 0x71C3, (10, 33), (53, 30), 2500, 1500,
+            [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory, Structures.Kind.HeavyFactory],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Bruiser],
+            [Structures.Kind.Slab, Structures.Kind.Slab4, Structures.Kind.Windtrap, Structures.Kind.Refinery, Structures.Kind.Silo, Structures.Kind.Outpost, Structures.Kind.Barracks,
+                Structures.Kind.LightFactory, Structures.Kind.HeavyFactory, Structures.Kind.Turret],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Harvester, ExtraKinds.Bruiser],
+            Worms: 0, RivalUnits: 6, Quota: 0, RivalWaits: 15000,
+            Force: [ExtraKinds.Bruiser, ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
+            RivalForce: [ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
+            Brief: ["THE IRON SHELF", "They bring tanks now: bruisers, from a heavy", "factory. Build one of your own, and a second",
+                "harvester to pay for it. No credits will win", "this one: break their base. Any key to begin."]),
     ];
 
     /// <summary>Mission n (1 the first); null: none, the sand island's own game.</summary>

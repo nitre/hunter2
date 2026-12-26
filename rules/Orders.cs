@@ -369,6 +369,9 @@ public static class Orders
         {
             if (o.Kind == Kind.Attack) (o.Kind, o.X, o.Z) = (Kind.Guard, x, z);
             o.Foe = null;
+            // its post built on while it was away: its post is where it stands (among the building's squares it has no
+            // way out to the next foe)
+            if (s.Commander && s.Structures.Any(b => b.Covers(o.X >> 9, o.Z >> 9))) (o.X, o.Z) = (x, z);
             switch (Drive(s, e, o, ticks, (o.X, o.Z), TakeReach))
             {
                 case Went.NoWay: (o.X, o.Z) = (x, z); Stop(e); break;        // its post is where it stands
@@ -573,9 +576,12 @@ public static class Orders
         else if ((o.Slow += ticks) > GiveUp) { o.Way = null; return Went.NoWay; }
         var facing = o.Round ?? p;                                           // turning on the spot is not being held: a half turn takes 64
         var turning = Math.Abs((int)(short)((ushort)((int)Math.Round(Math.Atan2(facing.X - x, facing.Z - z) * 32768 / Math.PI) & 0xFFFF) - e.UW(0x7E))) > 0x1000;   // blanks, more than HeldTicks, and each "held" sent it round the other way: it swung for ever
-        if (Off(x, z, o.At.X, o.At.Z) > 12 || turning) (o.At, o.Held) = ((x, z), 0);
-        else if ((o.Held += ticks) > HeldTicks)                              // held: round it, the other side from the last try
-        {
+        if (turning) (o.At, o.Held) = ((x, z), 0);
+        else if ((o.Held += ticks) > HeldTicks && Off(x, z, o.At.X, o.At.Z) > Math.Max(12, o.Held * Math.Max(Crawl, (int)e.W(0x36)) / 4))
+            (o.At, o.Held) = ((x, z), 0);                                    // HeldTicks on, it has come a quarter of what its speed gives or more: not held
+        else if (o.Held > HeldTicks)                                         // held: round it, the other side from the last try. (By its own speed,
+        {                                                                    // so a tank behind a man of its own side is held, and passes him.)
+            o.At = (x, z);
             double wx = p.X - x, wz = p.Z - z, len = Math.Max(1, Math.Sqrt(wx * wx + wz * wz));
             var by = foot ? FootRoundBy : RoundBy;                           // a man steps round a man: a machine's 500 takes him far from where he was going
             if (o.Round is not null) o.Side = -o.Side;                       // held on its way round: the other side. Held again after it got round (the

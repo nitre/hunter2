@@ -13,7 +13,7 @@ namespace Hunter.Rules;
 /// - ITS BARRACKS the same way with the men on foot (Soldier 10, Trooper 20), under the same cap.
 /// - ITS HARVESTERS work the field nearest its refinery that still has specimens, on the land they stand on (Navigate.Areas).
 /// - ITS ARMED MACHINES, OURS: each guards the base's rally point; when WaveSize of them stand there they are all sent at
-///   the player's nearest building.</summary>
+///   the player's nearest building. One whose target fell goes on to the player's building nearest it.</summary>
 public static class Rival
 {
     public const int Side = 1;
@@ -81,7 +81,8 @@ public static class Rival
             else if (!yard.Building && bank.SpiceBank >= Structures.Table[kind].Cost) Structures.Start(s, yard, kind);
         }
         // the heavy factory: a unit whenever it stands idle with the money
-        var armed = mine.Count(u => Orders.Armed(u.Type));
+        var armed = mine.Count(u => Orders.Armed(u.Type))                    // those standing and those being built
+                    + Structures.Of(s, Side).Count(b => b.Building && !b.Structure && Orders.Armed(b.Item));
         var cap = s.Sortie?.RivalUnits ?? UnitCap;                           // a mission: its own most
         foreach (var f in Structures.Of(s, Side).Where(b => b.Kind == Structures.Kind.HeavyFactory && !b.Building))
         {
@@ -118,6 +119,13 @@ public static class Rival
         var rally = (X: home.X, Z: home.Z - 1400);
         foreach (var u in mine.Where(u => Orders.Armed(u.Type) && u.Order is null))
             Orders.Give(s, u.Type, u.X, u.Z, Side, Orders.Kind.Guard, rally.X + s.RivalDice.Next(-500, 501), rally.Z + s.RivalDice.Next(-300, 301));
+        // an attack whose target fell leaves its unit on guard where it stands (Orders.Fight), off the rally point: on to
+        // the player's building nearest it
+        if (s.RivalAge >= (s.Sortie?.RivalWaits ?? 0))
+            foreach (var (e, o) in s.Orders.Where(kv => kv.Value.Owner == Side && kv.Value.Kind == Orders.Kind.Guard && kv.Value.Foe is null && kv.Value.Quiet <= 0
+                                                        && Off(kv.Value.X, kv.Value.Z, rally.X, rally.Z) >= 1200).ToList())
+                if (Structures.Of(s, 0).OrderBy(b => Off(b.X, b.Z, e.UW(0x4A), e.UW(0x4E))).FirstOrDefault() is { } next)
+                    Orders.Give(s, o.Type, e.UW(0x4A), e.UW(0x4E), Side, Orders.Kind.Attack, next.X, next.Z, new Orders.Foe(false, next.Info.Type, next.X, next.Z, Building: true));
         var waiting = s.Orders.Where(kv => kv.Value.Owner == Side && kv.Value.Kind == Orders.Kind.Guard && kv.Value.Foe is null
                                            && Off(kv.Key.UW(0x4A), kv.Key.UW(0x4E), rally.X, rally.Z) < 1200).ToList();
         if (waiting.Count < WaveSize || s.RivalAge < (s.Sortie?.RivalWaits ?? 0)) return;

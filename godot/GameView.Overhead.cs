@@ -473,7 +473,7 @@ public partial class GameView
                 var n => $"{n} picked: {string.Join(", ", picked.GroupBy(k => Doing(k.Order)).Select(g => $"{g.Count()} {g.Key}"))}",
             };
             if (status.Length > 0) status = char.ToUpperInvariant(status[0]) + status[1..];
-            var goal = s.Sortie is { Quota: > 0 } m ? $"Goal: bring in {m.Quota} credits" : "";
+            var goal = s.Sortie is { Quota: > 0 } m ? $"Goal: bring in {m.Quota} credits" : s.Sortie is not null ? "Goal: destroy their base" : "";
             s.CommandShown = new CommandPanel.Shown(status, $"Credits {s.SpiceBank}/{Structures.Storage(s, 0)}  Power {made2}/{used2}", char.ToUpperInvariant(o.Help[0]) + o.Help[1..],
                 overBuilding is null ? [] : [.. OverheadList().Take(12).Select(e => (char.ToUpperInvariant(e.Name[0]) + e.Name[1..], e.Cost, e.Can))],
                 overBriefed || s.Sortie is not { Brief.Length: > 0 } ? null : s.Sortie.Brief, goal);
