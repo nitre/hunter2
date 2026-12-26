@@ -7,8 +7,10 @@ namespace Hunter.Rules;
 /// shaders place the world. Reads the world; changes nothing.</summary>
 public static class Overhead
 {
-    public const double Pitch = 0.9;                        // radians down from level
-    public const int Lowest = 1500, Highest = 32000, Start = 8000;   // the eye's height over the ground it looks at (drawn at half)
+    public const double Pitch = 0.5;                        // radians down from level. The lens draws heights at half, so the picture
+                                                            // looks steeper than this: its middle row sees the ground as from about 53 degrees up
+    public const int Lowest = 1000, Highest = 21000, Start = 5300;   // the eye's height over the ground it looks at (drawn at half);
+                                                            // at this pitch the eye stands half as far again from that ground as at 0.9, so two thirds of 1500, 32000, 8000
     public const int EyeRow = 0x2E, Focal = 256, MidX = 160, MidRow = 70;
 
     public readonly record struct View((double X, double Y, double Z) Eye, double Yaw, double Pitch);
