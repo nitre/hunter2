@@ -36,6 +36,11 @@ public static class Rival
         foreach (var kind in s.Sortie?.RivalBase ?? Prebuilt) Structures.PutNear(s, Side, kind);
         s.RivalLost.Clear();
         (s.RivalClock, s.RivalAge) = (0, 0);
+        // no flapper by the bases: nobody is there to fly one, and parked (its box is 296 across) it shut a way between buildings
+        var (f0, f1) = ExtraKinds.RecordKind(ExtraKinds.Flapper);
+        for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
+            if (s.Grid[at] == f0 && s.Grid[at + 1] == f1) s.Grid[at] = s.Grid[at + 1] = 0;
+        foreach (var list in s.Overflow.Values) list.RemoveAll(rec => rec[0] == f0 && rec[1] == f1);
         if (s.Sortie is { } m)                                              // a mission's starting forces, by each side's yard
             for (var side = 0; side < 2; side++)
                 if (Structures.Of(s, side).FirstOrDefault(b => b.Kind == Structures.Kind.Yard) is { } yard)

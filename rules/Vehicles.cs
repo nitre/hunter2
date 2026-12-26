@@ -414,7 +414,12 @@ public static class Vehicles
         d3 &= 0x7FFF;
         if (d3 == 0x60)
         {
-            if (!Bit(d7, 31) && !(s.LivingWorld && LivingWorld.ScoresNothing(e)))   // LIVING WORLD: not for an enemy's or wild thing's kill
+            if (s.Commander)                                                 // the command game: no kill score - whose it was, said
+            {
+                if (ExtraKinds.Name(type) is { } lost && (Orders.Drives(s, type) || ExtraKinds.IsBuilding(type) || type == Refinery.StoreType))
+                    Refinery.Say(s, $"{(e.Side == 0 ? "Your" : "Their")} {(type == Refinery.StoreType ? "refinery" : lost)} is destroyed", 0);
+            }
+            else if (!Bit(d7, 31) && !(s.LivingWorld && LivingWorld.ScoresNothing(e)))   // LIVING WORLD: not for an enemy's or wild thing's kill
             {
                 s.Score += e.W(0x96);                                        // $9A16 ScoreKill: $21A += +$96 (ext.l)
                 Messages.Show(s, 0xB5B5, e.W(4), e.W(0x96));                 // $9A28 $C1B2: "destroyed a X for N credits!" (d0 = +$04, d1)

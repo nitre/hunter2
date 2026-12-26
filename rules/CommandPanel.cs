@@ -105,6 +105,8 @@ public static class CommandPanel
         Draw(p, TextX0, 0, shown.Status, Yellow, right - 6);
         Draw(p, right, 0, shown.Right, Yellow, TextX1);
         if (shown.List.Length <= Across * (Down - 1)) Draw(p, TextX0, FootY, shown.Foot, Yellow, TextX1);   // the last line, free with eight buttons or fewer: a mission's goal
+        else if (shown.List.Length < Across * Down && BuildAt(shown.List.Length) is var (fx, fy) && fx + 4 + Wide(p, shown.Foot) <= TextX1)
+            Draw(p, fx + 4, fy + 1, shown.Foot, Yellow, TextX1);                   // ... or beside the last row's buttons, where it fits
         if (shown.List.Length == 0) { Draw(p, TextX0, HelpY, shown.Help, White, TextX1); return; }
         for (var i = 0; i < shown.List.Length && i < Across * Down; i++)
         {

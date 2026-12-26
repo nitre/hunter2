@@ -546,7 +546,8 @@ public static class Orders
                 for (var dx = 0; dx < b.Info.W; dx++) built.Add((b.Cx + dx, b.Cz + dz));   // square's side and queued there)
         }
         built.Remove((goal.X >> 9, goal.Z >> 9));
-        return (x, z) => built.Contains((x >> 9, z >> 9)) || shun?.Invoke(x, z) == true;
+        var at = (goal.X >> 9, goal.Z >> 9);                                 // (the goal's own square is never kept off: a foe that has strayed onto a mountain's edge can still be gone for)
+        return (x, z) => built.Contains((x >> 9, z >> 9)) || (x >> 9, z >> 9) != at && shun?.Invoke(x, z) == true;
     }
 
     enum Went { Going, There, NoWay }
