@@ -312,6 +312,8 @@ public partial class Main : Node2D
         }
         else if (game is not null && game.Equals("scrleague", System.StringComparison.OrdinalIgnoreCase))
             ShowTitle(0, StartEntry.League);                 // HUNTER_GAME=scrleague: the Stuntin' league screen
+        else if (game is not null && game.Equals("wormie", System.StringComparison.OrdinalIgnoreCase))
+            ShowTitle(0, StartEntry.Levels);                 // HUNTER_GAME=wormie: the command game's level screen
         else if (game is not null && game.Equals("shaihulud", System.StringComparison.OrdinalIgnoreCase))
             StartGame(GameMode.Hunter, sandIsland: true);
         else if (game is not null && game.StartsWith("scr", System.StringComparison.OrdinalIgnoreCase))
@@ -549,6 +551,7 @@ public partial class Main : Node2D
         view.QuitToTitle += after =>
         {
             if (ScrLeagueRun.Done()) { ShowTitle(0, StartEntry.League); return; }   // STUNTIN': a league race or practice: the league screen
+            if (view.LeftCommand()) { ShowTitle(0, StartEntry.Levels); return; }     // the command game: its level screen
             ShowTitle(after == AfterGame.Title ? 2 : 0,
                 after switch { AfterGame.Title => StartEntry.Title, AfterGame.DemoOver => StartEntry.Boot, _ => StartEntry.Menus });   // DemoOver: $2308 TitlePicture, $230C bra $1F2E - the boot's way in
         };

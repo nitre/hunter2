@@ -216,7 +216,7 @@ public static class ScrLeagueScreen
     }
 
     /// <summary>A screen's ground: the stone frame and the banner with its title.</summary>
-    static ScrScreenArt Page(Ui ui, (byte[] Pixels, ushort[] Palette) pan, string title)
+    internal static ScrScreenArt Page(Ui ui, (byte[] Pixels, ushort[] Palette) pan, string title)
     {
         var a = new ScrScreenArt(ui, pan.Pixels, pan.Palette);
         a.Frame(Band);
@@ -234,7 +234,7 @@ public static class ScrLeagueScreen
     }
 
     /// <summary>The command bar along the foot (the store's): the words spread across it, each its own button, the last red.</summary>
-    static List<Menus.Button> CommandBar(ScrScreenArt a, List<(string Text, int Handler)> items)
+    internal static List<Menus.Button> CommandBar(ScrScreenArt a, List<(string Text, int Handler)> items)
     {
         int x0 = Band, x1 = ScrScreenArt.W - 1 - Band;
         a.Bar(x0, BarTop, x1, BarBottom);

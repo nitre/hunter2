@@ -132,6 +132,20 @@ public partial class GameView : Node2D
     public int ScrTrack { get; private set; } = -1;
     /// <summary>SHAI HULUD: this game is the sand island (rules/ShaiHulud.cs) - the worm's models are baked for it.</summary>
     public bool SandIsland { get; private set; }
+    /// <summary>The sand island is played as the command game: one player, the 3D view.</summary>
+    public static bool CommandGame => Settings.Players == 1 && Settings.Renderer == "3d";
+    int mission;                                                            // the mission this game was started as
+    /// <summary>A command game left: true, and with a mission won or lost the level screen's line and next step set.</summary>
+    public bool LeftCommand()
+    {
+        if (!play.State.Commander) return false;
+        if (play.State.Sortie is not null && play.State.Winner is var winner and >= 0)
+        {
+            StartSequence.News = LevelScreen.News(mission, winner == 0, play.State.Data);
+            Settings.MissionStep = LevelScreen.NextStep(mission, winner == 0, play.State.Data);
+        }
+        return true;
+    }
 
     /// <summary>A loaded game's briefing is on (main menu or in-game Load): its click starts play as the
     /// loaded state stands. Play.Rebrief is only for the options screen's Re-brief - run on a loaded game it
@@ -170,7 +184,8 @@ public partial class GameView : Node2D
             else if (Settings.GroundSeed == "last" && Settings.LastGroundSeed >= 0) groundSeed = (ushort)Settings.LastGroundSeed;
             GD.Print($"HUNTER: ground seed {groundSeed?.ToString() ?? "the world's"}, relief {FineGround.Reliefs[Math.Clamp(Settings.GroundRelief, 0, FineGround.Reliefs.Count - 1)].Name}");
         }
-        play = loaded is null ? new Play(d, mode, soldier: soldier, fullerWorld: fuller, players: Settings.Players, maths32: Settings.Maths32, finerGround: demo ? 0 : Settings.FinerGround, fixSpikes: Settings.FixSpikes, groundSeed: groundSeed, relief: Settings.GroundRelief, planet: !demo && Settings.Planet && Settings.Renderer == "3d", scrTrack: scrTrack, sandIsland: sandIsland, commander: sandIsland && !demo && Settings.Players == 1 && Settings.Renderer == "3d", mission: Settings.Mission) { AnimEveryBlanks = A500PassBlanks }   // ENHANCEMENT: the fuller world, the player's new games only - a demo is a new game too and plays its authored world; a loaded game's grid is the saved one; players = 2 spawns the second soldier (mp_two_soldiers)
+        mission = Settings.Mission;
+        play = loaded is null ? new Play(d, mode, soldier: soldier, fullerWorld: fuller, players: Settings.Players, maths32: Settings.Maths32, finerGround: demo ? 0 : Settings.FinerGround, fixSpikes: Settings.FixSpikes, groundSeed: groundSeed, relief: Settings.GroundRelief, planet: !demo && Settings.Planet && Settings.Renderer == "3d", scrTrack: scrTrack, sandIsland: sandIsland, commander: sandIsland && !demo && CommandGame, mission: mission) { AnimEveryBlanks = A500PassBlanks }   // ENHANCEMENT: the fuller world, the player's new games only - a demo is a new game too and plays its authored world; a loaded game's grid is the saved one; players = 2 spawns the second soldier (mp_two_soldiers)
                               : new Play(d, loaded) { AnimEveryBlanks = A500PassBlanks };
         if (demo) Rules.Demo.Start(play.State);                                        // RunDemo $22D6
         ScrDrive.League = scrTrack >= 0 && ScrLeagueRun.Race is not null && ScrLeagueRun.League.Super ? 1 : 0;   // STUNTIN: the league's car values
@@ -2672,7 +2687,7 @@ public partial class GameView : Node2D
         }
         StateSaveLoad();
         if (ScrTrack >= 0 && ScrLeagueRun.Over(play.State)) { QuitToTitle?.Invoke(AfterGame.Menus); return; }   // STUNTIN': the race done, back to the league
-        if (Refinery.Over(play.State)) { QuitToTitle?.Invoke(AfterGame.Menus); return; }   // Wormie with two players: won, back to the menus
+        if (Refinery.Over(play.State)) { QuitToTitle?.Invoke(AfterGame.Menus); return; }   // Wormie won or lost: back to its level screen, with two players to the menus
         if (!scripted) { TrackMouse(); Hover(); }   // $C77C: the pointer moves every blank
         play.HasSecondView = false;                            // mp_views: true again only if his pass draws this frame
         var rgb = frame;

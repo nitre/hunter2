@@ -77,9 +77,7 @@ public sealed class Level
         (ExtraKinds.Rocketeer, 5, false), (ExtraKinds.Lobber, 6, false), (ExtraKinds.Mauler, 1, true), (ExtraKinds.Flapper, 7, true),
     ];
 
-    /// <summary>The levels of this game data, as missions, in the file's order.</summary>
-    public static IReadOnlyList<Mission> All(GameData d) => d.Levels;
-
+    /// <summary>The levels of a file, as missions, in its order.</summary>
     internal static IReadOnlyList<Mission> Read(string path)
     {
         if (!System.IO.File.Exists(path)) return [];

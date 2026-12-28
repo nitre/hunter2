@@ -582,12 +582,19 @@ public static class Settings
         set => Set("finer_ground", value);
     }
 
-    /// <summary>MISSION - the sand island's command game played as one of our missions (rules Mission.All: its own desert,
-    /// forces and build lists), by its number. Default 0: the island's own game. No menu row yet: the settings file only.</summary>
+    /// <summary>MISSION - the sand island's command game played as one of the missions (rules Mission.Number), by its number:
+    /// the one last picked on the level screen (LevelScreen). Default 0: the island's own game.</summary>
     public static int Mission
     {
         get => (int)Get("mission", 0);
         set => Set("mission", value);
+    }
+
+    /// <summary>The campaign's step the level screen lights, 1 the first: the next after a win.</summary>
+    public static int MissionStep
+    {
+        get => (int)Get("mission_step", 1);
+        set => Set("mission_step", value);
     }
 
     /// <summary>RELIEF - the FINER GROUND

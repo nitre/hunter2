@@ -20,6 +20,8 @@ public enum StartEntry
     Menus,
     /// <summary>STUNTIN': back from a league race or practice - the league screen, then the menus.</summary>
     League,
+    /// <summary>Back from a command game: its level screen, then the menus.</summary>
+    Levels,
 }
 
 /// <summary>The original from switch-on to the start of play, frame by frame at 50 Hz
@@ -226,6 +228,11 @@ public partial class StartSequence : Node2D
             foreach (var f in League()) yield return f;
             if (ScrTrack >= 0) { GameChosen?.Invoke(GameMode.Hunter); yield break; }
         }
+        else if (entry == StartEntry.Levels)
+        {
+            foreach (var f in Levels()) yield return f;
+            if (SandIsland) { GameChosen?.Invoke(GameMode.Hunter); yield break; }
+        }
         else if (entry != StartEntry.Menus)
         {
             // title ($1F4C: picture file 5, its own palette): held 50 frames on boot ($1F2E),
@@ -295,8 +302,10 @@ public partial class StartSequence : Node2D
                     foreach (var f in Menu(menus.GameMenu(screen, soldier.R[2], scrTracks: true), "game_menu", h => handler = h)) yield return f;
                     if (handler == 0x22D4) break;                               // CANCEL
                     if (handler == Menus.SandHandler)
-                    {                                                           // Shai Hulud: the sand island, no briefing
-                        SandIsland = true;
+                    {                                                           // Shai Hulud: the sand island, no briefing; the command game's level screen first
+                        if (GameView.CommandGame) foreach (var f in Levels()) yield return f;
+                        else SandIsland = true;
+                        if (!SandIsland) break;
                         GameChosen?.Invoke(GameMode.Hunter);
                         yield break;
                     }
@@ -350,6 +359,24 @@ public partial class StartSequence : Node2D
         }
         foreach (var _ in FadeTo(0)) yield return name;
     }
+
+    /// <summary>The command game's level screen (LevelScreen): a mission picked is kept (Settings.Mission) and SandIsland set;
+    /// Back leaves it as it was.</summary>
+    IEnumerable<string> Levels()
+    {
+        var (buttons, art) = LevelScreen.Draw(screen, ui, data.Picture("panfile"), data, Settings.MissionStep, News);
+        News = null;
+        picture = art.Pixels;
+        var handler = 0;
+        foreach (var f in Menu(buttons, "levels", h => handler = h)) yield return f;
+        picture = null;
+        if (handler < LevelScreen.PickHandler) yield break;
+        Settings.Mission = handler - LevelScreen.PickHandler;
+        SandIsland = true;
+    }
+
+    /// <summary>The line the level screen shows once, after a mission.</summary>
+    public static string? News { get; set; }
 
     /// <summary>STUNTIN's league screen (ScrLeagueScreen): RACE starts the round's race against the named opponent, NEXT runs
     /// a round the player sits out, PRACTICE drives his next track alone, NEW asks and starts a new league, BACK returns to
