@@ -111,7 +111,11 @@ public sealed partial class GpuWorld : Node3D
         var type = (int)entFloats[at + 4] << 8 | (int)entFloats[at + 5];
         if (type == Hunter.Rules.ExtraKinds.Harvester) entFloats[at + 0x25] = HarvesterModel;
         else if (Hunter.Rules.ExtraKinds.OwnIndex(type) is >= 0 and var own) entFloats[at + 0x25] = OwnModel + own;   // our own machines (DuneModels.Own's order)
-        else if (type == Hunter.Rules.ExtraKinds.SpiceFlower) entFloats[at + 0x25] = SpiceModel;
+        else if (type == Hunter.Rules.ExtraKinds.SpiceFlower)
+        {
+            entFloats[at + 0x25] = SpiceModel;
+            if (SpiceOnGround) entFloats[at] = 0;                    // an empty row: not drawn
+        }
     }
 
     /// <summary>A stored object's card model (its bytes at at): the extra types' own (ExtraKinds), else its +$25.</summary>
@@ -121,8 +125,15 @@ public sealed partial class GpuWorld : Node3D
         var type = b[at + 4] << 8 | b[at + 5];
         if (type == Hunter.Rules.ExtraKinds.Harvester) b[at + 0x25] = (byte)HarvesterModel;
         else if (Hunter.Rules.ExtraKinds.OwnIndex(type) is >= 0 and var own) b[at + 0x25] = (byte)(OwnModel + own);
-        else if (type == Hunter.Rules.ExtraKinds.SpiceFlower) b[at + 0x25] = (byte)SpiceModel;
+        else if (type == Hunter.Rules.ExtraKinds.SpiceFlower)
+        {
+            b[at + 0x25] = (byte)SpiceModel;
+            if (SpiceOnGround) b[at] = 0;
+        }
     }
+
+    /// <summary>THE COMMAND GAME: spice is drawn as stained sand (SetSpice), its flowers not drawn.</summary>
+    public bool SpiceOnGround;
 
     /// <summary>STUNTIN': the racer (RacingKit), -1 without the planet; drawn for the live rows in RacerRows that hold the car.</summary>
     public int RacerModel { get; }
@@ -1146,12 +1157,28 @@ public sealed partial class GpuWorld : Node3D
             if (sand is not null && t != 0) t = (byte)(t & 0xF0 | (sand[i] switch { Hunter.Rules.SandZone.Rock => 9, Hunter.Rules.SandZone.Mountain => 10, Hunter.Rules.SandZone.Dune => 12, _ => 11 }));
             types[i] = t;
         }
+        (faceTypes, spiceSent) = (types, null);
         typesTex.Update(Bytes(128, 128, types).GetImage());
         ground.SetShaderParameter("band_green_h", GroundBands.Heights(terrainMap, false, fine));
         ground.SetShaderParameter("band_brown_h", GroundBands.Heights(terrainMap, true, fine));
         ground.SetShaderParameter("band_shore", Real3DView.CoastTexture(terrainMap));
         ground.SetShaderParameter("sand_face", sand is not null);   // the bands' sand and rock keys (ground_bands.gdshaderinc)
         ground.SetShaderParameter("dust_face", dust);               // STUNTIN's dusty, varied sand (ground_bands.gdshaderinc dust_word)
+    }
+
+    byte[]? faceTypes;                                            // the face's cell types as SetGround sent them
+    HashSet<int>? spiceSent;                                      // the squares stained in the texture now
+
+    /// <summary>THE COMMAND GAME: the squares spice lies on (row x 128 + column) take the spice tag, 13, over their sand
+    /// (ground_bands.gdshaderinc spice_word); the rest are the face's own. Sent only when the squares change.</summary>
+    public void SetSpice(HashSet<int> squares)
+    {
+        if (faceTypes is null || spiceSent is not null && spiceSent.SetEquals(squares)) return;
+        var types = (byte[])faceTypes.Clone();
+        foreach (var i in squares)
+            if ((types[i] & 15) is 11 or 12) types[i] = (byte)(types[i] & 0xF0 | 13);
+        spiceSent = squares;
+        typesTex.Update(Bytes(128, 128, types).GetImage());
     }
 
     public void SetGroundPattern(bool on) => ground.SetShaderParameter("ground_pattern", on);

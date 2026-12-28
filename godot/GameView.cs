@@ -411,6 +411,8 @@ public partial class GameView : Node2D
     }
 
     int shownFace;
+    const int SpiceEvery = 10;
+    int spiceIn;                                                  // pictures till the stained squares are looked at again
     /// <summary>A sand zone's kinds all sand (SandZone.Sand): STUNTIN's face drawn as desert.</summary>
     static readonly byte[] AllSand = [.. Enumerable.Repeat(SandZone.Sand, Terrain.Size * Terrain.Size)];
     /// <summary>STUNTIN's land's height (game units: ScrIsland.LandHeight as the map's byte, halved, x 16).</summary>
@@ -1562,12 +1564,14 @@ public partial class GameView : Node2D
     ///   its BODY whenever any of it could be in sight - mostly only the mouth and teeth break the surface, and the back where
     ///     its path crests.
     /// Each record has its ground word far below, so the card adds no lift and it stands exactly at its height word.</summary>
+    System.Collections.Generic.List<byte[]> storedNow = [];      // the map's stored things as Play.StoredLooks last gave them
     System.Collections.Generic.List<byte[]>? WithWorm(System.Collections.Generic.List<byte[]>? stored)
     {
         WormRow = -1;
         var planet = play.State.Planet;
         if (planet is null || real3d is not { Gpu.WormModel: >= 0 } r3) return stored;
-        var list = new System.Collections.Generic.List<byte[]>(stored ?? []);
+        if (stored is not null) storedNow = stored;                  // (null: none changed since the last picture - the same ones again)
+        var list = new System.Collections.Generic.List<byte[]>(storedNow);
         byte[] Rec(int model, int x, int z, int depth, byte heading, int pitch = 0, bool moving = false)
         {
             var b = new byte[0xA0];
@@ -1959,6 +1963,7 @@ public partial class GameView : Node2D
         var t3 = System.Diagnostics.Stopwatch.GetTimestamp();
         var inside = play.DrawnInside;                                                   // what the game's last pass drew (the flag goes up before the fade)
         var shell = inside ? play.State.BuildingSlot : -1;
+        real3d.Gpu.SpiceOnGround = play.State.Commander;
         if (play.State.Planet is { } planet && planet.Current != shownFace)   // PLANET step 4: the card draws the face he is on
         {
             var f = planet.Faces[shownFace = planet.Current];
@@ -1989,6 +1994,12 @@ public partial class GameView : Node2D
             if (scrMountains is not null) scrMountains.Visible = shownFace == ScrIsland.Face;
             (cardFine, cardMap) = (f.Ground.Fine, f.Terrain.Map);
             GD.Print($"HUNTER: planet face {shownFace} at frame {Audio.Frame}");
+            spiceIn = 0;
+        }
+        if (play.State.Commander && --spiceIn < 0)                           // the command game: the sand stained where spice lies, looked at again every SpiceEvery pictures
+        {
+            spiceIn = SpiceEvery;
+            real3d.Gpu.SetSpice([.. Hunter.Rules.Orders.Specimens(play.State).Select(f => (f.Z >> 9) * Terrain.Size + (f.X >> 9))]);
         }
         if (scrRoad is not null && shownFace == ScrIsland.Face && play.State.Planet?.Faces[ScrIsland.Face].Ground.Road is { Bridge: { } moving } surface
             && surface.Road.Version != scrBridgeVersion)
