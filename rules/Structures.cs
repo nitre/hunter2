@@ -341,7 +341,7 @@ public static class Structures
         foreach (var b in s.Structures.ToArray())
         {
             // the computer mends what is under half its hit points, while it has any credits (structure.c GameLoop_Structure)
-            if (b.Side != 0 && !b.Repairing && b.Kind != Kind.Wall && s.PlayerAt(b.Side).SpiceBank != 0 && HitPoints(s, b) < b.Info.HitPoints / 2) b.Repairing = true;
+            if (b.Side != 0 && s.RivalAwake && !b.Repairing && b.Kind != Kind.Wall && s.PlayerAt(b.Side).SpiceBank != 0 && HitPoints(s, b) < b.Info.HitPoints / 2) b.Repairing = true;
             if (b.Repairing) { Mend(s, b); continue; }
             if (!b.Building || b.Ready) continue;
             var (cost, time) = b.Structure ? (Table[b.Next].Cost, Table[b.Next].Time) : (Unit(b.Item).Cost, Unit(b.Item).Time);
@@ -385,26 +385,31 @@ public static class Structures
     /// (FindTargetUnit); its hit points go down at once - no shell flies.</summary>
     static void Turrets(WorldState s)
     {
-        foreach (var t in s.Structures)
+        foreach (var t in s.Structures.ToArray())
         {
             if (t.Kind is not (Kind.Turret or Kind.RocketTurret)) continue;
             if ((t.Cool -= TickPasses) > 0) continue;
-            var range = (t.Kind == Kind.RocketTurret ? 9 : 4) * Orders.FireRange / 4;
-            var target = Orders.Units(s, 1 - t.Side).Where(u => Off(u.X, u.Z, t.X, t.Z) <= range).OrderBy(u => Off(u.X, u.Z, t.X, t.Z)).Cast<Orders.Unit?>().FirstOrDefault();
+            // Dune II's (BUILD.EMC, script/structure.c): a turret reaches 5 squares and a rocket turret 8; the nearest
+            // unit of the other side in sight (the original takes the last it finds - a slip of its own); a rocket
+            // turret's rocket (30) from 3 squares, else the gun (20); 120 ticks and 80 to the next shot; nothing there:
+            // it looks again after 120
+            var range = (t.Kind == Kind.RocketTurret ? 8 : 5) * Shots.Square;
+            var target = Orders.Units(s, 1 - t.Side).Where(u => Shots.Far(u.X, u.Z, t.X, t.Z) < range && (t.Side != 0 || Shots.Seen(s, u.X, u.Z, 0)))
+                .OrderBy(u => Shots.Far(u.X, u.Z, t.X, t.Z)).Cast<Orders.Unit?>().FirstOrDefault();
             if (target is not { } u2)
             {
                 // nothing on the ground: a rocket turret's missile goes for a flapper of the other side over it (Raid.AirReach)
                 if (t.Kind == Kind.RocketTurret && s.Flappers.Where(f => f.Owner != t.Side && Off((int)f.X, (int)f.Z, t.X, t.Z) <= Raid.AirReach).MinBy(f => Off((int)f.X, (int)f.Z, t.X, t.Z)) is { } flyer)
                 {
-                    t.Cool = (int)(120 * Orders.PassesATick);
+                    t.Cool = 120 * TickPasses / 30;
                     flyer.Hp -= 30;
                 }
-                else t.Cool = 0;
+                else t.Cool = 120 * TickPasses / 30;
                 continue;
             }
-            var rocket = t.Kind == Kind.RocketTurret && Off(u2.X, u2.Z, t.X, t.Z) >= 3 * Orders.FireRange / 4;
-            t.Cool = (int)((rocket ? 120 : 80) * Orders.PassesATick);
-            Orders.Hurt(s, u2, rocket ? 30 : 20);
+            var rocket = t.Kind == Kind.RocketTurret && Shots.Far(u2.X, u2.Z, t.X, t.Z) >= 3 * Shots.Square;
+            t.Cool = (rocket ? 120 : 80) * TickPasses / 30;
+            Shots.Fire(s, t.X, t.Z, u2.X, u2.Z, rocket ? 30 : 20, rocket ? Shots.Flight.TurretRocket : Shots.Flight.Bullet, t.Side, null, fromTurret: true);
         }
     }
 

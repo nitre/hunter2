@@ -34,7 +34,7 @@ namespace Hunter.Rules;
 /// Not saved: after a load the machines stand where they were.</summary>
 public static class Orders
 {
-    public enum Kind { Move, Harvest, Home, Guard, Attack }
+    public enum Kind { Move, Harvest, Home, Guard, Attack, AreaGuard, Hunt, Ambush }
     public enum Doing { Going, Home, Waiting }
 
     public const int FieldReach = 2500;        // a field's specimens: this far from where it was sent
@@ -86,6 +86,10 @@ public static class Orders
         public int SinceShot = 100000;           // blanks since its last shell: it fires again when its gun's time is up (Gun)
         public (int X, int Z)? Lift;             // a harvester: where it waits for the wing to take it (Ferry)
         public bool Carried;                     // the wing has it
+        public double Reload;                    // the command game: movement ticks till its gun may fire again (Shots)
+        public bool Second;                      // ... its next shot is the second of two
+        public int Wait;                         // ... passes till it looks for a target again
+        public bool Placed;                      // ... it stood there when the game began (Dune II: byScenario)
     }
 
     /// <summary>Something to fire at, last seen here: the worm; the rival himself (Him); a machine on the rival's order (Of);
@@ -220,7 +224,7 @@ public static class Orders
         if (s.Orders.TryGetValue(e, out var had) && had.Owner != owner) return "It takes the other player's orders";
         if (s.Commander && e.Side != owner) return "It is the other side's";
         if (kind == Kind.Harvest && type != ExtraKinds.Harvester) kind = Kind.Move;
-        if (kind is Kind.Guard or Kind.Attack && !Armed(type)) return "It has no gun";
+        if (kind is Kind.Guard or Kind.Attack or Kind.AreaGuard or Kind.Hunt or Kind.Ambush && !Armed(type)) return "It has no gun";
         if (kind == Kind.Attack && foe is null) return "Nothing to fire at";
         if (had is { Aimed: true } && ExtraKinds.IsOnFoot(type)) e.B[0x7C] = 0;   // a man's pitch byte held his gun's aim: level again (nothing else rewrites a person's)
         s.Orders[e] = new Order { Owner = owner, Type = type, Kind = kind, X = gx & 0xFFFF, Z = gz & 0xFFFF, LastX = e.UW(0x4A), LastZ = e.UW(0x4E), Fuel = e.W(0x34), Still = -1, Foe = foe, Rounds = e.W(0x32),
@@ -281,6 +285,7 @@ public static class Orders
         if (o.Carried) return true;                                          // in the air under the wing
         if (e.Flag(26) && e.W(0x34) <= 0) { Tell(s, o, $"Your {name} is out of fuel"); return false; }
         o.Still = -1;
+        if (o.Kind is not (Kind.Move or Kind.Harvest or Kind.Home) && s.Commander) return Battle(s, e, o, ticks, name);
         if (o.Kind is Kind.Guard or Kind.Attack) return Fight(s, e, o, ticks, name);
         if (o.Kind == Kind.Move)
             switch (Drive(s, e, o, ticks, (o.X, o.Z), TakeReach))
@@ -288,6 +293,11 @@ public static class Orders
                 case Went.NoWay: Tell(s, o, $"Your {name} finds no way there"); return false;
                 case Went.There:
                     if (o.Type == ExtraKinds.Builder) Tell(s, o, Structures.Deploy(s, e, o.Owner) ?? "A construction yard is set up");   // the builder sets up where it was sent
+                    if (s.Commander && Armed(o.Type))                        // the command game: there, it guards - the computer's hunts (Dune II's Move)
+                    {
+                        (o.Kind, o.X, o.Z, o.Foe) = (o.Owner == 0 ? Kind.Guard : Kind.Hunt, e.UW(0x4A), e.UW(0x4E), null);
+                        return true;
+                    }
                     return false;
                 default: return true;
             }
@@ -327,6 +337,161 @@ public static class Orders
         if (e.Load < Refinery.CapacityOf(s) && Choose(s, e, o) is not null) { (o.Doing, o.Park) = (Doing.Going, null); return true; }
         Tell(s, o, $"Your {name}'s field is bare: it waits by the refinery");
         return false;
+    }
+
+    /// <summary>Script ticks as passes (30 game ticks are 25 passes).</summary>
+    static int Ticks(int gameTicks) => gameTicks * Structures.TickPasses / 30;
+
+    /// <summary>The middles of a building's squares.</summary>
+    static IEnumerable<(int X, int Z)> Squares(Structures.Built b)
+    {
+        for (var dz = 0; dz < b.Info.H; dz++)
+            for (var dx = 0; dx < b.Info.W; dx++) yield return ((b.Cx + dx) * 512 + 256, (b.Cz + dz) * 512 + 256);
+    }
+
+    /// <summary>The best target for the order's unit at (x, z), Dune II's (unit.c Unit_FindBestTargetEncoded): a unit
+    /// scores its worth (Shots.Worth) / squares away + 1, a building its worth / squares away, and a building wins a tie.
+    /// mode 0: anywhere; 1: within its fire range of the unit; 2: within twice that of its post. The computer's side sees
+    /// everything of the player's; the player's only what is in sight of his own (Shots.Seen). A worm in reach is the
+    /// last choice of modes 1 and 2.</summary>
+    static Foe? Best(WorldState s, Order o, int x, int z, int mode)
+    {
+        var range = Shots.Gun(o.Type).Range * Shots.Square;
+        Foe? best = null; var score = 0;
+        bool In(int tx, int tz) => mode switch { 1 => Shots.Far(x, z, tx, tz) <= range, 2 => Shots.Far(o.X, o.Z, tx, tz) <= 2 * range, _ => true };
+        int Away(int tx, int tz) => (Shots.Far(x, z, tx, tz) + Shots.Square / 2) / Shots.Square;
+        foreach (var f in Foes(s, o.Owner, seen: false))
+        {
+            if (!In(f.X, f.Z)) continue;
+            if (f.Worm) { if (mode != 0 && score < 1) (best, score) = (f, 1); continue; }
+            if (o.Owner == 0 && !Shots.Seen(s, f.X, f.Z, 0)) continue;
+            if (f.Building)
+            {
+                if (s.Structures.FirstOrDefault(b => b.Side != o.Owner && Off(b.X, b.Z, f.X, f.Z) < 64) is not { } built || Shots.Worth(built.Kind) is not (> 0 and var worth)) continue;
+                var sc = Math.Min(32000, worth / Math.Max(1, Away(f.X, f.Z)));
+                if (sc >= score && sc > 0) (best, score) = (f, sc);
+            }
+            else
+            {
+                var d = Away(f.X, f.Z);
+                var sc = d != 0 ? Shots.Worth(f.Type) / d + 1 : Shots.Worth(f.Type);
+                if (sc > score) (best, score) = (f, sc);
+            }
+        }
+        return best;
+    }
+
+    /// <summary>A unit of the computer's is hit by a unit of the other side (map.c Map_MakeExplosion, unit.c Unit_Damage):
+    /// one that stood on guard from the game's start goes hunting; one in ambush attacks; and its target becomes the unit
+    /// that hit it when it has none, or when it hunts one that is out of its reach.</summary>
+    public static void Struck(WorldState s, Unit u, Entity? by)
+    {
+        if (!s.Commander || u.Side == 0 || u.Order is not { } o || !Armed(u.Type) || by is not { Alive: true } || by.Side == u.Side) return;
+        if (!s.Orders.TryGetValue(by, out var theirs)) return;
+        if (o.Placed && o.Kind == Kind.Guard) o.Kind = Kind.Hunt;
+        if (o.Kind == Kind.Ambush) o.Kind = Kind.Attack;
+        if (o.Kind is Kind.Move or Kind.Harvest or Kind.Home) return;
+        if (o.Foe is not null && o.Kind != Kind.Hunt) return;
+        if (o.Foe is { } f && Shots.Far(u.X, u.Z, f.X, f.Z) <= Shots.Gun(u.Type).Range * Shots.Square) return;
+        (o.Foe, o.Way) = (new Foe(false, theirs.Type, by.UW(0x4A), by.UW(0x4E), Of: theirs), null);
+    }
+
+    /// <summary>THE COMMAND GAME: one pass of a fighting order, as Dune II's unit scripts have it (UNIT.EMC, read with
+    /// research/dune2/tools/d2emc.py; research/dune2/scripts.md) and with its shots (Shots).
+    /// - GUARD: at its post it stands. With no target it takes the best within its own fire range, looking again after
+    ///   120 to 300 ticks; one that leaves its range is dropped. It turns to it and fires. A guard sent to a post goes
+    ///   there first (Dune II: Move, then Guard).
+    /// - AREA GUARD: the best target within twice its range of its post; it goes at one out of range, but once it is
+    ///   itself more than twice its range from its post it drops it and goes back.
+    /// - HUNT: the best target anywhere; it goes at it and fires in range. Its target gone, it waits 120 ticks and
+    ///   picks again.
+    /// - ATTACK: as Hunt at the one target it was given; that gone, it guards where it stands.
+    /// - AMBUSH: it stands till the other side sees it, then hunts.
+    /// The gun: Shots.Gun. It fires when turned to within 8 of 256 of its target and its reload is out.</summary>
+    static bool Battle(WorldState s, Entity e, Order o, int ticks, string name)
+    {
+        int x = e.UW(0x4A), z = e.UW(0x4E);
+        var gun = Shots.Gun(o.Type);
+        var range = gun.Range * Shots.Square;
+        if (o.Reload > 0) o.Reload -= ticks / Shots.PassesAMtick;
+        if (o.Wait > 0) o.Wait -= ticks;
+        if (o.Aimed) { e.B[0x7C] = 0; o.Aimed = false; }
+        o.Firing = false;
+        if (o.Kind == Kind.Ambush)
+        {
+            Stop(e);
+            if (o.Wait > 0) return true;
+            if (Shots.Seen(s, x, z, 1 - o.Owner)) o.Kind = Kind.Hunt;
+            else o.Wait = Ticks(60 + s.ShotDice.Next(60));
+            return true;
+        }
+        (int X, int Z)? at = null;                                           // its target, where it is now
+        if (o.Foe is { Worm: true }) { if (s.Planet!.Worm is { Gone: false } w) at = (w.X, w.Z); }
+        else if (o.Foe is { } f && Thing(s, o, f) is { } t)
+        {
+            o.Foe = f with { X = t.UW(0x4A), Z = t.UW(0x4E) };
+            s.OrderKeep.Add(t);
+            at = (t.UW(0x4A), t.UW(0x4E));
+        }
+        if (at is null && o.Foe is not null) { o.Foe = null; if (o.Kind == Kind.Hunt) o.Wait = Ticks(120); }
+        if (at is not { } foe)
+        {
+            switch (o.Kind)
+            {
+                case Kind.Attack: (o.Kind, o.X, o.Z, o.Spent) = (Kind.Guard, x, z, true); Stop(e); return true;
+                case Kind.Hunt:
+                    Stop(e);
+                    if (o.Wait <= 0 && (o.Foe = Best(s, o, x, z, 0)) is null) o.Wait = Ticks(120);
+                    return true;
+                case Kind.AreaGuard:
+                    if (o.Wait <= 0 && (o.Foe = Best(s, o, x, z, 2)) is null) o.Wait = Ticks(60);
+                    if (o.Foe is not null) return true;
+                    break;
+                default:
+                    if (Off(x, z, o.X, o.Z) <= TakeReach && o.Wait <= 0 && (o.Foe = Best(s, o, x, z, 1)) is null) o.Wait = Ticks(120 + s.ShotDice.Next(180));
+                    if (o.Foe is not null) return true;
+                    break;
+            }
+            // no target: to its post, and stand there. A post on a building's square: the free square nearest it
+            if (s.Structures.Any(b => b.Covers(o.X >> 9, o.Z >> 9))) (o.X, o.Z) = FreeNear(s, o.X, o.Z) ?? (x, z);
+            switch (Drive(s, e, o, ticks, (o.X, o.Z), TakeReach))
+            {
+                case Went.NoWay: (o.X, o.Z) = (x, z); Stop(e); break;
+                case Went.There: Stop(e); break;
+            }
+            return true;
+        }
+        var aim = foe;                                                       // a building: the square of it nearest the unit
+        if (o.Foe is { Building: true } && s.Structures.FirstOrDefault(b => b.Side != o.Owner && Off(b.X, b.Z, foe.X, foe.Z) < 64) is { } built)
+            aim = Squares(built).MinBy(q => Shots.Far(x, z, q.X, q.Z));
+        var inRange = Shots.Far(x, z, aim.X, aim.Z) <= range;
+        if (!inRange)
+        {
+            if (o.Kind == Kind.Guard) { o.Foe = null; Stop(e); return true; }
+            if (o.Kind == Kind.AreaGuard && Shots.Far(x, z, o.X, o.Z) > 2 * range) { (o.Foe, o.Way, o.Wait) = (null, null, Ticks(60)); return true; }
+            var goal = o.Way is not null && Off(o.Leg.X, o.Leg.Z, aim.X, aim.Z) <= 300 ? o.Leg : aim;
+            if (Drive(s, e, o, ticks, goal, Math.Max(100, (range - 100) * 2 / 3)) == Went.NoWay)   // (Drive counts the longer way only: two thirds of the range is in range on any slant)
+            {
+                Tell(s, o, $"Your {name} finds no way to it");
+                (o.Foe, o.Way, o.Wait) = (null, null, NoWayQuiet);
+                if (o.Kind == Kind.Attack) (o.Kind, o.X, o.Z) = (Kind.Guard, x, z);
+            }
+            return true;
+        }
+        Stop(e);                                                             // in range: turn to it, then fire
+        (o.Way, o.Round) = (null, null);
+        var want = (ushort)((int)Math.Round(Math.Atan2(aim.X - x, aim.Z - z) * 32768 / Math.PI) & 0xFFFF);
+        var heading = (ushort)(e.UW(0x7E) + Math.Clamp((int)(short)(want - e.UW(0x7E)), -Turn * ticks, Turn * ticks));
+        e.SetW(0x7E, heading); e.HeadingFine = heading;
+        if (Math.Abs((short)(want - heading)) >= 0x800) return true;         // (8 of Dune II's 256 a turn)
+        o.Firing = true;
+        if (o.Reload > 0) return true;
+        Shots.Fire(s, x, z, aim.X, aim.Z, gun.Damage, gun.Shot, o.Owner, e);
+        o.Reload = gun.Delay * 2;
+        if (gun.Twice && e.W(0x2A) > Structures.Unit(o.Type).HitPoints / 2) { o.Second = !o.Second; if (o.Second) o.Reload = Shots.TwiceAfter; }
+        else o.Second = false;
+        o.Reload += s.ShotDice.Next(2);
+        return true;
     }
 
     /// <summary>One pass of a guard or an attack. A guard never ends by itself.</summary>

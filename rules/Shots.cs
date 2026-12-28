@@ -1,0 +1,173 @@
+namespace Hunter.Rules;
+
+/// <summary>THE COMMAND GAME'S SHOTS, Dune II's (OpenDUNE script/unit.c Script_Unit_Fire, unit.c Unit_CreateBullet and
+/// Unit_Move, map.c Map_MakeExplosion; the numbers from table/unitinfo.c). Hunter's own shells are not used there.
+/// - SCALE AND CLOCK. A Dune II square is 256 units and ours 512: every distance of its is doubled. Its units move
+///   and reload on the movement tick, every 3 game ticks; 30 game ticks are 25 passes (Structures.TickPasses), so a
+///   movement tick is PassesAMtick passes.
+/// - THE GUN (Gun), by the unit ours stands for: how far it fires (squares), what a shot takes off, its reload - the
+///   table's fireDelay doubled, in movement ticks - and whether it fires twice: every other shot then follows after 5,
+///   while the unit has over half its hit points.
+/// - A SHOT flies to where its target stood when it was fired; it does not follow. A bullet goes 240 a movement tick,
+///   a launcher's rocket 192, a trooper's 176, a rocket turret's 144. A rocket lands off its mark (notAccurate,
+///   tile.c Tile_MoveByRandom): by up to (squares away + 8) x 16 units, one time in 16 by up to 263 x 16; and it does
+///   not go off before its fuse is out (8 movement ticks; a trooper's 3; the rocket turret's has none to wait for).
+///   A bullet goes off where it enters a square with a building or wall on it, or mountain - a turret's own side's
+///   buildings let its bullets by.
+/// - THE BLAST (Explode): every unit of either side within one square takes the shot's hit points, shifted down by a
+///   quarter of the distance in sixteenths of a square: all of it inside a quarter square, half, a quarter, an eighth
+///   beyond. The building on the square it went off on takes all of it. A wall goes with 50 or more, else by chance
+///   (the hit points x 256 / 50 in 256).
+/// What Dune II's rules do not settle for us: its one unit a square (ours stand closer, so a blast finds more of
+/// them) and its fog (Seen: within a unit's or building's own sight, the table's fogUncoverRadius).</summary>
+public static class Shots
+{
+    public const int Square = 512;
+    public const double PassesAMtick = 3 * Structures.TickPasses / 30.0;
+    public const int TwiceAfter = 5;                                          // movement ticks to the second shot of two
+
+    public enum Flight { Bullet, Rocket, MiniRocket, TurretRocket }
+
+    /// <summary>A unit's gun. Range in squares, Delay the table's fireDelay.</summary>
+    public readonly record struct GunInfo(int Range, int Damage, int Delay, bool Twice, Flight Shot);
+
+    public static GunInfo Gun(int type) => type switch
+    {
+        ExtraKinds.Rifleman => new(2, 3, 45, false, Flight.Bullet),           // Soldier
+        ExtraKinds.BazookaMan => new(5, 5, 50, false, Flight.Bullet),         // Trooper (a rocket past two squares: Fire)
+        ExtraKinds.Runner => new(3, 5, 50, true, Flight.Bullet),              // Trike
+        ExtraKinds.Tripod => new(3, 7, 50, true, Flight.Bullet),              // Quad
+        ExtraKinds.Lobber => new(5, 30, 90, true, Flight.Bullet),             // Siege Tank
+        ExtraKinds.Mauler => new(5, 40, 100, true, Flight.Bullet),            // Devastator
+        ExtraKinds.Rocketeer => new(9, 75, 120, true, Flight.Rocket),         // Launcher
+        _ => new(4, 25, 80, false, Flight.Bullet),                            // Tank (the bruiser, and Hunter's own tanks)
+    };
+
+    /// <summary>World units a pass.</summary>
+    static double Speed(Flight f) => (f switch { Flight.Bullet => 240, Flight.Rocket => 192, Flight.MiniRocket => 176, _ => 144 }) * 2 / PassesAMtick;
+    /// <summary>Movement ticks a rocket flies before it may go off.</summary>
+    static int Fuse(Flight f) => f switch { Flight.Rocket => 8, Flight.MiniRocket => 3, _ => 0 };
+
+    /// <summary>What a unit is worth as a target: the table's priorityTarget + priorityBuild.</summary>
+    public static int Worth(int type) => type switch
+    {
+        ExtraKinds.Rifleman => 10 + 10, ExtraKinds.BazookaMan => 30 + 20, ExtraKinds.Runner => 50 + 50, ExtraKinds.Tripod => 60 + 60,
+        ExtraKinds.Lobber => 150 + 130, ExtraKinds.Mauler => 180 + 175, ExtraKinds.Rocketeer => 150 + 100,
+        ExtraKinds.Harvester or ExtraKinds.Builder => 150 + 10, _ => 100 + 80,
+    };
+
+    /// <summary>A building's: priorityTarget, with the turrets' priorityBuild (75 and 100). A wall is no target.</summary>
+    public static int Worth(Structures.Kind kind) => kind switch
+    {
+        Structures.Kind.Yard or Structures.Kind.Windtrap or Structures.Kind.Refinery => 300,
+        Structures.Kind.HeavyFactory or Structures.Kind.Repair => 600, Structures.Kind.LightFactory or Structures.Kind.HiTech => 200,
+        Structures.Kind.Outpost => 275, Structures.Kind.Silo => 150, Structures.Kind.Barracks => 100,
+        Structures.Kind.Turret => 150 + 75, Structures.Kind.RocketTurret => 75 + 100, _ => 0,
+    };
+
+    /// <summary>How far a unit sees, squares (fogUncoverRadius).</summary>
+    public static int Sight(int type) => type switch
+    {
+        ExtraKinds.Rifleman or ExtraKinds.BazookaMan => 1, ExtraKinds.Runner or ExtraKinds.Tripod or ExtraKinds.Harvester or ExtraKinds.Builder => 2,
+        ExtraKinds.Lobber or ExtraKinds.Mauler => 4, ExtraKinds.Rocketeer => 5, _ => 3,
+    };
+
+    public static int Sight(Structures.Kind kind) => kind switch
+    {
+        Structures.Kind.Outpost => 10, Structures.Kind.RocketTurret => 5, Structures.Kind.Refinery => 4, Structures.Kind.Wall => 1,
+        Structures.Kind.Windtrap or Structures.Kind.Barracks or Structures.Kind.Turret or Structures.Kind.Silo => 2, _ => 3,
+    };
+
+    /// <summary>Dune II's distance (tile.c Tile_GetDistance): the longer way plus half the shorter.</summary>
+    public static int Far(int x, int z, int tx, int tz)
+    {
+        int dx = Math.Abs(x - tx), dz = Math.Abs(z - tz);
+        return Math.Max(dx, dz) + Math.Min(dx, dz) / 2;
+    }
+
+    /// <summary>The place is within sight of one of this side's units or buildings.</summary>
+    public static bool Seen(WorldState s, int x, int z, int bySide)
+    {
+        foreach (var u in Orders.Units(s, bySide))
+            if (Far(u.X, u.Z, x, z) <= Sight(u.Type) * Square) return true;
+        foreach (var b in Structures.Of(s, bySide))
+            if (Far(b.X, b.Z, x, z) <= Sight(b.Kind) * Square) return true;
+        return false;
+    }
+
+    public sealed class Shot
+    {
+        public double X, Z, DestX, DestZ, Speed, Fuse;
+        public int Damage, Owner;
+        public Flight Flight;
+        public bool FromTurret;
+        public Entity? By;                        // the unit that fired it (a turret's: none)
+        public (int, int) Was;                    // the square it was on last pass
+        public Entity? E;                         // its picture this pass (Show)
+    }
+
+    /// <summary>A shot leaves (x, z) for (tx, tz). A trooper's past two squares is a small rocket with a quarter less in it.</summary>
+    public static void Fire(WorldState s, int x, int z, int tx, int tz, int damage, Flight flight, int owner, Entity? by, bool fromTurret = false)
+    {
+        var far = Far(x, z, tx, tz);
+        if (by is not null && by.W(4) == ExtraKinds.BazookaMan && far > 2 * Square) (flight, damage) = (Flight.MiniRocket, damage - damage / 4);
+        double dx = tx, dz = tz;
+        if (flight == Flight.Rocket)                                         // off its mark
+        {
+            var most = s.ShotDice.Next(16) != 0 ? far / Square + 8 : s.ShotDice.Next(256) + 8;
+            var by2 = s.ShotDice.Next(256);
+            while (by2 > most) by2 /= 2;
+            var turn = s.ShotDice.Next(256) * Math.PI / 128;
+            dx += Math.Sin(turn) * by2 * 16 * 2; dz += Math.Cos(turn) * by2 * 16 * 2;
+        }
+        s.Shots.Add(new Shot { X = x, Z = z, DestX = Math.Clamp(dx, 0, 65535), DestZ = Math.Clamp(dz, 0, 65535), Speed = Speed(flight), Fuse = Fuse(flight) * PassesAMtick,
+            Damage = damage, Owner = owner, Flight = flight, By = by, FromTurret = fromTurret, Was = (x >> 9, z >> 9) });
+    }
+
+    /// <summary>Once a pass in the command game: every shot flown, and gone off where it ends.</summary>
+    public static void Pass(WorldState s, int ticks)
+    {
+        var sand = s.Planet?.Faces[s.Planet.Current].Sand;
+        for (var i = s.Shots.Count - 1; i >= 0; i--)
+        {
+            var q = s.Shots[i];
+            double left = Math.Sqrt(Math.Pow(q.DestX - q.X, 2) + Math.Pow(q.DestZ - q.Z, 2)), step = q.Speed * ticks;
+            q.Fuse -= ticks;
+            var there = left <= step;
+            if (there) (q.X, q.Z) = (q.DestX, q.DestZ);
+            else { q.X += (q.DestX - q.X) / left * step; q.Z += (q.DestZ - q.Z) / left * step; }
+            var on = ((int)q.X >> 9, (int)q.Z >> 9);
+            var burst = there && q.Fuse <= 0;
+            if (!burst && q.Flight == Flight.Bullet && on != q.Was)          // a bullet entering a built square or mountain
+                burst = sand is not null && sand.Kind[on.Item2 * Terrain.Size + on.Item1] == SandZone.Mountain
+                        || s.Structures.Any(b => b.Covers(on.Item1, on.Item2) && !(q.FromTurret && b.Side == q.Owner));
+            q.Was = on;
+            if (!burst) { Show(s, q); continue; }
+            if (q.E is { Alive: true } e) { s.FerryHeld.Remove(e); e.B[0] = 0; }
+            s.Shots.RemoveAt(i);
+            Explode(s, (int)q.X, (int)q.Z, q.Damage, q.Owner, q.By);
+        }
+    }
+
+    /// <summary>A shot goes off at (x, z) (Map_MakeExplosion).</summary>
+    public static void Explode(WorldState s, int x, int z, int damage, int owner, Entity? by)
+    {
+        if (damage <= 0) return;
+        foreach (var u in Orders.Units(s))
+        {
+            var d = Far(u.X, u.Z, x, z) / 2 >> 4;                            // sixteenths of a Dune II square
+            if (d >= 16) continue;
+            var takes = damage >> (d >> 2);
+            if (takes <= 0) continue;
+            Orders.Hurt(s, u, takes);
+            Orders.Struck(s, u, by);
+        }
+        if (s.Planet?.Worm is { Gone: false } w && Far(w.X, w.Z, x, z) / 2 >> 4 is var wd && wd < 16) w.Hurt(damage >> (wd >> 2));
+        if (s.Structures.FirstOrDefault(b => b.Covers(x >> 9, z >> 9)) is not { } hit) return;
+        if (hit.Kind != Structures.Kind.Wall) Structures.Hurt(s, hit, damage);
+        else if (damage >= 50 || s.ShotDice.Next(256) <= damage * 256 / 50) Structures.Hurt(s, hit, 10000);
+    }
+
+    /// <summary>The shot's picture: nothing yet - a shot is in the rules only, and the 3D view does not draw it.</summary>
+    static void Show(WorldState s, Shot q) { }
+}

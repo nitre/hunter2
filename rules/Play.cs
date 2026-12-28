@@ -943,7 +943,7 @@ public sealed partial class Play
         for (var p = 0; p < s.Players; p++)                                  // mp_life: every player's own $99 bit 4 /
             if (s.PlayerAt(p).RespawnPending && s.PaceTick)                      // $1536 - the dying player's own state (A500 PACE: on an A500 pass)
             { s.PlayerAt(p).RespawnPending = false; Vehicles.Respawn(s, p); }    // $25C8 $99 bit 4 -> $2E28
-        if (s.Commander) { Hunter.Rules.Commander.Hold(s); if (!_interior) { Structures.Pass(s, LastTicks); Rival.Pass(s, LastTicks); } }   // Wormie as a command game: no soldier to walk or fire; the buildings build
+        if (s.Commander) { Hunter.Rules.Commander.Hold(s); if (!_interior) { Structures.Pass(s, LastTicks); Rival.Pass(s, LastTicks); Shots.Pass(s, LastTicks); } }   // Wormie as a command game: no soldier to walk or fire; the buildings build
         else Controls.Apply(_d.Main, s.Entities.All[0], D6, (D4 & 1) != 0, s.ViewAngle1);   // $25D8
         if (s.Players > 1 && s.Entities.Count > 1 && s.Entities.All[1].Alive) // mp_two_soldiers: player 2's own port drives HIS
             Controls.Apply(_d.Main, s.Entities.All[1], D6Second, (D4Second & 1) != 0,   // record - the original ran $25D8 for entity 0 only

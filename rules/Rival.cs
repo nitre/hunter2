@@ -12,8 +12,7 @@ namespace Hunter.Rules;
 ///   up to UnitCap armed machines.
 /// - ITS BARRACKS the same way with the men on foot (Soldier 10, Trooper 20), under the same cap.
 /// - ITS HARVESTERS work the field nearest its refinery that still has specimens, on the land they stand on (Navigate.Areas).
-/// - ITS ARMED MACHINES, OURS: each guards the base's rally point; when WaveSize of them stand there they are all sent at
-///   the player's nearest building. One whose target fell goes on to the player's building nearest it.</summary>
+/// - IT WAKES ON CONTACT and its units fight by Dune II's own actions (Orders.Battle): see Pass.</summary>
 public static class Rival
 {
     public const int Side = 1;
@@ -35,7 +34,8 @@ public static class Rival
     {
         foreach (var kind in s.Sortie?.RivalBase ?? Prebuilt) Structures.PutNear(s, Side, kind);
         s.RivalLost.Clear();
-        (s.RivalClock, s.RivalAge) = (0, 0);
+        (s.RivalClock, s.RivalAge, s.RivalAwake, s.RivalPosted) = (0, 0, false, false);
+        s.Shots.Clear();
         // no flapper by the bases: nobody is there to fly one, and parked (its box is 296 across) it shut a way between buildings
         var (f0, f1) = ExtraKinds.RecordKind(ExtraKinds.Flapper);
         for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
@@ -70,6 +70,27 @@ public static class Rival
         var bank = s.PlayerAt(Side);
         var mine = Orders.Units(s, Side);
         var yard = Structures.Of(s, Side).FirstOrDefault(b => b.Kind == Structures.Kind.Yard);
+        // IT WAKES when the player first sees one of its ground units (Dune II's isAIActive, unit.c
+        // Unit_HouseUnitCount_Add; ours: within the sight of one of his units or buildings, Shots.Seen). Asleep it
+        // builds, rebuilds and mends nothing; its units, turrets and harvesters go on as they are
+        if (!s.RivalAwake && mine.Any(u => Shots.Seen(s, u.X, u.Z, 0))) s.RivalAwake = true;
+        // its armed units with no order: those that stood there when the game began take Area Guard where they stand
+        // (a scenario's own units; OURS: the one action for all of them); whatever it gets later hunts (unitinfo.c
+        // actionAI, unit.c Unit_SetPosition)
+        foreach (var u in mine.Where(u => Orders.Armed(u.Type) && u.Order is null))
+            if (Orders.Give(s, u.Type, u.X, u.Z, Side, s.RivalPosted ? Orders.Kind.Hunt : Orders.Kind.AreaGuard, u.X, u.Z) is null && !s.RivalPosted
+                && s.Orders.Values.FirstOrDefault(o => o.Owner == Side && o.LastX == u.X && o.LastZ == u.Z) is { } posted) posted.Placed = true;
+        s.RivalPosted = true;
+        // the harvesters with nothing to do: the field nearest its refinery
+        if (Structures.Of(s, Side).FirstOrDefault(b => b.Kind == Structures.Kind.Refinery) is { } refinery)
+            foreach (var h in mine.Where(u => u.Type == ExtraKinds.Harvester && u.Order is null))
+            {
+                var areas = Navigate.Areas(s);                                // only a field on the land it stands on: there is a way to it
+                int Area(int x, int z) => areas[(z >> 9 & Navigate.Size - 1) * Navigate.Size + (x >> 9 & Navigate.Size - 1)];
+                var field = Orders.Specimens(s).Where(f => Area(f.X, f.Z) == Area(h.X, h.Z)).OrderBy(f => Off(f.X, f.Z, refinery.X, refinery.Z)).Cast<(int X, int Z)?>().FirstOrDefault();
+                if (field is var (fx, fz)) Orders.Give(s, h.Type, h.X, h.Z, Side, Orders.Kind.Harvest, fx, fz);
+            }
+        if (!s.RivalAwake) return;
         // the yard: what was destroyed, again where it stood
         if (yard is not null && s.RivalLost.Count > 0)
         {
@@ -110,37 +131,9 @@ public static class Rival
         }
         // the hi-tech factory: a flapper, MostFlappers of them at most (they are outside the armed units' count)
         foreach (var f in Structures.Of(s, Side).Where(b => b.Kind == Structures.Kind.HiTech && !b.Building))
-            if ((s.Sortie is not { } sortie || sortie.RivalBuilds.Contains(ExtraKinds.Flapper) && s.RivalAge >= sortie.RivalWaits / 2)   // (a mission: none in the first half of its wait)
+            if ((s.Sortie is not { } sortie || sortie.RivalBuilds.Contains(ExtraKinds.Flapper))
                 && bank.SpiceBank >= Structures.Unit(ExtraKinds.Flapper).Cost
                 && s.Flappers.Count(q => q.Owner == Side) + Structures.Of(s, Side).Count(b => b.Building && !b.Structure && b.Item == ExtraKinds.Flapper) < MostFlappers)
                 Structures.Start(s, f, ExtraKinds.Flapper);
-        // the harvesters with nothing to do: the field nearest its refinery
-        if (Structures.Of(s, Side).FirstOrDefault(b => b.Kind == Structures.Kind.Refinery) is { } refinery)
-            foreach (var h in mine.Where(u => u.Type == ExtraKinds.Harvester && u.Order is null))
-            {
-                var areas = Navigate.Areas(s);                                // only a field on the land it stands on: there is a way to it
-                int Area(int x, int z) => areas[(z >> 9 & Navigate.Size - 1) * Navigate.Size + (x >> 9 & Navigate.Size - 1)];
-                var field = Orders.Specimens(s).Where(f => Area(f.X, f.Z) == Area(h.X, h.Z)).OrderBy(f => Off(f.X, f.Z, refinery.X, refinery.Z)).Cast<(int X, int Z)?>().FirstOrDefault();
-                if (field is var (fx, fz)) Orders.Give(s, h.Type, h.X, h.Z, Side, Orders.Kind.Harvest, fx, fz);
-            }
-        // the armed ones: to the rally point; enough of them there, at the player
-        if (yard is null && !Structures.Of(s, Side).Any()) return;
-        var home = yard ?? Structures.Of(s, Side).First();
-        var rally = Orders.FreeNear(s, home.X, home.Z - 1400) ?? (X: home.X, Z: home.Z - 1400);   // never on a building's square
-        foreach (var u in mine.Where(u => Orders.Armed(u.Type) && u.Order is null))
-            Orders.Give(s, u.Type, u.X, u.Z, Side, Orders.Kind.Guard, rally.X + s.RivalDice.Next(-500, 501), rally.Z + s.RivalDice.Next(-300, 301));
-        // an attack whose target fell leaves its unit on guard where it stands (Orders.Fight, Spent): on to the player's
-        // building nearest it
-        if (s.RivalAge >= (s.Sortie?.RivalWaits ?? 0))
-            foreach (var (e, o) in s.Orders.Where(kv => kv.Value.Owner == Side && kv.Value.Kind == Orders.Kind.Guard && kv.Value.Spent && kv.Value.Foe is null && kv.Value.Quiet <= 0).ToList())
-                if (Structures.Of(s, 0).OrderBy(b => b.Kind == Structures.Kind.Wall).ThenBy(b => Off(b.X, b.Z, e.UW(0x4A), e.UW(0x4E))).FirstOrDefault() is { } next)   // (a wall only when nothing else stands)
-                    Orders.Give(s, o.Type, e.UW(0x4A), e.UW(0x4E), Side, Orders.Kind.Attack, next.X, next.Z, new Orders.Foe(false, next.Info.Type, next.X, next.Z, Building: true));
-        var waiting = s.Orders.Where(kv => kv.Value.Owner == Side && kv.Value.Kind == Orders.Kind.Guard && kv.Value.Foe is null
-                                           && Off(kv.Key.UW(0x4A), kv.Key.UW(0x4E), rally.X, rally.Z) < 1200).ToList();
-        if (waiting.Count < WaveSize || s.RivalAge < (s.Sortie?.RivalWaits ?? 0)) return;
-        var target = Structures.Of(s, 0).OrderBy(b => b.Kind == Structures.Kind.Wall).ThenBy(b => Off(b.X, b.Z, rally.X, rally.Z)).FirstOrDefault();
-        if (target is null) return;
-        foreach (var (e, o) in waiting)
-            Orders.Give(s, o.Type, e.UW(0x4A), e.UW(0x4E), Side, Orders.Kind.Attack, target.X, target.Z, new Orders.Foe(false, target.Info.Type, target.X, target.Z, Building: true));
     }
 }

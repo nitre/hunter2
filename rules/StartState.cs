@@ -197,6 +197,11 @@ public sealed class WorldState
     /// with no storage for them: the mission's starting credits, till his storage passes them (Dune II's
     /// g_playerCreditsNoSilo).</summary>
     public int HouseClock, PowerClock, NoSilo;
+    /// <summary>The command game's shots in flight and their dice (Shots); the computer's side awake, and its starting
+    /// units given their first action (Rival).</summary>
+    public readonly List<Shots.Shot> Shots = [];
+    public readonly Random ShotDice = new(2);
+    public bool RivalAwake, RivalPosted;
     /// <summary>The computer's side (Rival): the passes since its last look, its dice, and its buildings that fell (to build again).</summary>
     public int RivalClock;
     public readonly Random RivalDice = new(1);
