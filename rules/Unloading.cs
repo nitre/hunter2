@@ -10,9 +10,10 @@ namespace Hunter.Rules;
 ///   credits each - the computer's 6 to 9.
 /// - PUT OUT (FindFreePosition) on the free square round the refinery nearest the spice within ten squares, facing away from
 ///   it, and set to harvest from there. OURS: with no spice that near it comes out on the side of the place it was sent to
-///   (there: always the map's north-west); and with every square round the refinery taken, by buildings or parked units, on
-///   the nearest ring out that has one free, to Rings (there a carryall fetches it, and without one it stays in for good).
-///   None there either: it stays in and is tried again.
+///   (there: always the map's north-west).
+/// - CLOSED IN, every square round the refinery taken by buildings or parked units: there a carryall takes it out, one made
+///   for it when the side has none (Unit_CallUnitByType), and sets it down where it can (TransportDeliver). OURS: no
+///   carryall is seen; it comes out on the nearest free square further off.
 /// - THE REFINERY DESTROYED, what is inside goes with it (Structure_Destroy).</summary>
 public static class Unloading
 {
@@ -20,7 +21,7 @@ public static class Unloading
     /// commands a loop, three a turn, three steps take 22 turns - 110 game ticks.</summary>
     public const double Every = 110 / 3.0 * Structures.TickPasses / 30;
     public const int Again = 60 * Structures.TickPasses / 30;                // 60 game ticks: looked at again
-    public const int SpiceWithin = 10, Rings = 4;                            // squares
+    public const int SpiceWithin = 10;                                       // squares
 
     /// <summary>A harvester in a refinery: its order, and what its record held.</summary>
     public sealed class Cargo
@@ -92,7 +93,8 @@ public static class Unloading
         Refinery.Say(s, "The harvester inside is lost", b.Side);
     }
 
-    /// <summary>The place by the refinery it comes out on; null: none is free.</summary>
+    /// <summary>The place it comes out on: round the refinery, or on the nearest ring of squares further out with a free one;
+    /// null: none is free anywhere.</summary>
     static (int X, int Z)? Beside(WorldState s, Structures.Built b, Orders.Order o)
     {
         var units = Orders.Units(s);
@@ -100,10 +102,11 @@ public static class Unloading
             .OrderBy(f => Shots.Far(f.X, f.Z, b.X, b.Z)).Cast<(int X, int Z)?>().FirstOrDefault();
         var (tx, tz) = spice ?? (o.X, o.Z);
         (int X, int Z)? best = null; var bd = int.MaxValue;
-        for (var ring = 1; ring <= Rings && best is null; ring++)
+        for (var ring = 1; ring < Terrain.Size && best is null; ring++)
             for (var cz = b.Cz - ring; cz < b.Cz + b.Info.H + ring; cz++)
                 for (var cx = b.Cx - ring; cx < b.Cx + b.Info.W + ring; cx++)
                 {
+                    if (cz > b.Cz - ring && cz < b.Cz + b.Info.H + ring - 1 && cx > b.Cx - ring && cx < b.Cx + b.Info.W + ring - 1) continue;   // the squares inside the ring: looked at before
                     if (!Orders.Open(s, units, cx, cz)) continue;
                     int x = cx * Structures.Square + Structures.Square / 2, z = cz * Structures.Square + Structures.Square / 2;
                     if (Shots.Far(x, z, tx, tz) is var d && d < bd) (best, bd) = ((x, z), d);
