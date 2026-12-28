@@ -276,6 +276,7 @@ public static class Orders
             if (e.W(0x34) < o.Fuel) e.SetW(0x34, o.Fuel);
             if (!Step(s, e, o, ticks)) { Stop(e); s.Orders.Remove(e); }
         }
+        if (s.Commander) Crush(s, live);
     }
 
     /// <summary>One pass of an order. False: it is over.</summary>
@@ -726,6 +727,47 @@ public static class Orders
         return Math.Abs(park.X - rx) > Math.Abs(park.Z - rz) ? (park.X, park.Z + by) : (park.X + by, park.Z);
     }
 
+    /// <summary>THE COMMAND GAME: a unit's speed where it stands, world units a pass, Dune II's (unit.c
+    /// Unit_StartMovement and Unit_SetSpeed, table/unitinfo.c movingSpeedFactor, table/landscapeinfo.c): the ground's
+    /// speed for its kind of movement - on foot, tracked, a harvester, wheeled - a quarter less under half its hit
+    /// points, a harvester's times (255 - its load) / 256; its speed factor times that / 256 is what it goes a movement
+    /// tick in Dune II's units, in whole sixteens from 16 up. A building's square and a concrete slab count as slab.
+    /// (A top speed word is that many world units a pass: measured, 2 to 16.)</summary>
+    static int Pace(WorldState s, Entity e, int type)
+    {
+        var (factor, move) = type switch
+        {
+            ExtraKinds.Rifleman => (8, 0), ExtraKinds.BazookaMan => (15, 0), ExtraKinds.Runner => (45, 3), ExtraKinds.Tripod => (40, 3),
+            ExtraKinds.Lobber => (20, 1), ExtraKinds.Mauler => (10, 1), ExtraKinds.Rocketeer => (30, 1), ExtraKinds.Harvester => (20, 2),
+            ExtraKinds.Builder => (20, 1), _ => (25, 1),
+        };
+        int x = e.UW(0x4A), z = e.UW(0x4E);
+        var on = s.Planet?.Faces[s.Planet.Current].Sand?.At(x, z) ?? SandZone.Sand;
+        var land = s.Slabs.Contains((x >> 9, z >> 9)) || s.Structures.Any(b => b.Covers(x >> 9, z >> 9)) ? 255
+            : on == SandZone.Rock ? (move == 1 || move == 2 ? 160 : 112)
+            : on == SandZone.Dune ? (move == 0 ? 112 : 160)
+            : on == SandZone.Mountain ? 64
+            : move == 3 ? 160 : 112;
+        if (e.W(0x2A) < Structures.Unit(type).HitPoints / 2) land -= land / 4;
+        if (type == ExtraKinds.Harvester) land = (255 - Math.Clamp(e.Load, 0, 100)) * land / 256;
+        var v = factor * land / 256;
+        if (v >= 16) v = (v >> 4) * 16;
+        return Math.Max(Crawl, (int)Math.Round(v * 2 / Shots.PassesAMtick));
+    }
+
+    /// <summary>THE COMMAND GAME: a tracked unit or a harvester under way kills a man of the other side it drives onto
+    /// (unit.c Unit_Move; wheeled units do not). Ours: a man within CrushReach of it.</summary>
+    public const int CrushReach = 150;
+    static void Crush(WorldState s, List<(Entity E, Order O)> live)
+    {
+        foreach (var (e, o) in live)
+        {
+            if (e.W(0x3E) == 0 || ExtraKinds.IsOnFoot(o.Type) || o.Type is ExtraKinds.Runner or ExtraKinds.Tripod) continue;
+            foreach (var man in Units(s, 1 - o.Owner))
+                if (ExtraKinds.IsOnFoot(man.Type) && Off(man.X, man.Z, e.UW(0x4A), e.UW(0x4E)) <= CrushReach) Hurt(s, man, 30000);
+        }
+    }
+
     /// <summary>The squares a way keeps off: a mission's mountain (Desert.Shun) and, in the command game, every square a
     /// building stands on - but not the square the goal is in (a building to fire at, a place by the refinery). The way
     /// finder knows only the ground; led straight through its own base a harvester stood against a building for good.
@@ -775,6 +817,7 @@ public static class Orders
     {
         int x = e.UW(0x4A), z = e.UW(0x4E);
         var foot = ExtraKinds.IsOnFoot(o.Type);
+        var top = s.Commander ? Pace(s, e, o.Type) : (int)e.W(0x36);
         if (Off(x, z, goal.X, goal.Z) <= reach) { (o.Way, o.Round) = (null, null); return Went.There; }
         if (o.Way is null || o.Leg != goal)
         {
@@ -796,7 +839,7 @@ public static class Orders
         var facing = o.Round ?? p;                                           // turning on the spot is not being held: a half turn takes 64
         var turning = Math.Abs((int)(short)((ushort)((int)Math.Round(Math.Atan2(facing.X - x, facing.Z - z) * 32768 / Math.PI) & 0xFFFF) - e.UW(0x7E))) > 0x1000;   // blanks, more than HeldTicks, and each "held" sent it round the other way: it swung for ever
         if (turning) (o.At, o.Held) = ((x, z), 0);
-        else if ((o.Held += ticks) > HeldTicks && Off(x, z, o.At.X, o.At.Z) > Math.Max(12, o.Held * Math.Max(Crawl, (int)e.W(0x36)) / 4))
+        else if ((o.Held += ticks) > HeldTicks && Off(x, z, o.At.X, o.At.Z) > Math.Max(12, o.Held * Math.Max(Crawl, top) / 4))
             (o.At, o.Held) = ((x, z), 0);                                    // HeldTicks on, it has come a quarter of what its speed gives or more: not held
         else if (o.Held > HeldTicks)                                         // held: round it, the other side from the last try. (By its own speed,
         {                                                                    // so a tank behind a man of its own side is held, and passes him.)
@@ -823,7 +866,7 @@ public static class Orders
         var heading = (ushort)(e.UW(0x7E) + Math.Clamp((int)diff, -Turn * ticks, Turn * ticks));
         e.SetW(0x7E, heading); e.HeadingFine = heading;
         e.B[0x18] = 0;
-        e.SetW(0x3E, Math.Abs((int)diff) > 0x1000 ? Crawl : Math.Max(Crawl, (int)e.W(0x36)));
+        e.SetW(0x3E, Math.Abs((int)diff) > 0x1000 ? Crawl : Math.Max(Crawl, top));
         return Went.Going;
     }
 }
