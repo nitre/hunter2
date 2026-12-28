@@ -353,7 +353,7 @@ public static class Structures
         s.StructureClock -= TickPasses;
         foreach (var b in s.Structures.ToArray())
         {
-            // OURS: not its turrets and missile posts - mended, they came back faster than launchers could wear them down
+            // OURS: not its turrets and rocket turrets - mended, they came back faster than launchers could wear them down
             // the computer mends what is under half its hit points, while it has any credits (structure.c GameLoop_Structure)
             if (b.Side != 0 && s.RivalAwake && !b.Repairing && b.Kind is not (Kind.Wall or Kind.Turret or Kind.RocketTurret) && s.PlayerAt(b.Side).SpiceBank != 0 && HitPoints(s, b) < b.Info.HitPoints / 2) b.Repairing = true;
             if (b.Repairing) { Mend(s, b); continue; }
