@@ -128,7 +128,7 @@ public static class Structures
             var refinery = Table[Kind.Refinery];
             if (s.Sortie is not null && side == 0)
             {
-                // A MISSION'S PLAYER STARTS WITH A CONSTRUCTION YARD ONLY, as in every one of Dune II's scenario files: the
+                // A MISSION'S PLAYER STARTS WITH A CONSTRUCTION YARD ONLY: the
                 // refinery planted by his start, and the harvester and runner set by it, go from the map. (A refinery with
                 // no windtrap left him short of power from the first house tick.)
                 bool Planted(byte[] rec, int at) => rec[at + 0x0F] >> 7 == 0
@@ -500,7 +500,7 @@ public static class Structures
         var storage = Storage(s, gone.Side);
         bank.SpiceBank -= storage == 0 ? bank.SpiceBank : Math.Min(bank.SpiceBank, bank.SpiceBank * 256 / storage * gone.Info.Storage / 256);
         s.Structures.Remove(gone);
-        if (gone.Side != 0) bank.SpiceBank += gone.Info.Cost + (Campaign(s) > 7 ? gone.Info.Cost / 2 : 0);   // the computer is paid a lost building's cost (Structure_Destroy)
+        if (gone.Side != 0) bank.SpiceBank += gone.Info.Cost / 2;             // the computer is paid half a lost building's cost: OURS - paid all of it, each building knocked down bought its own replacement and no attack wore it down
         if (gone.Side == Rival.Side && gone.Kind is not (Kind.Yard or Kind.Wall)) s.RivalLost.Add((gone.Kind, gone.Cx, gone.Cz));   // its yard builds it again
     }
 
