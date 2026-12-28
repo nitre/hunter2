@@ -943,12 +943,13 @@ public sealed partial class Play
         for (var p = 0; p < s.Players; p++)                                  // mp_life: every player's own $99 bit 4 /
             if (s.PlayerAt(p).RespawnPending && s.PaceTick)                      // $1536 - the dying player's own state (A500 PACE: on an A500 pass)
             { s.PlayerAt(p).RespawnPending = false; Vehicles.Respawn(s, p); }    // $25C8 $99 bit 4 -> $2E28
-        if (s.Commander) { Hunter.Rules.Commander.Hold(s); if (!_interior) { Structures.Pass(s, LastTicks); Rival.Pass(s, LastTicks); Shots.Pass(s, LastTicks); } }   // Wormie as a command game: no soldier to walk or fire; the buildings build
+        if (s.Commander) { Hunter.Rules.Commander.Hold(s); if (!_interior) { Structures.Pass(s, LastTicks); Rival.Pass(s, LastTicks); } }   // Wormie as a command game: no soldier to walk or fire; the buildings build
         else Controls.Apply(_d.Main, s.Entities.All[0], D6, (D4 & 1) != 0, s.ViewAngle1);   // $25D8
         if (s.Players > 1 && s.Entities.Count > 1 && s.Entities.All[1].Alive) // mp_two_soldiers: player 2's own port drives HIS
             Controls.Apply(_d.Main, s.Entities.All[1], D6Second, (D4Second & 1) != 0,   // record - the original ran $25D8 for entity 0 only
                 s.ViewAngle2);                                // mp_view_finish: his stick is relative to HIS south-facing camera
         if (!_interior && (s.Orders.Count > 0 || s.OrderKeep.Count > 0 || s.FerryHeld.Count > 0)) Orders.Pass(s, LastTicks);   // Wormie: the machines under orders steer themselves (and what the last one fired at is let go)
+        if (!_interior && s.Commander && s.Shots.Count > 0) Shots.Pass(s, LastTicks);   // the command game's shots, after the orders too: their pictures are held as the flappers are
         if (!_interior && s.Flappers.Count > 0) Raid.Pass(s, LastTicks);     // the command game's flappers, after the orders (which clear what is held out of the game's movement)
         for (var n = 0; n < s.Entities.Count; n++)                           // $2610: every live record, in slot order
             if (s.Entities.All[n].Alive && Convoy?.Holds(n) != true && !s.FerryHeld.Contains(s.Entities.All[n])) Movement.Update(s, s.Entities.All[n], LastTicks, n);   // the convoy's escorts: flown by it alone

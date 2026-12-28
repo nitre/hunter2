@@ -168,6 +168,29 @@ public static class Shots
         else if (damage >= 50 || s.ShotDice.Next(256) <= damage * 256 / 50) Structures.Hurt(s, hit, 10000);
     }
 
-    /// <summary>The shot's picture: nothing yet - a shot is in the rules only, and the 3D view does not draw it.</summary>
-    static void Show(WorldState s, Shot q) { }
+    public const int High = 70;                                               // a shot flies this far over the ground
+
+    /// <summary>The shot's picture, as the flapper's (Raid.Show): a record of one of Hunter's own shot types with no kind
+    /// word, put where the shot is each pass and held out of the game's own movement (WorldState.FerryHeld), so nothing of
+    /// Hunter's flies it or lands it - a tracer for the small guns, the 80mm shell for the tanks' and the turret's, the
+    /// bazooka shell for a trooper's rocket, the air to surface missile for a launcher's and a rocket turret's.</summary>
+    static void Show(WorldState s, Shot q)
+    {
+        var type = q.Flight switch { Flight.Rocket or Flight.TurretRocket => 0x58, Flight.MiniRocket => 0x53, _ => q.Damage < 20 ? 0x5F : 0x59 };
+        int x = (int)Math.Round(q.X), z = (int)Math.Round(q.Z), ground = s.Ground.Height((ushort)x, (ushort)z), y = ground + High;
+        if (q.E is not { Alive: true } || q.E.W(4) != type || q.E.W(2) != 0)
+            q.E = s.Players == 1 && !s.Entities.All[0].Alive ? null : StartState.SpawnInFreeSlot(s, x, y, z, type, 0, 0);
+        if (q.E is not { } e) return;
+        e.SetW(0x50, e.W(0x4A)); e.SetW(0x52, e.W(0x4C)); e.SetW(0x54, e.W(0x4E));   // where it was first: the in-between pictures read the step
+        e.SetW(0x4A, x); e.SetW(0x4C, y); e.SetW(0x4E, z);
+        e.SetW(0x76, 0);
+        e.B[0x1E] = 0;
+        var heading = (ushort)((int)Math.Round(Math.Atan2(q.DestX - q.X, q.DestZ - q.Z) * 32768 / Math.PI) & 0xFFFF);
+        e.SetW(0x7E, heading); e.HeadingFine = heading;
+        e.B[0x7C] = 0;
+        e.SetW(0x74, ground);
+        e.SetW(0x3E, 1);
+        e.SetL(6, e.Flags | 1 << 21);
+        s.FerryHeld.Add(e);
+    }
 }
