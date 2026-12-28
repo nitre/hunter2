@@ -103,6 +103,8 @@ public static class Structures
         public bool Ready;                        // the yard's building is done and waits to be placed
         public int Cool;                          // a turret: passes till it may fire again
         public bool Repairing;                    // it is being repaired: it builds nothing meanwhile (Mend)
+        public Unloading.Cargo? Inside;           // a refinery: the harvester in it, and the one it is kept for (Unloading)
+        public Orders.Order? Coming;
 
         public Info Info => Table[Kind];
         public int? AtX, AtZ;                     // its record's own place, when that is not its squares' middle (the planted refinery)
@@ -349,6 +351,7 @@ public static class Structures
     /// <summary>Once a pass in the command game: every TickPasses the builds go on and a side without a harvester is sent one.</summary>
     public static void Pass(WorldState s, int ticks)
     {
+        Unloading.Pass(s, ticks);
         if ((s.StructureClock += ticks) < TickPasses) return;
         s.StructureClock -= TickPasses;
         foreach (var b in s.Structures.ToArray())
@@ -371,7 +374,7 @@ public static class Structures
             // ... and so does a factory's harvester for a side that has none: the one sent to such a side (EnsureHarvester)
             // waits while one is being built, and unpaid that one never came
             var free = b.Structure ? b.Next == Kind.Refinery && !Has(s, b.Side, Kind.Refinery)
-                : b.Item == ExtraKinds.Harvester && !Orders.Units(s, b.Side).Any(u => u.Type == ExtraKinds.Harvester);
+                : b.Item == ExtraKinds.Harvester && !Unloading.HasHarvester(s, b.Side);
             var owed = free ? Math.Min(step / 256, bank.SpiceBank) : step / 256;
             if (owed > bank.SpiceBank) continue;                             // no money, no step
             b.Remainder = step & 0xFF;
@@ -432,7 +435,7 @@ public static class Structures
     {
         if (Of(s, side).FirstOrDefault(b => b.Kind == Kind.Refinery) is not { } refinery) return;
         if (Of(s, side).Any(b => b.Building && !b.Structure && b.Item == ExtraKinds.Harvester)) return;
-        if (Orders.Units(s, side).Any(u => u.Type == ExtraKinds.Harvester)) return;
+        if (Unloading.HasHarvester(s, side)) return;
         Deliver(s, refinery, ExtraKinds.Harvester);
         Hunter.Rules.Refinery.Say(s, "A harvester is heading to the refinery", side);
     }
@@ -501,6 +504,7 @@ public static class Structures
         var storage = Storage(s, gone.Side);
         bank.SpiceBank -= storage == 0 ? bank.SpiceBank : Math.Min(bank.SpiceBank, bank.SpiceBank * 256 / storage * gone.Info.Storage / 256);
         s.Structures.Remove(gone);
+        Unloading.Lost(s, gone);
         if (gone.Side != 0) bank.SpiceBank += gone.Info.Cost / 2;             // the computer is paid half a lost building's cost: OURS - paid all of it, each building knocked down bought its own replacement and no attack wore it down
         if (gone.Side == Rival.Side && gone.Kind is not (Kind.Yard or Kind.Wall)) s.RivalLost.Add((gone.Kind, gone.Cx, gone.Cz));   // its yard builds it again
     }

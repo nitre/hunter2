@@ -313,7 +313,9 @@ public partial class GameView
                 if (!Orders.Armed(sel.Type)) continue;                       // the others stay as they are
                 kind = Orders.Kind.Attack;
             }
-            else if (sel.Type == ExtraKinds.Harvester && OverOff(x, z, rx, rz) <= Refinery.Radius) kind = Orders.Kind.Home;
+            else if (sel.Type == ExtraKinds.Harvester && (s.Commander   // the command game: any refinery of his that stands
+                         ? Structures.Of(s, 0).Any(b => b.Kind == Structures.Kind.Refinery && OverOff(x, z, b.X, b.Z) <= Refinery.Radius)
+                         : OverOff(x, z, rx, rz) <= Refinery.Radius)) kind = Orders.Kind.Home;
             else if (sel.Type == ExtraKinds.Harvester && Orders.SpecimenNear(s, x, z, 1500)) kind = Orders.Kind.Harvest;
             else
             {
@@ -475,6 +477,7 @@ public partial class GameView
         {
             Orders.Kind.Harvest when ord.Carried => "carried by the carryall",
             Orders.Kind.Harvest when ord.Lift is not null => "waiting for the carryall",
+            Orders.Kind.Harvest or Orders.Kind.Home when s.Commander && ord.Doing == Orders.Doing.Home && ord.Dock is null => "waiting for a refinery",
             Orders.Kind.Harvest => ord.Doing switch { Orders.Doing.Home => "going home", Orders.Doing.Waiting => "unloading", _ => "harvesting" },
             Orders.Kind.Home => "going home",
             Orders.Kind.Guard => ord.Firing ? "firing" : ord.Foe is not null ? "closing" : "on guard",

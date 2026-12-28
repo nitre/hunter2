@@ -79,17 +79,6 @@ public static class Refinery
         return (x, z + North);
     }
 
-    /// <summary>Side n's refinery nearest (x, z): the command game's are the buildings that stand (Structures), so none when
-    /// the last is gone and each one the yard builds counts; any other game's the one at its base.</summary>
-    public static (int X, int Z)? Home(WorldState s, int n, int x, int z)
-    {
-        if (!s.Commander) return Spot(s, s.Sides > 1 ? n : 0);
-        (int X, int Z)? best = null; var bd = int.MaxValue;
-        foreach (var b in Structures.Of(s, n))
-            if (b.Kind == Structures.Kind.Refinery && Math.Max(Math.Abs(b.X - x), Math.Abs(b.Z - z)) is var d && d < bd) (best, bd) = ((b.X, b.Z), d);
-        return best;
-    }
-
     /// <summary>TWO PLAYERS: whose refinery stands here - the nearer base's.</summary>
     public static int OwnerOf(WorldState s, Entity e)
     {
@@ -148,28 +137,22 @@ public static class Refinery
         if (!Here(s)) return;
         foreach (var e in s.Entities.All)                                    // Dune II: the fuller it is, the slower it drives
             if (e.Alive && e.W(4) == ExtraKinds.Harvester) e.SetW(0x36, TopSpeed(e.Load, CapacityOf(s)));
+        if (s.Commander) return;                                             // the command game: unloaded inside (Unloading)
         for (var n = 0; n < s.Sides; n++) Pay1(s, n);
     }
 
     static void Pay1(WorldState s, int n)
     {
         var (rx, rz) = Spot(s, n);
-        var fixedSpot = (rx, rz);
         var me = s.PlayerAt(n);
         bool paid = false, little = false;
         foreach (var e in s.Entities.All)
         {
             if (!e.Alive || e.W(4) != ExtraKinds.Harvester) continue;
-            if (s.Commander)                                                 // the command game: its own side's refinery that stands, the nearest
-            {
-                if (e.Side != n || Home(s, n, e.UW(0x4A), e.UW(0x4E)) is not var (hx, hz)) continue;
-                (rx, rz) = (hx, hz);
-            }
-            else (rx, rz) = fixedSpot;
             if (Math.Max(Math.Abs(e.UW(0x4A) - rx), Math.Abs(e.UW(0x4E) - rz)) > Radius) continue;
             if (e.Load <= 0) continue;
             if (e.Load < MinLoad) { little = true; continue; }
-            me.SpiceBank = Math.Min(MaxBank, me.SpiceBank + e.Load * Pay);   // (the command game: what is over the storage goes at the side's next house tick, Structures.House)
+            me.SpiceBank = Math.Min(MaxBank, me.SpiceBank + e.Load * Pay);
             Say(s, $"{e.Load} {Stuff} processed: {me.SpiceBank} credits", n);
             e.Load = 0;
             paid = true;

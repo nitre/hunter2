@@ -70,6 +70,7 @@ public static class Orders
         public (int X, int Z)? Park;             // its place by the refinery
         public List<(int X, int Z)>? Way;
         public (int X, int Z) Leg;               // the leg's end the way was asked for
+        public int Stood;                        // the buildings that stood when the way was asked for
         public int Next, Best, Slow;             // the way's next point; the nearest it has been to the leg's end, and the blanks since
         public (int X, int Z) At;                // where it last made a step, and the blanks held there
         public int Side = 1;                     // which side it goes round by (1 or -1)
@@ -93,6 +94,7 @@ public static class Orders
         public bool There;                       // ... a harvester has been to where it was sent, and looks round itself
         public (int X, int Z)? Field;            // ... where it left for home with spice still within two squares
         public bool Flown;                       // ... the wing takes it home
+        public Structures.Built? Dock;           // ... the refinery kept for it (Unloading)
     }
 
     /// <summary>Something to fire at, last seen here: the worm; the rival himself (Him); a machine on the rival's order (Of);
@@ -340,12 +342,28 @@ public static class Orders
             }
             return true;
         }
+        if (o.Doing == Doing.Home && s.Commander)                            // THE COMMAND GAME: into a refinery kept for it (Unloading)
+        {
+            if (!Structures.Has(s, o.Owner, Structures.Kind.Refinery)) { Tell(s, o, $"Your {name} has no refinery to go to"); return false; }
+            if (o.Dock is null && (o.Wait -= ticks) > 0) { Stop(e); return true; }
+            if (Unloading.Dock(s, e, o) is not { } dock)                     // every one is taken: it waits where it is
+            {
+                Stop(e);
+                (o.Wait, o.Lift, o.Park, o.Way, o.Round) = (Unloading.Again, null, null, null, null);
+                return true;
+            }
+            o.Park = (dock.X, dock.Z);
+            if (Off(e.UW(0x4A), e.UW(0x4E), dock.X, dock.Z) <= Refinery.Radius) { Unloading.Enter(s, dock, e, o); return false; }
+            if (Ferry.Wanted(s, e, o, o.Park.Value)) { o.Flown = true; return true; }
+            if (!o.Flown) o.Field = null;                                    // one that drives home forgets its field (unit.c: cleared as it drives into the refinery)
+            if (Drive(s, e, o, ticks, o.Park.Value, MidReach / 2) == Went.NoWay) { Tell(s, o, $"Your {name} finds no way home"); return false; }
+            return true;
+        }
         if (o.Doing == Doing.Home)
         {
-            if (Refinery.Home(s, o.Owner, e.UW(0x4A), e.UW(0x4E)) is not var (hx, hz)) { Tell(s, o, $"Your {name} has no refinery to go to"); return false; }
+            var (hx, hz) = Refinery.Spot(s, s.Sides > 1 ? o.Owner : 0);
             o.Park ??= Park(s, e, o.Owner);                                  // near enough to be unloaded: home, whoever stands on its place
-            if (Off(e.UW(0x4A), e.UW(0x4E), hx, hz) > Refinery.Radius && Ferry.Wanted(s, e, o, Spread(s, o, o.Park.Value))) { o.Flown = true; return true; }
-            if (!o.Flown) o.Field = null;                                    // one that drives home forgets its field (unit.c: cleared as it drives into the refinery)
+            if (Off(e.UW(0x4A), e.UW(0x4E), hx, hz) > Refinery.Radius && Ferry.Wanted(s, e, o, Spread(s, o, o.Park.Value))) return true;
             if (Off(e.UW(0x4A), e.UW(0x4E), hx, hz) <= Refinery.Radius) { Stop(e); (o.Way, o.Round, o.Doing) = (null, null, Doing.Waiting); return true; }
             switch (Drive(s, e, o, ticks, o.Park.Value, MidReach / 2))
             {
@@ -360,14 +378,6 @@ public static class Orders
         Stop(e);                                                             // by the refinery: it is unloaded at the pass's end (Refinery.Pass)
         if (o.Kind == Kind.Home) return false;
         if (e.Load >= Refinery.MinLoad) return true;
-        if (s.Commander)                                                     // unloaded and put out: a side with a wing has it taken back to the field
-        {                                                                    // it left with spice still by it; else it harvests from where it stands
-            if (o.Field is var (bx, bz) && s.Wings[o.Owner] is not null) (o.X, o.Z, o.There) = (bx, bz, false);
-            else (o.X, o.Z, o.There) = (e.UW(0x4A), e.UW(0x4E), true);
-            (o.Doing, o.Park, o.Field, o.Flower) = (Doing.Going, null, null, null);
-            o.Skip.Clear();
-            return true;
-        }
         if (e.Load < Refinery.CapacityOf(s) && Choose(s, e, o) is not null) { (o.Doing, o.Park) = (Doing.Going, null); return true; }
         Tell(s, o, $"Your {name}'s field is bare: it waits by the refinery");
         return false;
@@ -767,7 +777,7 @@ public static class Orders
     /// <summary>Where it parks by its owner's refinery: west, south or north of it, the dry one nearest where it is.</summary>
     static (int X, int Z) Park(WorldState s, Entity e, int n)
     {
-        var (rx, rz) = Refinery.Home(s, n, e.UW(0x4A), e.UW(0x4E)) ?? Refinery.Spot(s, s.Sides > 1 ? n : 0);
+        var (rx, rz) = Refinery.Spot(s, s.Sides > 1 ? n : 0);
         var sand = s.Planet!.Faces[s.Planet.Current].Sand!;
         return new[] { (X: rx - HomeOff, Z: rz), (X: rx, Z: rz - HomeOff), (X: rx, Z: rz + HomeOff) }
             .Where(p => sand.At(p.X, p.Z) != SandZone.Sea)
@@ -779,7 +789,7 @@ public static class Orders
     /// further along that side of it, so no two are put on one spot and none into the building.</summary>
     static (int X, int Z) Spread(WorldState s, Order o, (int X, int Z) park)
     {
-        var (rx, rz) = Refinery.Home(s, o.Owner, park.X, park.Z) ?? Refinery.Spot(s, s.Sides > 1 ? o.Owner : 0);
+        var (rx, rz) = Refinery.Spot(s, s.Sides > 1 ? o.Owner : 0);
         var k = s.Orders.Values.Where(q => q.Owner == o.Owner && q.Kind == Kind.Harvest).TakeWhile(q => q != o).Count() % 5;
         var by = 280 * ((k + 1) / 2) * (k % 2 == 0 ? -1 : 1);                // 0, 280, -280, 560, -560: along the refinery's side, inside its radius
         return Math.Abs(park.X - rx) > Math.Abs(park.Z - rz) ? (park.X, park.Z + by) : (park.X + by, park.Z);
@@ -831,8 +841,8 @@ public static class Orders
     /// finder knows only the ground; led straight through its own base a harvester stood against a building for good.
     /// Nor the building the unit stands on (from): it came onto the refinery's squares by any side and leaves by any -
     /// unloading on the side of a yard closed in by later buildings, a harvester had no way out for the rest of the game.
-    /// unloading: this side's harvester, in reach of its refinery: that one is not kept off either - it unloads in a gap
-    /// beside it that it came to across the refinery, and leaves the same way.</summary>
+    /// unloading: this side's harvester, on a square beside its refinery: that one is not kept off either - put out into a
+    /// gap that other buildings close in, it leaves across the refinery.</summary>
     static Func<int, int, bool>? Keep(WorldState s, (int X, int Z) goal, (int X, int Z) from, int unloading = -1)
     {
         var shun = Desert.Shun(s);
@@ -841,7 +851,7 @@ public static class Orders
         foreach (var b in s.Structures)
         {
             if (b.Covers(from.X >> 9, from.Z >> 9)) continue;                // the building it stands on: off it by any side
-            if (b.Side == unloading && b.Kind == Structures.Kind.Refinery && Off(from.X, from.Z, b.X, b.Z) <= Refinery.Radius) continue;
+            if (b.Side == unloading && b.Kind == Structures.Kind.Refinery && (from.X >> 9) - b.Cx is >= -1 and var over && over <= b.Info.W && (from.Z >> 9) - b.Cz is >= -1 and var up && up <= b.Info.H) continue;
             if (b.Covers(goal.X >> 9, goal.Z >> 9)) continue;                // the building the goal is at: come at it from any side (kept off
             for (var dz = 0; dz < b.Info.H; dz++)                            // all but the goal's own square, every unit went round to that one
                 for (var dx = 0; dx < b.Info.W; dx++) built.Add((b.Cx + dx, b.Cz + dz));   // square's side and queued there)
@@ -858,15 +868,30 @@ public static class Orders
         var shun = Desert.Shun(s);
         int cx = x >> 9, cz = z >> 9;
         for (var ring = 0; ring <= 6; ring++)
+        {
+            (int X, int Z)? best = null; var bd = int.MaxValue;
             for (var dz = -ring; dz <= ring; dz++)
                 for (var dx = -ring; dx <= ring; dx++)
                 {
                     if (Math.Max(Math.Abs(dx), Math.Abs(dz)) != ring) continue;
                     int qx = cx + dx, qz = cz + dz, mx = qx * 512 + 256, mz = qz * 512 + 256;
                     if ((uint)qx >= Terrain.Size || (uint)qz >= Terrain.Size || s.Structures.Any(b => b.Covers(qx, qz)) || shun?.Invoke(mx, mz) == true) continue;
-                    return ring == 0 ? (x, z) : (mx, mz);
+                    if (ring == 0) return (x, z);
+                    if (Shots.Far(mx, mz, x, z) is var d && d < bd) (best, bd) = ((mx, mz), d);
                 }
+            if (best is not null) return best;
+        }
         return null;
+    }
+
+    /// <summary>A machine can be set down on this square: no building, sea, mountain or other unit on it, nor a unit so near
+    /// its middle that the two would touch.</summary>
+    public static bool Open(WorldState s, List<Unit> units, int cx, int cz)
+    {
+        if ((uint)cx >= Terrain.Size || (uint)cz >= Terrain.Size || s.Structures.Any(b => b.Covers(cx, cz))) return false;
+        int x = cx * 512 + 256, z = cz * 512 + 256;
+        if (s.Planet!.Faces[s.Planet.Current].Sand!.At(x, z) is SandZone.Sea or SandZone.Mountain || Desert.Shun(s)?.Invoke(x, z) == true) return false;
+        return !units.Any(u => u.X >> 9 == cx && u.Z >> 9 == cz || Off(u.X, u.Z, x, z) < 280);
     }
 
     enum Went { Going, There, NoWay }
@@ -880,13 +905,18 @@ public static class Orders
         var foot = ExtraKinds.IsOnFoot(o.Type);
         var top = s.Commander ? Pace(s, e, o.Type) : (int)e.W(0x36);
         if (Off(x, z, goal.X, goal.Z) <= reach) { (o.Way, o.Round) = (null, null); return Went.There; }
-        if (o.Way is null || o.Leg != goal)
+        if (o.Way is null || o.Leg != goal || o.Stood != s.Structures.Count)     // (a building more or less: the way is asked for again)
         {
+            o.Stood = s.Structures.Count;
             var keep = Keep(s, goal, (x, z), o.Type == ExtraKinds.Harvester ? o.Owner : -1);                                // round the mountain (a mission) and the buildings
-            if (Desert.Shun(s)?.Invoke(x, z) == true)                        // it stands on mountain (it went for a foe on the mountain's edge), where no way starts:
-            {                                                                // first straight to the nearest square that is not, then the way from there
-                if (FreeNear(s, x, z) is var (ex, ez) && Navigate.Way(s, ex, ez, goal.X, goal.Z, avoid: keep) is { } on) o.Way = [(ex, ez), .. on];
-                else o.Way = Navigate.Way(s, x, z, goal.X, goal.Z);
+            // it stands on mountain (it went for a foe on the mountain's edge), where no way starts, or on a square of a
+            // building it is not going to (led across it, it stood against its wall for good): first straight to the nearest
+            // square that is neither, then the way from there
+            var shunned = Desert.Shun(s)?.Invoke(x, z) == true;
+            if (shunned || s.Commander && s.Structures.Any(b => b.Covers(x >> 9, z >> 9) && !b.Covers(goal.X >> 9, goal.Z >> 9)))
+            {
+                if (FreeNear(s, x, z) is var (ex, ez) && Navigate.Way(s, ex, ez, goal.X, goal.Z, avoid: Keep(s, goal, (ex, ez), o.Type == ExtraKinds.Harvester ? o.Owner : -1)) is { } on) o.Way = [(ex, ez), .. on];
+                else o.Way = Navigate.Way(s, x, z, goal.X, goal.Z, avoid: shunned ? null : keep);
             }
             else o.Way = Navigate.Way(s, x, z, goal.X, goal.Z, avoid: keep);
             (o.Leg, o.Next, o.Best, o.Slow, o.Held, o.Tries, o.Round, o.At) = (goal, 0, int.MaxValue, 0, 0, 0, null, (x, z));

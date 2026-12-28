@@ -131,7 +131,10 @@ public static class Ferry
             case Doing.Carry when w.Held is not null:
                 Height(cruise);
                 moving = true;
-                if (Toward(w.To.X, w.To.Z)) { (w.X, w.Z) = w.To; w.Doing = Doing.Lower; }
+                if (!Toward(w.To.X, w.To.Z)) break;
+                if (Taken(s, w) is { } beside) { w.To = beside; break; }
+                (w.X, w.Z) = w.To;
+                w.Doing = Doing.Lower;
                 break;
             case Doing.Lower when w.Held is { } down:
                 if (Height(Ground(s, w.X, w.Z) + Hook))                       // down: it stands on the ground again, the wing free
@@ -165,6 +168,21 @@ public static class Ferry
             load.SetL(6, load.Flags | 1 << 21);
             s.FerryHeld.Add(load);
         }
+    }
+
+    /// <summary>THE COMMAND GAME: another unit stands where it is about to set its load down (two on one spot, an order for
+    /// one goes to the other): the nearest open square to that. Null: it is free, or it is the refinery it is taken into.</summary>
+    static (int X, int Z)? Taken(WorldState s, Wing w)
+    {
+        if (!s.Commander || w.Job?.Dock is not null) return null;
+        var units = Orders.Units(s).Where(u => w.Held is not { } e || u.X != e.UW(0x4A) || u.Z != e.UW(0x4E) || u.Type != e.W(4)).ToList();
+        if (!units.Any(u => Off(u.X, u.Z, w.To.X, w.To.Z) < 280)) return null;
+        int cx = w.To.X >> 9, cz = w.To.Z >> 9;
+        for (var ring = 1; ring <= 6; ring++)
+            for (var dz = -ring; dz <= ring; dz++)
+                for (var dx = -ring; dx <= ring; dx++)
+                    if (Math.Max(Math.Abs(dx), Math.Abs(dz)) == ring && Orders.Open(s, units, cx + dx, cz + dz)) return ((cx + dx) * 512 + 256, (cz + dz) * 512 + 256);
+        return null;
     }
 
     /// <summary>A record put at a place: where it was first (the in-between pictures read the step), then where it is.</summary>
