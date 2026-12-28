@@ -28,6 +28,9 @@ public partial class GameView
     OverheadOverlay? overOverlay;
     string overSaid = "";
     bool overBriefed;                            // the mission's briefing has been put away
+    bool overKeys;                               // the command game: the keys' page is up (H)
+    static readonly string[] OverKeys = ["THE KEYS  (H puts them away)", "Click or drag: pick   Shift: more   Tab: next",
+        "Right click: send or attack   S: stop", "B: build   R: repair   C: cancel   1 2 3: the bar", "Wheel: zoom   Edge or stick: slide   Home: base"];
     /// <summary>Places round the point a group is sent to, one a machine, 400 apart.</summary>
     static readonly (int X, int Z)[] OverSpread = [(0, 0), (400, 0), (-400, 0), (0, 400), (0, -400), (400, 400), (-400, 400), (400, -400), (-400, -400), (800, 0), (-800, 0), (0, 800), (0, -800)];
 
@@ -357,6 +360,7 @@ public partial class GameView
                 case Key.R when play.State.Commander && overBuilding is { Side: 0 } mend:   // the picked building's repair on or off
                     overSaid = Structures.Repair(play.State, mend) ?? (mend.Repairing ? "repairing" : "repair stopped");
                     return true;
+                case Key.H when play.State.Commander: overKeys = !overKeys; return true;
                 case Key.Tab: OverheadNext(); return true;
                 case Key.S: OverheadStop(); return true;
                 case Key.Space:
@@ -488,9 +492,11 @@ public partial class GameView
         string[] help = ["click or drag: pick   shift: more   double click: all of a kind", "right click: send - ground, a field, the refinery, a foe",
             "wheel, + -, PgUp PgDn: zoom   stick or screen edge: slide", "middle drag: move the ground   Home: the base   Tab: next machine", s.Commander ? "B: the yard's bar   click a building: its bar   1 2 3 ...: build   C: cancel" : "Space: over the picked   S: stop them   B or a click on the refinery: buy",
             s.Commander ? "only rock is safe from the worm" : "O: back to the soldier"];
-        // the command game: the keys that matter stand still on two lines (a line that changed every four seconds could
-        // not be read)
-        o.Help = s.Commander ? "Click/drag: pick  Right click: send  Wheel: zoom\nB: build  R: repair  C: cancel  S: stop  Tab: next" : "OVERHEAD  " + help[Audio.Frame / 200 % help.Length];
+        // the command game: the keys are a page of their own (H, OverKeys), not a line of the readout. The line under the
+        // first says what one picked unit has left
+        o.Help = !s.Commander ? "OVERHEAD  " + help[Audio.Frame / 200 % help.Length]
+            : picked.Count == 1 && Orders.Units(s, 0).Where(u => u.Type == picked[0].Type && u.X == picked[0].X && u.Z == picked[0].Z).Select(u => (Orders.Unit?)u).FirstOrDefault() is { } one
+                ? $"Hit points {Orders.HitPointsOf(s, one)} of {Structures.Unit(one.Type).HitPoints}" : " ";
         if (s.Commander)                                                     // the command game: all of it on its own panel (rules CommandPanel)
         {
             var (made2, used2) = Structures.Power(s, 0);
@@ -501,10 +507,10 @@ public partial class GameView
                 var n => $"{n} picked: {string.Join(", ", picked.GroupBy(k => Doing(k.Order)).Select(g => $"{g.Count()} {g.Key}"))}",
             };
             if (status.Length > 0) status = char.ToUpperInvariant(status[0]) + status[1..];
-            var goal = s.Sortie is { Quota: > 0 } m ? $"Goal: bring in {m.Quota} credits" : s.Sortie is not null ? "Goal: destroy their base" : "";
-            s.CommandShown = new CommandPanel.Shown(status, $"Credits {s.SpiceBank}/{Structures.Storage(s, 0)}  Power {made2}/{used2}", char.ToUpperInvariant(o.Help[0]) + o.Help[1..],
+            var goal = (s.Sortie is { Quota: > 0 } m ? $"Goal: bring in {m.Quota} credits" : s.Sortie is not null ? "Goal: destroy their base" : "") + "    H: keys";
+            s.CommandShown = new CommandPanel.Shown(status, $"Credits {s.SpiceBank}/{Structures.Storage(s, 0)}  Power {made2}/{used2}", o.Help,
                 overBuilding is null ? [] : [.. OverheadPage().Select(e => (e.Name.Length == 0 ? "" : char.ToUpperInvariant(e.Name[0]) + e.Name[1..], e.Cost, e.Can))],
-                overBriefed || s.Sortie is not { Brief.Length: > 0 } ? null : s.Sortie.Brief, goal);
+                overKeys ? OverKeys : overBriefed || s.Sortie is not { Brief.Length: > 0 } ? null : s.Sortie.Brief, goal);
             if (s.CommandClick is var press and >= 0)
             {
                 s.CommandClick = -1;
@@ -542,6 +548,7 @@ public partial class GameView
             case "foes": return string.Join("\n", Orders.Foes(s, 0).Select(f => $"{(f.Worm ? "worm" : $"type {f.Type:X2}")} {f.X},{f.Z} pixel {(OverheadPixel(f.X, f.Z) is { } q ? $"{q.X:F0},{q.Y:F0}" : "-")}"));
             case "zoom": OverheadZoom(D(2), a.Length > 4 ? D(3) : Overhead.MidX, a.Length > 4 ? D(4) : Overhead.MidRow); return $"height {overHigh:F0} over {overX:F0},{overZ:F0}";
             case "brief": overBriefed = true; return "briefing put away";
+            case "keys": overKeys = !overKeys; return overKeys ? "the keys' page is up" : "the keys' page is away";
             case "shadows": overUnitShadows = a.Length > 2 && a[2] == "on"; return overUnitShadows ? "units throw shadows" : "units throw none";   // a check's switch
             case "next": return OverheadNext() + $" at {overX:F0},{overZ:F0}";
             case "stop": return OverheadStop();
