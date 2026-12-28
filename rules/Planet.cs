@@ -89,7 +89,7 @@ public sealed partial class Planet
         foreach (var (i, seed) in GrownSeeds)
         {
             var scr = i == ScrIsland.Face;                                  // STUNTIN': its own flat land, a car, nothing else
-            var desert = i == SandZone.Face && s.Sortie is { } m ? Desert.Grow(m.Seed, m.Mine, m.Theirs) : null;   // A MISSION: the sand face is its own desert, land to the edge
+            var desert = i == SandZone.Face && s.Sortie is { } m ? Desert.Of(m) : null;   // A MISSION: the sand face is its own desert, land to the edge
             var shaped = scr || desert is not null;
             var terrain = scr ? ScrIsland.Land() : desert is not null ? desert.Land() : Terrain.Generate(seed, i == SandZone.Face ? SandZone.SeaLevel : (short)0x80);   // all three worlds use sea level $80 (terrain.md); THE SAND ZONE a lower one: one big island
             if (fixSpikes && !shaped) FineGround.Unwrapped(terrain, seed).CopyTo(terrain.Map, 0);
@@ -121,7 +121,8 @@ public sealed partial class Planet
                 foreach (var rec in face.Sand is null ? Fill.Plan(seed, terrain.Map, face.Grid, Math.Min(fullerWorld, 3), table, [], ground)
                                                       : SandZone.Stones(Fill.Plan(seed, terrain.Map, face.Grid, Math.Min(fullerWorld, 3), table, [], ground), table))   // sand: stones only
                     StartState.StoreRecord(face.Grid, face.Overflow, rec);  // (no starts to keep clear; never the wild)
-            if (face.Sand is { } sand)                                      // THE SAND ZONE's harvest: spice fields and a harvester (Spice)
+            if (face.Sand is not null && s.Sortie?.Level is { } level) level.Sow(s);   // a level's own spice, and nothing planted
+            else if (face.Sand is { } sand)                                 // THE SAND ZONE's harvest: spice fields and a harvester (Spice)
                 foreach (var rec in Spice.Plant(sand, ground, s.Sortie?.Seed ?? seed, Spice.EdgeTo(i, WorldFace), d.Main, s.Sides > 1))
                     if (!Spice.Laid(s, rec)) StartState.StoreRecord(face.Grid, face.Overflow, rec);
             p.Faces[i] = face;
@@ -355,11 +356,12 @@ public sealed partial class Planet
         {
             if (_mealsLeft is null && WormsCome >= (s.Sortie?.Worms ?? Sandworm.PerMap)) return;   // the game's worms have all come and gone (a mission: its own count)
             if (_wormAway > 0) { _wormAway--; return; }
-            var (cx, cz) = s.Commander ? Commander.WormSpot(s, WormsCome) : s.Duel ? _riseBy ?? _at[_risen % 2] : (_px, _pz);   // TWO PLAYERS: by each in turn, or by the prey it could not reach
+            var own = s.Sortie?.Level;                                      // a level's worms: each from its own square
+            var (cx, cz) = own is not null ? own.Worms[WormsCome % own.Worms.Count] : s.Commander ? Commander.WormSpot(s, WormsCome) : s.Duel ? _riseBy ?? _at[_risen % 2] : (_px, _pz);   // TWO PLAYERS: by each in turn, or by the prey it could not reach
             var ways = new[] { (1, 0), (0, 1), (-1, 0), (0, -1), (1, 1), (-1, 1), (-1, -1), (1, -1) };
-            for (var k = 0; k < ways.Length; k++)
+            for (var k = own is null ? 0 : -1; k < ways.Length; k++)
             {
-                var (dx, dz) = ways[(k + (s.Duel ? _risen / 2 : 0)) % ways.Length];
+                var (dx, dz) = k < 0 ? (0, 0) : ways[(k + (s.Duel ? _risen / 2 : 0)) % ways.Length];
                 int x = cx + dx * WormRises, z = cz + dz * WormRises;
                 if ((uint)x >= Rules.Faces.Width || (uint)z >= Rules.Faces.Width || !zone.IsWormSand(x, z)) continue;
                 Worm = new Sandworm(x, z);

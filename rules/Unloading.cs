@@ -31,9 +31,11 @@ public static class Unloading
         public double Clock;                                                 // passes to the next step
     }
 
-    /// <summary>A harvester of this side stands somewhere, a refinery included.</summary>
+    /// <summary>This side has the harvesters it is always given: one, and in a level one for each of its houses with a refinery
+    /// (Level.Harvesters), as far as it has refineries standing. Those inside a refinery count.</summary>
     public static bool HasHarvester(WorldState s, int side) =>
-        Structures.Of(s, side).Any(b => b.Inside is not null) || Orders.Units(s, side).Any(u => u.Type == ExtraKinds.Harvester);
+        Structures.Of(s, side).Count(b => b.Inside is not null) + Orders.Units(s, side).Count(u => u.Type == ExtraKinds.Harvester)
+            >= (s.Sortie?.Level is { } level ? Math.Max(1, Math.Min(level.Harvesters[side], Structures.Of(s, side).Count(b => b.Kind == Structures.Kind.Refinery))) : 1);
 
     /// <summary>The harvester whose way to this refinery still holds.</summary>
     static Orders.Order? Coming(WorldState s, Structures.Built b) =>

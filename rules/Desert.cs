@@ -26,6 +26,7 @@ public sealed class Desert
     /// <summary>Per face map point (128 x 128), SandZone's kinds.</summary>
     public readonly byte[] Kind = new byte[Terrain.Size * Terrain.Size];
     readonly double[] _field = new double[Side * Side], _second = new double[Side * Side];
+    readonly bool[] _wall = new bool[Side * Side];                           // squares of a level off the map that is played
     /// <summary>The two bases' middles, world units.</summary>
     public readonly (int X, int Z)[] Bases = new (int, int)[2];
 
@@ -43,17 +44,36 @@ public sealed class Desert
         return (a + (b - a) * fx) * (1 - fy) + (d + (e - d) * fx) * fy;
     }
 
-    /// <summary>The desert of this seed, its bases at these squares (0..Side - 1 each way).</summary>
-    public static Desert Grow(int seed, (int C, int R) mine, (int C, int R) theirs)
+    /// <summary>All wall, the two fields of this seed under it.</summary>
+    Desert(int seed)
     {
-        var d = new Desert();
-        Array.Fill(d.Kind, SandZone.Mountain);                               // the wall: the face round the desert
+        Array.Fill(Kind, SandZone.Mountain);                                 // the wall: the face round the desert
         for (var r = 0; r < Side; r++)
             for (var c = 0; c < Side; c++)
             {
-                d._field[r * Side + c] = 0.55 * Layer(seed, 1, 16, c, r) + 0.30 * Layer(seed, 2, 8, c, r) + 0.15 * Layer(seed, 3, 4, c, r);
-                d._second[r * Side + c] = 0.6 * Layer(seed, 4, 12, c, r) + 0.4 * Layer(seed, 5, 5, c, r);
+                _field[r * Side + c] = 0.55 * Layer(seed, 1, 16, c, r) + 0.30 * Layer(seed, 2, 8, c, r) + 0.15 * Layer(seed, 3, 4, c, r);
+                _second[r * Side + c] = 0.6 * Layer(seed, 4, 12, c, r) + 0.4 * Layer(seed, 5, 5, c, r);
             }
+    }
+
+    /// <summary>A mission's ground: a level's own squares, or grown from its seed.</summary>
+    public static Desert Of(Mission m)
+    {
+        if (m.Level is not { } level) return Grow(m.Seed, m.Mine, m.Theirs);
+        var d = new Desert(level.Seed);
+        for (var r = 0; r < Side; r++)
+            for (var c = 0; c < Side; c++)
+                if (level.On(c, r))
+                    d.Kind[(r + First) * Terrain.Size + c + First] = level.Letter(c, r) switch { '^' => SandZone.Mountain, '#' => SandZone.Rock, '~' => SandZone.Dune, _ => SandZone.Sand };
+                else d._wall[r * Side + c] = true;
+        for (var n = 0; n < 2; n++) d.Bases[n] = (((n == 0 ? m.Mine : m.Theirs).C + First) * 512 + 256, ((n == 0 ? m.Mine : m.Theirs).R + First) * 512 + 256);
+        return d;
+    }
+
+    /// <summary>The desert of this seed, its bases at these squares (0..Side - 1 each way).</summary>
+    public static Desert Grow(int seed, (int C, int R) mine, (int C, int R) theirs)
+    {
+        var d = new Desert(seed);
         var kind = new byte[Side * Side];
         var ranked = Enumerable.Range(0, Side * Side).OrderByDescending(i => d._field[i]).ThenBy(i => i).ToArray();
         int mountains = Side * Side * MountainShare / 100, rocks = Side * Side * RockShare / 100;
@@ -91,7 +111,7 @@ public sealed class Desert
     public int Height(int col, int row)
     {
         int c = col - First, r = row - First;
-        if ((uint)c >= Side || (uint)r >= Side) return WallHeight;
+        if ((uint)c >= Side || (uint)r >= Side || _wall[r * Side + c]) return WallHeight;
         double f = _field[r * Side + c], g = _second[r * Side + c];
         return Kind[row * Terrain.Size + col] switch
         {
@@ -160,7 +180,7 @@ public sealed class Desert
 /// panel's readout, shown as the mission starts.</summary>
 public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C, int R) Theirs, int Money, int RivalMoney,
     Structures.Kind[] RivalBase, int[] RivalBuilds, Structures.Kind[] Builds, int[] Units, int Worms, int RivalUnits, int Quota, string[] Brief, int[]? Force = null, int[]? RivalForce = null, int RivalWaits = 0,
-    int RivalHunts = 0, (int Side, int Type, int At)[]? Reinforce = null)
+    int RivalHunts = 0, (int Side, int Type, int At)[]? Reinforce = null, Level? Level = null)
 {
     public static readonly Mission[] All =
     [
@@ -269,6 +289,10 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
                 "bay mends the machines parked beside it, a", "credit a step. Break their base. Any key."]),
     ];
 
-    /// <summary>Mission n (1 the first); null: none, the sand island's own game.</summary>
-    public static Mission? Number(int n) => n >= 1 && n <= All.Length ? All[n - 1] : null;
+    /// <summary>Mission n (1 the first), the levels of the game data numbered on from the last here; null: none, the sand
+    /// island's own game.</summary>
+    public static Mission? Number(int n, GameData d) => n >= 1 && n <= All.Length ? All[n - 1] : n > All.Length && n <= All.Length + d.Levels.Count ? d.Levels[n - All.Length - 1] : null;
+
+    /// <summary>What wins it, for the panel.</summary>
+    public string Goal => Quota > 0 ? $"Goal: bring in {Quota} credits" + (Level is { Win: var w } && (w & 1) != 0 ? " or destroy their base" : "") : "Goal: destroy their base";
 }

@@ -595,7 +595,7 @@ public static class StartState
             Players = players,                                          // ENHANCEMENT (mp_two_soldiers): 1 is the original, byte for byte
             Duel = sandIsland && players > 1,
             Commander = sandIsland && players == 1 && commander && saved is null,
-            Sortie = sandIsland && players == 1 && commander && saved is null ? Hunter.Rules.Mission.Number(mission) : null,
+            Sortie = sandIsland && players == 1 && commander && saved is null ? Hunter.Rules.Mission.Number(mission, d) : null,
             Grid = file.AsSpan(0x3E8, 0x8000).ToArray(), Anim = Objects.InitialAnim(d.Main),
             Trig = new Trig(d.Sinfile), Data = d, Models = d.Models,     // one per session: StartDebris rewrites model 0
             Channels = new Channels(d.Main, d.Soundfile),

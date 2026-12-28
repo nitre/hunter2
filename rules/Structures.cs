@@ -105,6 +105,7 @@ public static class Structures
         public bool Repairing;                    // it is being repaired: it builds nothing meanwhile (Mend)
         public Unloading.Cargo? Inside;           // a refinery: the harvester in it, and the one it is kept for (Unloading)
         public Orders.Order? Coming;
+        public (Kind Kind, int Cx, int Cz)? Again;   // the computer's yard: the lost building it is making (Rival)
 
         public Info Info => Table[Kind];
         public int? AtX, AtZ;                     // its record's own place, when that is not its squares' middle (the planted refinery)
@@ -126,6 +127,7 @@ public static class Structures
         s.Structures.Clear(); s.Slabs.Clear();
         // the fuller world's loose stones go from the map: units go from square to square and round none of them (Squares)
         Clear(s, (rec, at) => rec[at] + ExtraKinds.TypeBase(s.Data.Main, rec[at + 1]) is Fill.Rock or Fill.Menhir);
+        if (s.Sortie?.Level is { } level) { level.Build(s); return; }        // a level: its own buildings, each on its squares
         for (var side = 0; side < s.Sides; side++)
         {
             var (rx, rz) = Hunter.Rules.Refinery.Spot(s, side);
@@ -321,7 +323,7 @@ public static class Structures
         if (!Buildable.Contains(kind)) return "It does not build that";
         if (!Offered(s, yard.Side).Contains(kind)) return "Not in this mission";
         if (yard.Building) return "It is building already";
-        if (!Needs(s, yard.Side, kind)) return $"It needs {string.Join(" and ", Table[kind].Needs.Where(n => !Has(s, yard.Side, n)).Select(n => Table[n].Name.ToLowerInvariant()))} first";
+        if (!(yard.Side != 0 && s.Sortie?.Level is not null) && !Needs(s, yard.Side, kind)) return $"It needs {string.Join(" and ", Table[kind].Needs.Where(n => !Has(s, yard.Side, n)).Select(n => Table[n].Name.ToLowerInvariant()))} first";
         (yard.Building, yard.Structure, yard.Next, yard.CountDown, yard.Remainder, yard.Paid, yard.Ready) = (true, true, kind, Table[kind].Time << 8, 0, 0, false);
         return null;
     }
@@ -332,6 +334,7 @@ public static class Structures
         if (!factory.Info.Builds.Contains(type)) return "It does not build that";
         if (!Offered(s, factory).Contains(type)) return "Not in this mission";
         if (factory.Building) return "It is building already";
+        if (factory.Side == 0 && s.Sortie?.Level is { } level && type is not (ExtraKinds.Wing or ExtraKinds.Flapper) && level.Count(s, 0) >= level.Most[0]) return "You can have no more units";
         // a side flies one wing (WorldState.Wings): a second was paid for and never made
         if (type == ExtraKinds.Wing && (s.Wings[factory.Side] is not null || Of(s, factory.Side).Any(b => b.Building && !b.Structure && b.Item == ExtraKinds.Wing))) return "You have a carryall";
         (factory.Building, factory.Structure, factory.Item, factory.CountDown, factory.Remainder, factory.Paid, factory.Ready) = (true, false, type, Unit(type).Time << 8, 0, 0, false);
@@ -534,7 +537,7 @@ public static class Structures
     }
 
     /// <summary>Dune II's campaign number for the handicaps that go by it: the mission less one; the island's game the last.</summary>
-    public static int Campaign(WorldState s) => s.Sortie is { } m ? Math.Max(0, Array.FindIndex(Mission.All, x => x.Name == m.Name)) : 8;
+    public static int Campaign(WorldState s) => s.Sortie is { } m ? m.Level is { } level ? level.Step - 1 : Math.Max(0, Array.FindIndex(Mission.All, x => x.Name == m.Name)) : 8;
 
     /// <summary>A building's repair switched on or off (Structure_SetRepairingState): only one that is hurt. Null when
     /// done, else why not.</summary>
@@ -616,6 +619,14 @@ public static class Structures
     {
         if (s.Winner >= 0 || s.RivalAge < NoEndBefore) return;
         static bool Counted(Built b) => b.Kind is not (Kind.Wall or Kind.Turret or Kind.RocketTurret);
+        if (s.Sortie?.Level is { } level)                                    // a level: what the file's flags say
+        {
+            bool mine = Of(s, 0).Any(Counted), theirs = Of(s, 1).Any(Counted);
+            if (level.Ends(mine, theirs, s.PlayerAt(0).SpiceBank) is not { } won) return;
+            (s.Winner, s.WonAt) = (won, s.BlankCount);
+            Hunter.Rules.Refinery.Say(s, !mine ? "Your last building is gone. You lose" : won != 0 ? "You lose" : !theirs ? "Their last building is gone. You win!" : $"{level.Quota} credits brought in. You win!", 0);
+            return;
+        }
         for (var side = 0; side < s.Sides; side++)
         {
             if (Of(s, side).Any(Counted)) continue;

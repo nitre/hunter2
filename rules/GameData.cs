@@ -52,6 +52,9 @@ public sealed class GameData
     /// types'. Offsets are type * $34 + field.</summary>
     public byte[] Kinds => _kinds ??= ExtraKinds.Table(Main);
     byte[]? _kinds;
+    /// <summary>The command game's whole levels (Level), as missions; none without levels.json.</summary>
+    public IReadOnlyList<Mission> Levels => _levels ??= Level.Read(Path.Combine(Directory, "levels.json"));
+    IReadOnlyList<Mission>? _levels;
     /// <summary>A signed word of the type's kind record.</summary>
     public short KindWord(int type, int off) => (short)(Kinds[type * ExtraKinds.Size + off] << 8 | Kinds[type * ExtraKinds.Size + off + 1]);
     /// <summary>A byte of the type's kind record.</summary>

@@ -43,7 +43,8 @@ public static class Rival
             if (s.Grid[at] == f0 && s.Grid[at + 1] == f1) s.Grid[at] = s.Grid[at + 1] = 0;
         foreach (var list in s.Overflow.Values) list.RemoveAll(rec => rec[0] == f0 && rec[1] == f1);
         Squares.Changed(s);
-        if (s.Sortie is { } m)                                              // a mission's starting forces, by each side's yard
+        if (s.Sortie?.Level is { } level) level.Stand(s);              // a level: its units on their squares
+        else if (s.Sortie is { } m)                                         // a mission's starting forces, by each side's yard
             for (var side = 0; side < 2; side++)
                 if (Structures.Of(s, side).FirstOrDefault(b => b.Kind == Structures.Kind.Yard) is { } yard)
                     foreach (var type in (side == 0 ? m.Force : m.RivalForce) ?? []) Structures.Deliver(s, yard, type, from: 2);   // two squares off every building, as most of the scenario files' own stand: none in a gap a harvester leaves by
@@ -79,6 +80,7 @@ public static class Rival
         // its armed units with no order. Those that stood there when the game began (a scenario's own units): the
         // mission's first RivalHunts of them hunt, and of the rest every third lies in ambush and the others take Area
         // Guard where they stand (the scenario files have a third to a half of them on Ambush). Whatever it gets later hunts (unitinfo.c actionAI, unit.c Unit_SetPosition)
+        if (!s.RivalPosted && s.Sortie?.Level is { } posts) { posts.Post(s); s.RivalPosted = true; mine = Orders.Units(s, Side); }   // a level's: what the file has for each
         var nth = 0;
         foreach (var u in mine.Where(u => Orders.Armed(u.Type) && u.Order is null))
         {
@@ -122,22 +124,25 @@ public static class Rival
             }
         if (!s.RivalAwake) return;
         // the yard: what was destroyed, again where it stood
-        if (yard is not null && s.RivalLost.Count > 0)
+        foreach (var y in Structures.Of(s, Side).Where(b => b.Kind == Structures.Kind.Yard).ToList())
         {
-            // in the order they fell - but its only refinery first: behind a building it could not pay for it was never reached
-            var at = yard.Ready || yard.Building ? s.RivalLost.FindIndex(l => l.Kind == yard.Next) : Structures.Has(s, Side, Structures.Kind.Refinery) ? 0 : s.RivalLost.FindIndex(l => l.Kind == Structures.Kind.Refinery);
-            if (at < 0) at = 0;
-            var (kind, cx, cz) = s.RivalLost[at];
-            if (yard.Ready)
+            if (!y.Building) y.Again = null;
+            // in the order they fell, each by one yard - but its only refinery first: behind a building it could not pay for it was never reached
+            var left = s.RivalLost.Where(l => !Structures.Of(s, Side).Any(o => o != y && o.Again == l)).ToList();
+            if (y.Again is null && left.Count == 0) continue;
+            var next = y.Again ?? left[Math.Max(0, Structures.Has(s, Side, Structures.Kind.Refinery) ? 0 : left.FindIndex(l => l.Kind == Structures.Kind.Refinery))];
+            var (kind, cx, cz) = next;
+            if (y.Ready)
             {
-                if (Structures.Place(s, yard, cx, cz) is null || Structures.PlaceNear(s, yard) is null) s.RivalLost.RemoveAt(at);
+                if (Structures.Place(s, y, cx, cz) is null || Structures.PlaceNear(s, y) is null) s.RivalLost.Remove(next);
             }
-            else if (!yard.Building && (bank.SpiceBank >= Structures.Table[kind].Cost || kind == Structures.Kind.Refinery && !Structures.Has(s, Side, kind)))
-                Structures.Start(s, yard, kind);                              // (its only refinery: built without the money, Structures.Pass)
+            else if (!y.Building && (bank.SpiceBank >= Structures.Table[kind].Cost || kind == Structures.Kind.Refinery && !Structures.Has(s, Side, kind))
+                && Structures.Start(s, y, kind) is null) y.Again = next;      // (its only refinery: built without the money, Structures.Pass)
         }
         // the heavy factory: a unit whenever it stands idle with the money
         var armed = mine.Count(u => Orders.Armed(u.Type))                    // those standing and those being built
                     + Structures.Of(s, Side).Count(b => b.Building && !b.Structure && Orders.Armed(b.Item));
+        if (s.Sortie?.Level is { } level) armed = level.Count(s, Side);      // a level: every unit counts, the harvesters and those still to arrive too
         var cap = s.Sortie?.RivalUnits ?? UnitCap;                           // a mission: its own most
         foreach (var f in Structures.Of(s, Side).Where(b => b.Kind == Structures.Kind.HeavyFactory && !b.Building))
         {
