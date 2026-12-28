@@ -674,22 +674,20 @@ public sealed partial class GpuWorld : Node3D
     readonly byte[] rawObjfile;                                      // the file as the rules have it: glass face numbers (Glass.cs) count its filled faces
     readonly Dictionary<int, int[]> faceOrigins = [];                // per rebuilt model: each card face's face number in the file (round wheels split treads)
     readonly bool seaBodies;                                         // SHARKS AND SUBS: WHOLE (SeaBodies), set at launch
-    readonly bool dune;                                              // DUNE II's vehicles built as models of their own (DuneModels)
 
     /// <summary>interiors false: a card without the car and jeep interiors (CarInside) - CheckCarInside's reference picture.
     /// edit: a check's own change to the card's models (CheckStore's 300-corner ladder), given the store and the face origins.
     /// viewPalette: the view palette (bank 2, $0RGB words) - a window border's colour, when two body colours touch the window
     /// equally, is the darker of them; without it the first found.</summary>
     public GpuWorld(byte[] objfile, byte[] sinfile, byte[] terrainMap, byte[]? main = null, Hunter.Rules.FineGround? fine = null, bool interiors = true,
-        Action<CardModels, Dictionary<int, int[]>>? edit = null, bool seaBodies = false, bool dune = false, bool worm = false,
+        Action<CardModels, Dictionary<int, int[]>>? edit = null, bool seaBodies = false, bool worm = false,
         IReadOnlyList<ushort>? viewPalette = null)
     {
         this.viewPalette = viewPalette;
         PaintedLight.Forget();                                   // the last build's models (its counts doubled the startup line's)
         rawObjfile = objfile;
         this.seaBodies = seaBodies;
-        this.dune = dune;
-        Store = CardShapes(objfile, faceOrigins, interiors, seaBodies, dune, worm);
+        Store = CardShapes(objfile, faceOrigins, interiors, seaBodies, worm);
         WormModel = worm ? Store.Models.Length - 4 : -1;
         HarvesterModel = worm ? Store.Models.Length - 6 : -1;
         SpiceModel = worm ? Store.Models.Length - 5 : -1;
@@ -951,7 +949,7 @@ public sealed partial class GpuWorld : Node3D
 
     /// <summary>The models the card draws (CardModels): the file's with the straight blades, the rotor masts (RotorMast), the tank tracks
     /// (TankTracks), the round wheels (RoundWheels) and the car and jeep interiors (CarInside) built into them; the rules keep their objfile. origins: each rebuilt model's face numbers in the file.</summary>
-    public static CardModels CardShapes(byte[] objfile, Dictionary<int, int[]>? origins = null, bool interiors = true, bool seaBodies = false, bool dune = false, bool worm = false)
+    public static CardModels CardShapes(byte[] objfile, Dictionary<int, int[]>? origins = null, bool interiors = true, bool seaBodies = false, bool worm = false)
     {
         var store = new CardModels(objfile);
         StraightBlades(store);
@@ -964,7 +962,6 @@ public sealed partial class GpuWorld : Node3D
         if (interiors) Fireball.Make(store, origins);                   // BETTER EXPLOSIONS: the blasts' fireball cores (shown with PIECES)
         if (worm) DuneModels.PutOwn(store, origins);                    // OUR OWN sand machines: the runner, the wing, the flapper (before the racers and the worm's, which are counted from the end)
         if (worm && interiors && origins is not null) { RacingKit.Make(store, origins); JeepKit.Make(store, origins); }   // STUNTIN': the racers (before the worm's six, which stay last)
-        if (dune) DuneModels.Make(store, null, origins);                // DUNE II's vehicles as models of their own, after the objfile's (nothing draws them yet)
         if (worm)                                                       // PLANET: the sand zone's worm and its wormsign, models of their own after the objfile's
         {
             DuneModels.PutHarvester(store, origins);                     // the sand zone's harvester and spice flower (rules ExtraKinds) - before the

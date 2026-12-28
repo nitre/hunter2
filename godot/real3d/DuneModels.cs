@@ -4,21 +4,9 @@ using System.Linq;
 
 namespace Hunter;
 
-/// <summary>ENHANCEMENT, NOT THE ORIGINAL (the Dune II models "need integrating"): Dune II's vehicles, built by
-/// hand from the Amiga game's sprites and mentat paintings (research/dune2/sprites.md; the shapes are
-/// research/dune2/tools/hand_models.py, ported here box for box): the harvester, the tank, the quad and the trike. They are
-/// MODELS OF THEIR OWN, appended after the objfile's (CardModels.AppendCopy, each from the Hunter model nearest it - the truck
-/// $12, the tank $15, the jeep $22, the armoured car $24 - for its header and animation set): (from 11-11 the row VEHICLES: DUNE II put them on the card in place of those four; the
-/// row is gone). Nothing draws them until the rules have kinds of their own for them (the DUNE II EXTRAS work); GpuWorld.CardShapes
-/// builds them when asked (dune). Shai-Hulud is built here too (PutWorm, PLANET's sand zone).
+/// <summary>THE SAND ISLAND'S MODELS, our own (the machines: DuneModels.Own.cs, DuneModels.Fleet.cs; the buildings:
+/// DuneModels.Base.cs; the worm: here), appended after the objfile's, each from the Hunter model nearest it for its header.
 /// The rules keep their own objfile (boxes, collisions, the special corners): the picture only, like RoundWheels and SeaBodies.
-///
-/// THE PARTS, as Hunter's own models carry them (a flagged pivot corner followed by the part's corners): the quad's and trike's
-/// axles are spin parts about x on channel 0 like the jeep's and the armoured car's (flag $10, both their wheel groups are on
-/// channel 0), so the wheels turn with the vehicle; RoundWheels then rounds the eight-cornered discs to sixteen as it does
-/// the jeep's. The tank's turret and barrel and the trike's and quad's guns are turn-about-y parts on channel 1 (flag $15,
-/// the submarine's channel) - nothing drives it on these kinds yet (the tank has no animation set), so they point ahead; a
-/// steerable turret is rules work for when these become kinds of their own.
 ///
 /// IN THE SAND: the worm is built with the sand at model y 0 and most of it below; GameView.WithWorm places it with no lift
 /// (its record's ground word far below), so it stands where it is put and the ground hides what is under.
@@ -31,12 +19,6 @@ public static partial class DuneModels
 {
     public const int Harvester = 0x12, Tank = 0x15, Quad = 0x22, Trike = 0x24;
 
-    /// <summary>Each Dune vehicle and the Hunter model it is copied from (its header and animation set: the axles turn on the jeep's
-    /// channel 0 as the jeep's do).</summary>
-    public static readonly (int From, string Name)[] Models = [(Harvester, "harvester"), (Tank, "tank"), (Quad, "quad"), (Trike, "trike")];
-
-    public enum Scheme { Green, Desert }
-
     /// <summary>A part flag: kind 1 (turn), axis 1 (about y), channel 1 - Hunter's own $15 (the submarine's periscope).</summary>
     const int Turret = 0x10 | 1 << 2 | 1;
     /// <summary>The axles: kind 1, axis 0 (about x), channel 0 - the jeep's $10.</summary>
@@ -45,44 +27,15 @@ public static partial class DuneModels
 
     /// <summary>Palette indexes a role: top, side, deep (shadowed faces), dark, light (highlight), track, track dark, under, metal.</summary>
     sealed record Colours(int Top, int Side, int Deep, int Dark, int Light, int Track, int TrackDark, int Under, int Metal);
-    static readonly Dictionary<Scheme, Colours> Schemes = new()
-    {
-        [Scheme.Green] = new(3, 2, 14, 13, 4, 1, 0, 9, 12),
-        [Scheme.Desert] = new(8, 11, 10, 9, 7, 9, 0, 9, 10),
-    };
     const int WormHide = 8, WormThroat = 9, WormGullet = 0, WormTooth = 8;   // no green on the worm: grey hide, dark brown throat, the crystal teeth the palette's palest that is not green (a white waits for the sand zone's bank)
 
-    /// <summary>The five models into the card's store, then the quad's and trike's wheels rounded (RoundWheels), then laid out.
-    /// origins: every face of a replaced model counts as the file's face 0 - plain paint (no glass, no interior), as SeaBodies'
-    /// added faces do. notes: what was built, and a wheel RoundWheels could not round.</summary>
-    /// <summary>The four vehicles appended to the store as models of their own; returns each one's model number by name. Hunter's
-    /// models are not touched. The appended models are closed shells and past the bare file's models, so they get no back walls.</summary>
-    public static Dictionary<string, int> Make(CardModels store, List<string>? notes = null, Dictionary<int, int[]>? origins = null, Scheme scheme = Scheme.Green)
-    {
-        var c = Schemes[scheme];
-        var built = new Dictionary<string, int>();
-        foreach (var (from, name) in Models)
-        {
-            if (from >= store.Models.Length) continue;
-            var s = name switch { "harvester" => HarvesterShape(c), "tank" => TankShape(c), "quad" => QuadShape(c), _ => TrikeShape(c) };
-            var model = store.AppendCopy(from);
-            s.Into(store.Models[model], true);
-            built[name] = model;
-            notes?.Add($"model {model} ({name}, from ${from:X2}): {s.Corners.Count} corners, {s.Edges.Count} edges, {s.Faces.Count} faces, shift {store.Models[model].Shift}");
-        }
-        RoundWheels.Make(store, built.Where(b => b.Key is "quad" or "trike").Select(b => b.Value), notes, null);
-        if (origins is not null) foreach (var m in built.Values) origins[m] = new int[store.Models[m].Faces.Length];
-        store.Layout();
-        return built;
-    }
-
     /// <summary>THE HARVESTER as the game's own vehicle (rules ExtraKinds.Harvester): the
-    /// crawler, OUR OWN (DuneModels.Own.cs CrawlerShape; till 2026-12-07 the Dune II harvester of Make), appended alone (from the
+    /// crawler, OUR OWN (DuneModels.Own.cs CrawlerShape), appended alone (from the
     /// truck, $12 - its header and animation set), plain paint. Returns its number.</summary>
     public static int PutHarvester(CardModels store, Dictionary<int, int[]>? origins = null)
     {
         var model = store.AppendCopy(Harvester);
-        CrawlerShape(OwnPaint).Into(store.Models[model], true);   // OUR OWN crawler (DuneModels.Own.cs); the Dune II port stays in Make
+        CrawlerShape(OwnPaint).Into(store.Models[model], true);   // OUR OWN crawler (DuneModels.Own.cs)
         if (origins is not null) origins[model] = new int[store.Models[model].Faces.Length];
         return model;
     }
@@ -191,71 +144,7 @@ public static partial class DuneModels
 
     public static void PutWorm(CardModels store, int model) => WormShape().Into(store.Models[model], false);
 
-    // ------------------------------------------------------------------ the shapes (full model units: 16 a sprite pixel)
-
-    /// <summary>The harvester (plan 15 x 21 px: the body 14 wide over 13 rows, a narrower rounded nose of 9 across the front
-    /// rows with the intake's mouth in it, the rear third of the roof a step; the painting HARVEST.WSA: a slab body 0.45 of
-    /// its length high, sides to 0.8 of the height then a chamfer to the roof, the front leaning forward over a low intake,
-    /// a raised cab at the rear, the tracks a tenth of the length high with sloped ends).</summary>
-    static Shape HarvesterShape(Colours c)
-    {
-        var s = new Shape(c.Under);
-        foreach (var sx in new[] { -1, 1 })                                                                                    // tracks, their ends sloped
-            s.Box(sx * 88, sx * 120, 0, 56, -176, 120, c.Track, c.TrackDark, bottom: c.TrackDark, zt0: -160, zt1: 104);
-        s.Box(-96, 96, 40, 136, -168, 100, c.Side, c.Side, bottom: c.Under, zt1: 116, front: c.Deep, back: c.Dark);        // the body, front leaning
-        s.Box(-72, 72, 136, 160, -168, 116, c.Top, c.Deep, zt1: 128, front: c.Side, back: c.Dark);                         // the chamfered roof
-        s.Box(-56, 56, 160, 180, -168, -80, c.Light, c.Side, back: c.Dark);                                                // the raised cab at the rear
-        s.Box(-72, 72, 48, 124, 100, 164, c.Top, c.Side, bottom: c.Under, zt1: 180, front: c.Deep);                        // the nose, narrower, leaning
-        s.Box(-64, 64, 16, 64, 120, 204, c.Metal, c.Dark, bottom: c.Metal, front: 0);                                      // the intake under it, its mouth dark
-        s.Box(-40, 40, 64, 96, 164, 196, c.Metal, c.Dark, front: c.Dark);                                                  // the intake's hood
-        return s;
-    }
-
-    /// <summary>The tank (plan 12 x 13 px; the painting HTANK.WSA: a low hull a quarter of its length high with the glacis sloped,
-    /// a boxy turret set rear of centre, a long barrel).</summary>
-    static Shape TankShape(Colours c)
-    {
-        var s = new Shape(c.Under);
-        foreach (var sx in new[] { -1, 1 })                                                                                    // tracks: the 2 px outer columns
-            s.Box(sx * 64, sx * 96, 0, 40, -104, 104, c.Track, c.TrackDark, bottom: c.TrackDark);
-        s.Box(-72, 72, 24, 72, -96, 96, c.Top, c.Side, bottom: c.Under, zt1: 72, front: c.Deep, back: c.Dark);              // hull, glacis sloped back
-        s.BeginPart(Turret, 0, 72, -20);                                                                                   // the turret turns about y on channel 1: it and the barrel
-        s.Box(-40, 40, 72, 112, -64, 24, c.Light, c.Deep, back: c.Dark);                                                   // turret, rear-centred as in the painting
-        s.Box(-8, 8, 88, 100, 24, 128, c.Dark, c.Metal);                                                                   // barrel
-        return s;
-    }
-
-    /// <summary>The quad (plan 14 x 14 px: wheels 4 wide and 5 long at the corners, the body 6 wide between them, the gun's
-    /// marks at the front; the painting QUAD.WSA: big wheels 0.35 of the length across, a wedge body with a dark canopy,
-    /// the gun forward). Two axles as spin parts, the gun a turn-about-y part.</summary>
-    static Shape QuadShape(Colours c)
-    {
-        var s = new Shape(c.Under);
-        s.Box(-48, 48, 32, 88, -88, 88, c.Side, c.Side, bottom: c.Under, zt1: 72, front: c.Deep, back: c.Dark);              // the body, nose sloped
-        s.Box(-40, 40, 88, 112, -56, 40, c.Dark, c.Deep, zt1: 24, front: c.Dark);                                          // the canopy, dark as painted
-        s.BeginPart(Turret, 0, 104, 0);                                                                                    // the gun turns about y on channel 1
-        s.Box(-10, 10, 104, 118, -24, 56, c.Light, c.Side, front: c.Deep);
-        s.Box(-4, 4, 108, 114, 56, 120, c.Dark, c.Metal);
-        s.Axle(40, 56, [(-116, -52, 40), (52, 116, 40)], c.Dark, c.Metal);                                                 // front axle: plan cols 1-4 and 11-14, rows 2-6
-        s.Axle(40, -56, [(-116, -52, 40), (52, 116, 40)], c.Dark, c.Metal);                                                // rear axle: rows 9-13
-        return s;
-    }
-
-    /// <summary>The trike (sprite 12 x 14 px): one wheel in front, two big ones behind, the cab over the rear axle, the gun on
-    /// top of the cab (the painting TRIKE.WSA: rear wheels 0.4 of the length across, the front one smaller).</summary>
-    static Shape TrikeShape(Colours c)
-    {
-        var s = new Shape(c.Under);
-        s.Box(-56, 56, 40, 104, -80, 16, c.Top, c.Side, bottom: c.Under, zt1: 8, front: c.Deep, back: c.Dark);               // cab over the rear axle
-        s.Box(-36, 36, 40, 72, 16, 64, c.Top, c.Side, bottom: c.Under, zt1: 56, front: c.Deep);                             // bonnet to the fork
-        s.Box(-8, 8, 24, 48, 64, 96, c.Metal, c.Dark);                                                                     // the fork
-        s.BeginPart(Turret, 0, 104, 8);                                                                                    // the gun turns about y on channel 1
-        s.Box(-12, 12, 104, 120, -40, 56, c.Light, c.Side, front: c.Deep);                                                 // the gun mount
-        s.Box(-4, 4, 108, 116, 56, 104, c.Dark, c.Metal);                                                                  // the barrel
-        s.Axle(48, -56, [(-96, -52, 48), (52, 96, 48)], c.Dark, c.Metal);                                                  // rear axle: a fat wheel each side
-        s.Axle(36, 88, [(-18, 18, 36)], c.Dark, c.Metal);                                                                  // front wheel: one drum 36 wide
-        return s;
-    }
+    // ------------------------------------------------------------------ the shapes (full model units)
 
     /// <summary>Shai-Hulud, our own, as Dune II shows its worm in play: never a rearing tube, a MAW coming up out of the ground
     /// with the back breaking the sand behind it (head and tail details; not a Worms-game worm; a new shape, not the old

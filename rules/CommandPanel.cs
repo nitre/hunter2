@@ -37,8 +37,8 @@ public static class CommandPanel
     /// <summary>A long name's shorter ones, the next tried when the one before is too wide for a build button.</summary>
     static readonly Dictionary<string, string[]> Names = new()
     {
-        ["Concrete x 4"] = ["Concrete x4", "Slab x4"], ["Light Factory"] = ["Light Fctry", "Light F."], ["Heavy Factory"] = ["Heavy Fctry", "Heavy F."],
-        ["Hi-Tech Factory"] = ["Hi-Tech"], ["Rocket Turret"] = ["R-Turret"], ["Bazooka man"] = ["Bazooka"], ["Repair Bay"] = ["Repair"],
+        ["Concrete x 4"] = ["Concrete x4", "Slab x4"], ["Powdey Tank"] = ["Powdey Tk", "Tank"],
+        ["Missile Post"] = ["Missile P.", "Missile"], ["Bazooka man"] = ["Bazooka"], ["Repair Bay"] = ["Repair"],
     };
 
     sealed class State { public bool Painted; public string Key = "\0"; }

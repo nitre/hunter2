@@ -201,7 +201,7 @@ public partial class GameView
         if (!play.State.Commander) return overSaid = play.OpenShelf() ? "the shelf" : "the refinery is not there";
         overBuilding = Structures.Of(play.State, 0).FirstOrDefault(b => b.Kind == Structures.Kind.Yard);   // the command game: B is the construction yard's bar
         overPicks.Clear();
-        return overSaid = overBuilding is null ? "no construction yard" : "Construction Yard";
+        return overSaid = overBuilding is null ? "no build yard" : "Build Yard";
     }
 
     /// <summary>The player's building under the view's pixel.</summary>
@@ -245,7 +245,7 @@ public partial class GameView
     string OverheadBuild(int index)
     {
         var s = play.State;
-        if (overBuilding is not { } b) return overSaid = "pick a building first (B: the construction yard)";
+        if (overBuilding is not { } b) return overSaid = "pick a building first (B: the build yard)";
         if (!s.Structures.Contains(b)) { overBuilding = null; return overSaid = "it is gone"; }
         var (kinds, units) = (Structures.Offered(s, 0), Structures.Offered(s, b));
         if (b.Kind == Structures.Kind.Yard)

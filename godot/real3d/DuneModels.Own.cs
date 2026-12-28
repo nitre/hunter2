@@ -5,8 +5,7 @@ using System.Linq;
 namespace Hunter;
 
 /// <summary>ENHANCEMENT, NOT THE ORIGINAL - OUR OWN SAND MACHINES.
-/// Not Dune II's: nothing here is measured from its sprites or paintings (those ports are DuneModels.Make's four and
-/// stay as they were). Each is designed from its job on the sand island and Hunter's own boxy style, as Shai-Hulud was:
+/// Each is designed from its job on the sand island and Hunter's own boxy style, as Shai-Hulud was:
 /// - THE CRAWLER (the harvester's picture, rules ExtraKinds.Harvester): a beetle - three shells stepping up to a hopper at the
 ///   rear, four separate track pods, a bubble cab off to one side, a wide scoop on arms, two vent pipes.
 /// - THE RUNNER: a scout buggy - a narrow tub slung between four fat sand tyres, a roll hoop with a gun on it, a whip aerial.

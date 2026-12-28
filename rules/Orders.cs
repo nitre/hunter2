@@ -293,7 +293,7 @@ public static class Orders
             {
                 case Went.NoWay: Tell(s, o, $"Your {name} finds no way there"); return false;
                 case Went.There:
-                    if (o.Type == ExtraKinds.Builder) Tell(s, o, Structures.Deploy(s, e, o.Owner) ?? "A construction yard is set up");   // the builder sets up where it was sent
+                    if (o.Type == ExtraKinds.Builder) Tell(s, o, Structures.Deploy(s, e, o.Owner) ?? "A build yard is set up");   // the builder sets up where it was sent
                     if (s.Commander && Armed(o.Type))                        // the command game: there, it guards - the computer's hunts (Dune II's Move)
                     {
                         (o.Kind, o.X, o.Z, o.Foe) = (o.Owner == 0 ? Kind.Guard : Kind.Hunt, e.UW(0x4A), e.UW(0x4E), null);

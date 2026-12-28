@@ -84,8 +84,8 @@ public static class ExtraKinds
     /// <summary>The type's name as the game prints it (the names list, Text table 1), for the extra types.</summary>
     public static string? Name(int type) => type switch { Harvester => "harvester", SpiceFlower => "specimen", Runner => "runner", Flapper => "flapper",
         Tripod => "tripod", Bruiser => "bruiser", Mauler => "mauler", Lobber => "lobber", Rocketeer => "rocketeer", Wing => "wing",
-        Yard => "construction yard", Windtrap => "windtrap", Silo => "spice silo", Barracks => "barracks", LightFactory => "light factory",
-        HeavyFactory => "heavy factory", HiTech => "hi-tech factory", Turret => "turret", RocketTurret => "rocket turret", Outpost => "outpost",
+        Yard => "build yard", Windtrap => "wind mast", Silo => "powdey tank", Barracks => "barracks", LightFactory => "buggy shop",
+        HeavyFactory => "tank works", HiTech => "hangar", Turret => "turret", RocketTurret => "missile post", Outpost => "lookout",
         Rifleman => "rifleman", BazookaMan => "bazooka man", Wall => "wall", Builder => "builder", RepairBay => "repair bay", _ => null };
 
     /// <summary>OUR OWN machines' place in the card's list of them (godot DuneModels.Own, the order PutOwn appends them: runner,
