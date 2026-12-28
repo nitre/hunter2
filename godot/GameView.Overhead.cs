@@ -408,16 +408,18 @@ public partial class GameView
         }
     }
 
+    /// <summary>BIGGER UNITS: how many times their size the overhead view draws the command game's machines and its men, by
+    /// the eye's height, so neither shrinks to a few pixels. At the start height they have Dune II's own sizes against the
+    /// map's squares: its tank is 13 pixels long and its soldier 6 to 7 tall on squares of 16, so ours (316 long, 122 tall,
+    /// squares of 512) are drawn 1.3 and 1.7 times their size, a man half as tall as a tank is long. Both shrink to their own
+    /// size as the eye comes down, and keep that proportion as it goes up. The rules' sizes are untouched: only the
+    /// picture.</summary>
+    const double MachineAt = 1.3, ManAt = 1.7, MachineMost = 2.5, ManMost = MachineMost * ManAt / MachineAt;
+    (float Machine, float Man) OverheadBig() => !overheadOn ? (1f, 1f)
+        : ((float)Math.Clamp(overHigh / Overhead.Start * MachineAt, 1, MachineMost), (float)Math.Clamp(overHigh / Overhead.Start * ManAt, 1, ManMost));
+
     /// <summary>What the overlay draws this frame: each machine that takes orders, the picked ones and where each is going,
     /// the foes, the drag's box, the pointer, and the text.</summary>
-    /// <summary>BIGGER UNITS: how many times their size the overhead view draws the command game's machines and its men, by
-    /// the eye's height - a machine as it is down to the start height and growing above it, a man bigger from MenFrom up, so
-    /// neither shrinks to a few pixels (as a strategy game draws its soldiers as tall as a door). The rules' sizes are
-    /// untouched: only the picture. Our picks.</summary>
-    const double MenFrom = 1650, MachineMost = 2.5, ManMost = 5;
-    (float Machine, float Man) OverheadBig() => !overheadOn ? (1f, 1f)
-        : ((float)Math.Clamp(overHigh / Overhead.Start, 1, MachineMost), (float)Math.Clamp(overHigh / MenFrom, 1, ManMost));
-
     void OverheadMarks()
     {
         if (overOverlay is not { } o) return;
