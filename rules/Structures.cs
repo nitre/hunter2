@@ -31,16 +31,16 @@ public static class Structures
     {
         [Kind.Slab] = new("Concrete", 0, 20, 5, 16, 0, 0, 1, 1, [], []),
         [Kind.Slab4] = new("Concrete x 4", 0, 20, 20, 16, 0, 0, 2, 2, [], []),
-        [Kind.Yard] = new("Build Yard", ExtraKinds.Yard, 400, 400, 80, 0, 0, 2, 2, [], []),
-        [Kind.Windtrap] = new("Wind Mast", ExtraKinds.Windtrap, 200, 300, 48, -100, 0, 2, 2, [], []),
+        [Kind.Yard] = new("Construction Yard", ExtraKinds.Yard, 400, 400, 80, 0, 0, 2, 2, [], []),
+        [Kind.Windtrap] = new("Windtrap", ExtraKinds.Windtrap, 200, 300, 48, -100, 0, 2, 2, [], []),
         [Kind.Refinery] = new("Refinery", Hunter.Rules.Refinery.StoreType, 450, 400, 80, 30, 1005, 3, 2, [Kind.Windtrap], []),
-        [Kind.Silo] = new("Powdey Tank", ExtraKinds.Silo, 150, 150, 48, 5, 1000, 2, 2, [Kind.Refinery, Kind.Windtrap], []),
-        [Kind.Outpost] = new("Lookout", ExtraKinds.Outpost, 500, 400, 80, 30, 0, 2, 2, [Kind.Windtrap], []),
+        [Kind.Silo] = new("Spice Silo", ExtraKinds.Silo, 150, 150, 48, 5, 1000, 2, 2, [Kind.Refinery, Kind.Windtrap], []),
+        [Kind.Outpost] = new("Outpost", ExtraKinds.Outpost, 500, 400, 80, 30, 0, 2, 2, [Kind.Windtrap], []),
         [Kind.Barracks] = new("Barracks", ExtraKinds.Barracks, 300, 300, 72, 10, 0, 2, 2, [Kind.Outpost, Kind.Windtrap], [ExtraKinds.Rifleman, ExtraKinds.BazookaMan]),
-        [Kind.LightFactory] = new("Buggy Shop", ExtraKinds.LightFactory, 350, 400, 96, 20, 0, 2, 2, [Kind.Refinery, Kind.Windtrap], [ExtraKinds.Runner, ExtraKinds.Tripod]),
-        [Kind.HeavyFactory] = new("Tank Works", ExtraKinds.HeavyFactory, 200, 600, 144, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory],
+        [Kind.LightFactory] = new("Light Factory", ExtraKinds.LightFactory, 350, 400, 96, 20, 0, 2, 2, [Kind.Refinery, Kind.Windtrap], [ExtraKinds.Runner, ExtraKinds.Tripod]),
+        [Kind.HeavyFactory] = new("Heavy Factory", ExtraKinds.HeavyFactory, 200, 600, 144, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory],
             [ExtraKinds.Harvester, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber, ExtraKinds.Mauler, ExtraKinds.Builder]),
-        [Kind.HiTech] = new("Hangar", ExtraKinds.HiTech, 400, 500, 120, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory], [ExtraKinds.Wing, ExtraKinds.Flapper]),
+        [Kind.HiTech] = new("Hi-Tech Factory", ExtraKinds.HiTech, 400, 500, 120, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory], [ExtraKinds.Wing, ExtraKinds.Flapper]),
         // the wall, Dune II's (cost 50, hit points 50, no power, by an outpost): one square that only stands in the way.
         // It is not counted at the game's end (End), and the computer never sends a wave at one while anything else stands.
         [Kind.Wall] = new("Wall", ExtraKinds.Wall, 50, 50, 40, 0, 0, 1, 1, [Kind.Outpost], []),
@@ -48,7 +48,7 @@ public static class Structures
         // 3 x 2 squares): the side's machines standing by it are mended (Repairs)
         [Kind.Repair] = new("Repair Bay", ExtraKinds.RepairBay, 200, 700, 80, 20, 0, 3, 2, [Kind.Outpost, Kind.LightFactory], []),
         [Kind.Turret] = new("Turret", ExtraKinds.Turret, 200, 125, 64, 10, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
-        [Kind.RocketTurret] = new("Missile Post", ExtraKinds.RocketTurret, 200, 250, 96, 25, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
+        [Kind.RocketTurret] = new("Rocket Turret", ExtraKinds.RocketTurret, 200, 250, 96, 25, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
     };
 
     /// <summary>What the construction yard can be asked for, in the bar's order.</summary>
@@ -295,7 +295,7 @@ public static class Structures
     /// <summary>Structure_BuildObject: the yard starts a building. Null when started, else why not.</summary>
     public static string? Start(WorldState s, Built yard, Kind kind)
     {
-        if (yard.Kind != Kind.Yard) return "Only a build yard builds buildings";
+        if (yard.Kind != Kind.Yard) return "Only a construction yard builds buildings";
         if (!Buildable.Contains(kind)) return "It does not build that";
         if (!Offered(s, yard.Side).Contains(kind)) return "Not in this mission";
         if (yard.Building) return "It is building already";
@@ -556,7 +556,7 @@ public static class Structures
                 else
                 {
                     var most = Math.Max(storage, s.NoSilo);
-                    if (bank.SpiceBank > most) { bank.SpiceBank = most; Hunter.Rules.Refinery.Say(s, "The tanks are full: powdey is lost", side); }
+                    if (bank.SpiceBank > most) { bank.SpiceBank = most; Hunter.Rules.Refinery.Say(s, "Insufficient spice storage: spice is lost", side); }
                     if (storage > s.NoSilo) s.NoSilo = 0;
                 }
                 var (made, used) = Power(s, side);
