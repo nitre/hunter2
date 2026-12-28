@@ -354,6 +354,9 @@ public partial class GameView
                 case Key.Home: { var me = play.State.Entities.All[0]; OverheadGo(me.UW(0x4A), me.UW(0x4E)); return true; }
                 case Key.B: OverheadShop(); return true;
                 case Key.C when play.State.Commander && overBuilding is { } building: Structures.Cancel(play.State, building); overSaid = "cancelled"; return true;
+                case Key.R when play.State.Commander && overBuilding is { Side: 0 } mend:   // the picked building's repair on or off
+                    overSaid = Structures.Repair(play.State, mend) ?? (mend.Repairing ? "repairing" : "repair stopped");
+                    return true;
                 case Key.Tab: OverheadNext(); return true;
                 case Key.S: OverheadStop(); return true;
                 case Key.Space:
@@ -544,6 +547,7 @@ public partial class GameView
             case "shop": return OverheadShop();
             case "build": return OverheadBuild((int)D(2));
             case "cancel": if (overBuilding is { } cb) Structures.Cancel(s, cb); return "cancelled";
+            case "repair": return overBuilding is { Side: 0 } rb ? Structures.Repair(s, rb) ?? (rb.Repairing ? "repairing" : "repair stopped") : "no building of yours picked";
             case "place": return OverheadPlace((int)D(2), (int)D(3));
             case "squares": return OverheadSquares(D(2), D(3)) is var (qx, qz, qv) ? $"{qx},{qz} valid {qv}" : "none";
             case "building": overBuilding = OverheadBuildingAt(D(2), D(3)); return overBuilding?.Info.Name ?? "none";

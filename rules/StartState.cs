@@ -193,6 +193,10 @@ public sealed class WorldState
     public readonly HashSet<(int X, int Z)> Slabs = [];
     public readonly Dictionary<(int X, int Z), int> SlabSide = [];
     public int StructureClock;
+    /// <summary>Passes to the sides' next house tick and next power bill (Structures.House), and the player's credits kept
+    /// with no storage for them: the mission's starting credits, till his storage passes them (Dune II's
+    /// g_playerCreditsNoSilo).</summary>
+    public int HouseClock, PowerClock, NoSilo;
     /// <summary>The computer's side (Rival): the passes since its last look, its dice, and its buildings that fell (to build again).</summary>
     public int RivalClock;
     public readonly Random RivalDice = new(1);

@@ -14,10 +14,10 @@ namespace Hunter.Rules;
 ///   construction yard one of the squares round it a building or slab of the side's own. A square with no concrete slab
 ///   under it costs hit points: the building starts (hit points / 2) x bare squares / squares short.
 /// - POWER AND STORAGE (Power, Storage; House_CalculatePowerAndCredit): a hurt windtrap makes its hit points' share, never
-///   under half. What a harvester brings over the storage is lost (GameLoop_House), the starting money kept.
+///   under half. Money over the storage, a side short of power and the power bill: House (GameLoop_House).
 /// - A SIDE WITH A REFINERY AND NO HARVESTER is sent one (House_EnsureHarvesterAvailable).
-/// - A BUILDING DESTROYED (Destroyed; Structure_Destroy) takes its share of the storage's money with it. A side with no
-///   building left has lost (opendune.c GameLoop_IsLevelFinished, the structure counts).
+/// - A BUILDING DESTROYED (Destroyed; Structure_Destroy) takes its share of the storage's money with it. The game's
+///   end: End (opendune.c GameLoop_IsLevelFinished).
 /// The buildings are map records of their own types (ExtraKinds, the stores' record: a box to hit, hit points) with the
 /// list here (WorldState.Structures) beside them, matched by type and place. Not saved yet.</summary>
 public static class Structures
@@ -42,7 +42,7 @@ public static class Structures
             [ExtraKinds.Harvester, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber, ExtraKinds.Mauler, ExtraKinds.Builder]),
         [Kind.HiTech] = new("Hi-Tech Factory", ExtraKinds.HiTech, 400, 500, 120, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory], [ExtraKinds.Wing, ExtraKinds.Flapper]),
         // the wall, Dune II's (cost 50, hit points 50, no power, by an outpost): one square that only stands in the way.
-        // A side with nothing but walls left has lost, and the computer never sends a wave at one while anything else stands.
+        // It is not counted at the game's end (End), and the computer never sends a wave at one while anything else stands.
         [Kind.Wall] = new("Wall", ExtraKinds.Wall, 50, 50, 40, 0, 0, 1, 1, [Kind.Outpost], []),
         // the repair bay, Dune II's repair facility (cost 700, hit points 200, power 20, by an outpost and a light factory;
         // 3 x 2 squares): the side's machines standing by it are mended (Repairs)
@@ -102,6 +102,7 @@ public static class Structures
         public int CountDown, Remainder, Paid;
         public bool Ready;                        // the yard's building is done and waits to be placed
         public int Cool;                          // a turret: passes till it may fire again
+        public bool Repairing;                    // it is being repaired: it builds nothing meanwhile (Mend)
 
         public Info Info => Table[Kind];
         public int? AtX, AtZ;                     // its record's own place, when that is not its squares' middle (the planted refinery)
@@ -296,6 +297,8 @@ public static class Structures
         if (!factory.Info.Builds.Contains(type)) return "It does not build that";
         if (!Offered(s, factory).Contains(type)) return "Not in this mission";
         if (factory.Building) return "It is building already";
+        // a side flies one wing (WorldState.Wings): a second was paid for and never made
+        if (type == ExtraKinds.Wing && (s.Wings[factory.Side] is not null || Of(s, factory.Side).Any(b => b.Building && !b.Structure && b.Item == ExtraKinds.Wing))) return "You have a wing";
         (factory.Building, factory.Structure, factory.Item, factory.CountDown, factory.Remainder, factory.Paid, factory.Ready) = (true, false, type, Unit(type).Time << 8, 0, 0, false);
         return null;
     }
@@ -337,10 +340,14 @@ public static class Structures
         s.StructureClock -= TickPasses;
         foreach (var b in s.Structures.ToArray())
         {
+            // the computer mends what is under half its hit points, while it has any credits (structure.c GameLoop_Structure)
+            if (b.Side != 0 && !b.Repairing && b.Kind != Kind.Wall && s.PlayerAt(b.Side).SpiceBank != 0 && HitPoints(s, b) < b.Info.HitPoints / 2) b.Repairing = true;
+            if (b.Repairing) { Mend(s, b); continue; }
             if (!b.Building || b.Ready) continue;
             var (cost, time) = b.Structure ? (Table[b.Next].Cost, Table[b.Next].Time) : (Unit(b.Item).Cost, Unit(b.Item).Time);
             var hp = HitPoints(s, b);
             var speed = hp < b.Info.HitPoints ? Math.Max(1, hp * 256 / b.Info.HitPoints) : 256;
+            if (b.Side != 0) speed = Math.Min(speed, Campaign(s) * 20 + 95);  // the computer builds slower in all but the last campaign
             var step = cost * 256 / time;
             if (speed < 256) step = speed * step / 256;
             step += b.Remainder;
@@ -363,11 +370,8 @@ public static class Structures
         }
         for (var side = 0; side < s.Sides; side++) EnsureHarvester(s, side);
         Repairs(s);
-        if (s.Winner < 0 && s.Sortie is { Quota: > 0 } goal && s.PlayerAt(0).SpiceBank >= goal.Quota)   // a mission's goal: the credits brought in
-        {
-            (s.Winner, s.WonAt) = (0, s.BlankCount);
-            Hunter.Rules.Refinery.Say(s, $"{goal.Quota} credits brought in. You win!", 0);
-        }
+        House(s);
+        End(s);
         Turrets(s);
     }
 
@@ -478,11 +482,104 @@ public static class Structures
         var storage = Storage(s, gone.Side);
         bank.SpiceBank -= storage == 0 ? bank.SpiceBank : Math.Min(bank.SpiceBank, bank.SpiceBank * 256 / storage * gone.Info.Storage / 256);
         s.Structures.Remove(gone);
+        if (gone.Side != 0) bank.SpiceBank += gone.Info.Cost + (Campaign(s) > 7 ? gone.Info.Cost / 2 : 0);   // the computer is paid a lost building's cost (Structure_Destroy)
         if (gone.Side == Rival.Side && gone.Kind is not (Kind.Yard or Kind.Wall)) s.RivalLost.Add((gone.Kind, gone.Cx, gone.Cz));   // its yard builds it again
-        if (s.Winner < 0 && !Of(s, gone.Side).Any(b => b.Kind != Kind.Wall))
+    }
+
+    /// <summary>Dune II's campaign number for the handicaps that go by it: the mission less one; the island's game the last.</summary>
+    public static int Campaign(WorldState s) => s.Sortie is { } m ? Math.Max(0, Array.FindIndex(Mission.All, x => x.Name == m.Name)) : 8;
+
+    /// <summary>A building's repair switched on or off (Structure_SetRepairingState): only one that is hurt. Null when
+    /// done, else why not.</summary>
+    public static string? Repair(WorldState s, Built b)
+    {
+        if (b.Kind == Kind.Wall) return "A wall is not repaired";
+        if (!b.Repairing && HitPoints(s, b) >= b.Info.HitPoints) return "It is not damaged";
+        b.Repairing = !b.Repairing;
+        return null;
+    }
+
+    /// <summary>One building step of a repair, Dune II's (structure.c GameLoop_Structure): it costs
+    /// ((2 x 256 / hit points) x cost + 128) / 256 credits and mends 5 hit points - the computer's 3 before the fourth
+    /// campaign. Whole again, or the credits short, and the repair is over.</summary>
+    static void Mend(WorldState s, Built b)
+    {
+        var bank = s.PlayerAt(b.Side);
+        int full = b.Info.HitPoints, cost = (2 * 256 / full * b.Info.Cost + 128) / 256, now = HitPoints(s, b);
+        if (cost > bank.SpiceBank || now >= full) { b.Repairing = false; return; }
+        bank.SpiceBank -= cost;
+        var add = b.Side == 0 || Campaign(s) >= 3 ? 5 : 3;
+        Hurt(s, b, -Math.Min(add, full - now));
+        if (now + add >= full) b.Repairing = false;
+    }
+
+    public const int HouseTick = 900 * TickPasses / 30, PowerTick = 10800 * TickPasses / 30;   // Dune II's 900 and 10800 game ticks
+
+    /// <summary>The sides' house tick and power bill, Dune II's (house.c GameLoop_House), the first of each at the game's
+    /// start as there.
+    /// - MONEY OVER STORAGE, every HouseTick: the computer's credits are cut to its storage; the player's to the larger of
+    ///   his storage and the credits he started with (WorldState.NoSilo), and once his storage passes those the floor is
+    ///   gone for good.
+    /// - SHORT OF POWER, every HouseTick (structure.c Structure_CalculateHitpointsMax): a building's top hit points are
+    ///   its own times power made / used, never under half; one above that loses 1. A hurt building builds slower (Pass)
+    ///   and a hurt windtrap makes less (Power). Walls are left out.
+    /// - THE POWER BILL, every PowerTick: power used / 32 + 1 credits, or what the side has.</summary>
+    static void House(WorldState s)
+    {
+        if (s.HouseClock <= 0)
         {
-            (s.Winner, s.WonAt) = (1 - gone.Side, s.BlankCount);
-            Hunter.Rules.Refinery.Say(s, gone.Side == 0 ? "Your last building is gone. You lose" : "Their last building is gone. You win!", 0);
+            s.HouseClock = HouseTick;
+            for (var side = 0; side < s.Sides; side++)
+            {
+                var bank = s.PlayerAt(side);
+                var storage = Storage(s, side);
+                if (side != 0) bank.SpiceBank = Math.Min(bank.SpiceBank, storage);
+                else
+                {
+                    var most = Math.Max(storage, s.NoSilo);
+                    if (bank.SpiceBank > most) { bank.SpiceBank = most; Hunter.Rules.Refinery.Say(s, "Insufficient spice storage: spice is lost", side); }
+                    if (storage > s.NoSilo) s.NoSilo = 0;
+                }
+                var (made, used) = Power(s, side);
+                var share = used == 0 ? 256 : Math.Min(made * 256 / used, 256);
+                foreach (var b in Of(s, side).Where(b => b.Kind != Kind.Wall).ToList())
+                    if (Math.Max(b.Info.HitPoints * share / 256, b.Info.HitPoints / 2) < HitPoints(s, b)) Hurt(s, b, 1);
+            }
+        }
+        s.HouseClock -= TickPasses;
+        if (s.PowerClock <= 0)
+        {
+            s.PowerClock = PowerTick;
+            for (var side = 0; side < s.Sides; side++)
+            {
+                var bank = s.PlayerAt(side);
+                bank.SpiceBank -= Math.Min(bank.SpiceBank, Power(s, side).Used / 32 + 1);
+            }
+        }
+        s.PowerClock -= TickPasses;
+    }
+
+    public const int NoEndBefore = 7200 * TickPasses / 30;                   // Dune II's 7200 game ticks, two minutes
+
+    /// <summary>The game's end, Dune II's (opendune.c GameLoop_IsLevelFinished, GameLoop_IsLevelWon), looked at every
+    /// building step: nothing ends in the first NoEndBefore passes; a side whose buildings are all gone has lost - walls,
+    /// turrets and rocket turrets are not counted (nor slabs, which are no buildings here); a mission with a goal in
+    /// credits is won when the player's bank reaches it.</summary>
+    static void End(WorldState s)
+    {
+        if (s.Winner >= 0 || s.RivalAge < NoEndBefore) return;
+        static bool Counted(Built b) => b.Kind is not (Kind.Wall or Kind.Turret or Kind.RocketTurret);
+        for (var side = 0; side < s.Sides; side++)
+        {
+            if (Of(s, side).Any(Counted)) continue;
+            (s.Winner, s.WonAt) = (1 - side, s.BlankCount);
+            Hunter.Rules.Refinery.Say(s, side == 0 ? "Your last building is gone. You lose" : "Their last building is gone. You win!", 0);
+            return;
+        }
+        if (s.Sortie is { Quota: > 0 } goal && s.PlayerAt(0).SpiceBank >= goal.Quota)
+        {
+            (s.Winner, s.WonAt) = (0, s.BlankCount);
+            Hunter.Rules.Refinery.Say(s, $"{goal.Quota} credits brought in. You win!", 0);
         }
     }
 }

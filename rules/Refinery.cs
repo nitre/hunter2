@@ -120,6 +120,7 @@ public static class Refinery
             for (var i = 0; i < Goods.Length; i++) me.ShelfStock[i] = Goods[i].Stock;
             me.SpiceBank = me.SpiceKnockers = me.ShelfDelivered = 0;
             if (s.Commander) me.SpiceBank = s.Sortie is { } m ? (n == 0 ? m.Money : m.RivalMoney) : StartMoney;
+            if (s.Commander && n == 0) (s.NoSilo, s.HouseClock, s.PowerClock) = (me.SpiceBank, 0, 0);   // (scenario.c: g_playerCreditsNoSilo = the player's starting credits)
             Array.Clear(me.SpiceBought);
         }
     }
@@ -168,7 +169,7 @@ public static class Refinery
             if (Math.Max(Math.Abs(e.UW(0x4A) - rx), Math.Abs(e.UW(0x4E) - rz)) > Radius) continue;
             if (e.Load <= 0) continue;
             if (e.Load < MinLoad) { little = true; continue; }
-            me.SpiceBank = Math.Min(s.Commander ? Math.Max(me.SpiceBank, Math.Max(Structures.Storage(s, n), StartMoney)) : MaxBank, me.SpiceBank + e.Load * Pay);   // the command game: over the storage, it is lost
+            me.SpiceBank = Math.Min(MaxBank, me.SpiceBank + e.Load * Pay);   // (the command game: what is over the storage goes at the side's next house tick, Structures.House)
             Say(s, $"{e.Load} {Stuff} processed: {me.SpiceBank} credits", n);
             e.Load = 0;
             paid = true;
