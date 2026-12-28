@@ -126,6 +126,19 @@ public static class Structures
         {
             var (rx, rz) = Hunter.Rules.Refinery.Spot(s, side);
             var refinery = Table[Kind.Refinery];
+            if (s.Sortie is not null && side == 0)
+            {
+                // A MISSION'S PLAYER STARTS WITH A CONSTRUCTION YARD ONLY, as in every one of Dune II's scenario files: the
+                // refinery planted by his start, and the harvester and runner set by it, go from the map. (A refinery with
+                // no windtrap left him short of power from the first house tick.)
+                bool Planted(byte[] rec, int at) => rec[at + 0x0F] >> 7 == 0
+                    && rec[at] + ExtraKinds.TypeBase(s.Data.Main, rec[at + 1]) is Hunter.Rules.Refinery.StoreType or ExtraKinds.Harvester or ExtraKinds.Runner
+                    && Off(rec[at + 6] << 8 | rec[at + 7], rec[at + 10] << 8 | rec[at + 11], rx, rz) < 3000;
+                for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
+                    if ((s.Grid[at] | s.Grid[at + 1]) != 0 && Planted(s.Grid, at)) s.Grid[at] = s.Grid[at + 1] = 0;
+                foreach (var list in s.Overflow.Values) list.RemoveAll(rec => Planted(rec, 0));
+            }
+            else
             s.Structures.Add(new Built { Kind = Kind.Refinery, Side = side, Cx = (rx - refinery.W * Square / 2 + Square / 2) >> 9, Cz = (rz - refinery.H * Square / 2 + Square / 2) >> 9, AtX = rx, AtZ = rz });
             var (bx, bz) = ShaiHulud.Base(Sand(s), side, true);
             // the yard: the free rock squares nearest the base, clear of what stands by the start
