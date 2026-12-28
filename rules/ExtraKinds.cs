@@ -82,11 +82,11 @@ public static class ExtraKinds
     public static int Slots => Math.Max(256, End);
 
     /// <summary>The type's name as the game prints it (the names list, Text table 1), for the extra types.</summary>
-    public static string? Name(int type) => type switch { Harvester => "harvester", SpiceFlower => "specimen", Runner => "runner", Flapper => "flapper",
-        Tripod => "tripod", Bruiser => "bruiser", Mauler => "mauler", Lobber => "lobber", Rocketeer => "rocketeer", Wing => "wing",
+    public static string? Name(int type) => type switch { Harvester => "harvester", SpiceFlower => "specimen", Runner => "trike", Flapper => "ornithopter",
+        Tripod => "quad", Bruiser => "tank", Mauler => "devastator", Lobber => "siege tank", Rocketeer => "launcher", Wing => "carryall",
         Yard => "construction yard", Windtrap => "windtrap", Silo => "spice silo", Barracks => "barracks", LightFactory => "light factory",
         HeavyFactory => "heavy factory", HiTech => "hi-tech factory", Turret => "turret", RocketTurret => "rocket turret", Outpost => "outpost",
-        Rifleman => "rifleman", BazookaMan => "bazooka man", Wall => "wall", Builder => "builder", RepairBay => "repair bay", _ => null };
+        Rifleman => "soldier", BazookaMan => "trooper", Wall => "wall", Builder => "MCV", RepairBay => "repair bay", _ => null };
 
     /// <summary>OUR OWN machines' place in the card's list of them (godot DuneModels.Own, the order PutOwn appends them: runner,
     /// wing, flapper, bruiser, mauler, lobber, rocketeer, hummer, builder, tripod, lander, knocker), -1 for any other type: the

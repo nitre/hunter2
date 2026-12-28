@@ -128,7 +128,7 @@ public static class Structures
             var refinery = Table[Kind.Refinery];
             if (s.Sortie is not null && side == 0)
             {
-                // A MISSION'S PLAYER STARTS WITH A CONSTRUCTION YARD ONLY: the
+                // A MISSION'S PLAYER STARTS WITH A CONSTRUCTION YARD ONLY, as in every Dune II scenario file: the
                 // refinery planted by his start, and the harvester and runner set by it, go from the map. (A refinery with
                 // no windtrap left him short of power from the first house tick.)
                 bool Planted(byte[] rec, int at) => rec[at + 0x0F] >> 7 == 0
@@ -216,7 +216,7 @@ public static class Structures
     public static string? Deploy(WorldState s, Entity e, int side)
     {
         int x = e.UW(0x4A), z = e.UW(0x4E), cx = (x - Square / 2) >> 9, cz = (z - Square / 2) >> 9;
-        if (Valid(s, side, Kind.Yard, cx, cz, (x, z)) == 0) return "The builder needs open rock to set up";
+        if (Valid(s, side, Kind.Yard, cx, cz, (x, z)) == 0) return "The MCV needs open rock to set up";
         e.B[0] = 0;                                                          // the machine is the yard now
         Put(s, side, Kind.Yard, cx, cz, Table[Kind.Yard].HitPoints);
         return null;
@@ -311,7 +311,7 @@ public static class Structures
         if (!Offered(s, factory).Contains(type)) return "Not in this mission";
         if (factory.Building) return "It is building already";
         // a side flies one wing (WorldState.Wings): a second was paid for and never made
-        if (type == ExtraKinds.Wing && (s.Wings[factory.Side] is not null || Of(s, factory.Side).Any(b => b.Building && !b.Structure && b.Item == ExtraKinds.Wing))) return "You have a wing";
+        if (type == ExtraKinds.Wing && (s.Wings[factory.Side] is not null || Of(s, factory.Side).Any(b => b.Building && !b.Structure && b.Item == ExtraKinds.Wing))) return "You have a carryall";
         (factory.Building, factory.Structure, factory.Item, factory.CountDown, factory.Remainder, factory.Paid, factory.Ready) = (true, false, type, Unit(type).Time << 8, 0, 0, false);
         return null;
     }

@@ -38,7 +38,7 @@ public static class CommandPanel
     static readonly Dictionary<string, string[]> Names = new()
     {
         ["Concrete x 4"] = ["Concrete x4", "Slab x4"], ["Light Factory"] = ["Light Fctry", "Light F."], ["Heavy Factory"] = ["Heavy Fctry", "Heavy F."],
-        ["Hi-Tech Factory"] = ["Hi-Tech"], ["Rocket Turret"] = ["R-Turret"], ["Bazooka man"] = ["Bazooka"], ["Repair Bay"] = ["Repair"],
+        ["Hi-Tech Factory"] = ["Hi-Tech"], ["Rocket Turret"] = ["R-Turret"], ["Ornithopter"] = ["'Thopter", "Thopter"], ["Devastator"] = ["Devastatr", "Devast."], ["Siege tank"] = ["Siege Tnk", "Siege"], ["Repair Bay"] = ["Repair"],
     };
 
     sealed class State { public bool Painted; public string Key = "\0"; }

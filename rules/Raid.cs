@@ -58,7 +58,7 @@ public static class Raid
             if (f.Hp > 0) { Show(s, f, moving: false); continue; }              // the game is over: it hangs where it is
             if (f.E is { Alive: true } gone) { s.FerryHeld.Remove(gone); gone.B[0] = 0; }
             s.Flappers.RemoveAt(i);
-            Refinery.Say(s, f.Owner == 0 ? "Your flapper is lost" : "Their flapper is destroyed", 0);
+            Refinery.Say(s, f.Owner == 0 ? "Your ornithopter is lost" : "Their ornithopter is destroyed", 0);
         }
     }
 

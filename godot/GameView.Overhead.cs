@@ -473,8 +473,8 @@ public partial class GameView
         o.Box = overDrag is { } d && o.Pointer is { } at && d.DistanceTo(at) >= 5 ? new Rect2(d, at - d).Abs() : null;
         string Doing(Orders.Order? ord) => ord is null ? "no orders" : ord.Still >= 0 ? "lying still" : ord.Kind switch
         {
-            Orders.Kind.Harvest when ord.Carried => "carried by the wing",
-            Orders.Kind.Harvest when ord.Lift is not null => "waiting for the wing",
+            Orders.Kind.Harvest when ord.Carried => "carried by the carryall",
+            Orders.Kind.Harvest when ord.Lift is not null => "waiting for the carryall",
             Orders.Kind.Harvest => ord.Doing switch { Orders.Doing.Home => "going home", Orders.Doing.Waiting => "unloading", _ => "harvesting" },
             Orders.Kind.Home => "going home",
             Orders.Kind.Guard => ord.Firing ? "firing" : ord.Foe is not null ? "closing" : "on guard",

@@ -77,7 +77,7 @@ public static class Rival
         if (!s.RivalAwake && mine.Any(u => Shots.Seen(s, u.X, u.Z, 0))) s.RivalAwake = true;
         // its armed units with no order. Those that stood there when the game began (a scenario's own units): the
         // mission's first RivalHunts of them hunt, and of the rest every third lies in ambush and the others take Area
-        // Guard where they stand (our own share). Whatever it gets later hunts (unitinfo.c actionAI, unit.c Unit_SetPosition)
+        // Guard where they stand (the scenario files have a third to a half of them on Ambush). Whatever it gets later hunts (unitinfo.c actionAI, unit.c Unit_SetPosition)
         var nth = 0;
         foreach (var u in mine.Where(u => Orders.Armed(u.Type) && u.Order is null))
         {
