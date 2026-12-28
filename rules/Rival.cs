@@ -87,15 +87,10 @@ public static class Rival
                 && s.Orders.Values.FirstOrDefault(o => o.Owner == Side && o.LastX == u.X && o.LastZ == u.Z) is { } posted) posted.Placed = true;
         }
         s.RivalPosted = true;
-        // the harvesters with nothing to do: the field nearest its refinery
-        if (Structures.Of(s, Side).FirstOrDefault(b => b.Kind == Structures.Kind.Refinery) is { } refinery)
-            foreach (var h in mine.Where(u => u.Type == ExtraKinds.Harvester && u.Order is null))
-            {
-                var areas = Navigate.Areas(s);                                // only a field on the land it stands on: there is a way to it
-                int Area(int x, int z) => areas[(z >> 9 & Navigate.Size - 1) * Navigate.Size + (x >> 9 & Navigate.Size - 1)];
-                var field = Orders.Specimens(s).Where(f => Area(f.X, f.Z) == Area(h.X, h.Z)).OrderBy(f => Off(f.X, f.Z, refinery.X, refinery.Z)).Cast<(int X, int Z)?>().FirstOrDefault();
-                if (field is var (fx, fz)) Orders.Give(s, h.Type, h.X, h.Z, Side, Orders.Kind.Harvest, fx, fz);
-            }
+        // its harvesters with nothing to do: to harvest from where they stand - the script's own search (3, 20, 40 and 60
+        // squares round, Orders.Search) finds the field
+        foreach (var h in mine.Where(u => u.Type == ExtraKinds.Harvester && u.Order is null))
+            Orders.Give(s, h.Type, h.X, h.Z, Side, Orders.Kind.Harvest, h.X, h.Z);
         // THE REINFORCEMENTS, awake or not (house.c GameLoop_House, every 600 game ticks): the computer's set down by the
         // player's base, where the pass above sets them hunting; the player's by his own yard (Structures.Deliver). Dune II
         // flies them in by carryall; ours stand there at once, the computer's ArriveOff from the player's yard on the side

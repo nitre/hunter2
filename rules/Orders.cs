@@ -90,6 +90,9 @@ public static class Orders
         public bool Second;                      // ... its next shot is the second of two
         public int Wait;                         // ... passes till it looks for a target again
         public bool Placed;                      // ... it stood there when the game began (Dune II: byScenario)
+        public bool There;                       // ... a harvester has been to where it was sent, and looks round itself
+        public (int X, int Z)? Field;            // ... where it left for home with spice still within two squares
+        public bool Flown;                       // ... the wing takes it home
     }
 
     /// <summary>Something to fire at, last seen here: the worm; the rival himself (Him); a machine on the rival's order (Of);
@@ -304,9 +307,30 @@ public static class Orders
             }
         if (o.Doing == Doing.Going)                                          // a harvest: out to the field
         {
-            if (e.Load >= Refinery.CapacityOf(s)) { o.Doing = Doing.Home; return true; }
+            if (e.Load >= Refinery.CapacityOf(s)) { Leave(s, e, o); return true; }
             if (o.Flower is { } f && !Flowers(s).Contains(f)) o.Flower = null;   // taken meanwhile
-            o.Flower ??= Choose(s, e, o);
+            if (s.Commander)                                                 // THE COMMAND GAME: Dune II's harvest script (Search)
+            {
+                int hx0 = e.UW(0x4A), hz0 = e.UW(0x4E);
+                if (o.Flower is null && !o.There && Shots.Far(hx0, hz0, o.X, o.Z) > Shots.Square)   // first to where it was sent
+                {
+                    if (Ferry.Wanted(s, e, o, (o.X, o.Z))) return true;
+                    var went = Drive(s, e, o, ticks, (o.X, o.Z), Shots.Square / 2);
+                    if (went == Went.NoWay) Tell(s, o, $"Your {name} finds no way there");
+                    if (went != Went.Going) o.There = true;
+                    return true;
+                }
+                o.There = true;
+                o.Flower ??= Search(s, e, o, 3) ?? (o.Owner == 0 ? null : Search(s, e, o, 20) ?? Search(s, e, o, 40) ?? Search(s, e, o, 60));
+                if (o.Flower is null)
+                {
+                    if (e.Load > 0) { Leave(s, e, o); return true; }         // nothing near: home with what it has ...
+                    Stop(e);                                                 // ... or empty, it stops where it is
+                    Tell(s, o, $"Your {name} finds no spice near it: send it to a field");
+                    return false;
+                }
+            }
+            else o.Flower ??= Choose(s, e, o);
             if (o.Flower is not { } at) { o.Doing = Doing.Home; return true; }   // the sand is bare
             if (Ferry.Wanted(s, e, o, at)) return true;                      // a long way: the wing takes it
             switch (Drive(s, e, o, ticks, at, TakeReach))
@@ -320,7 +344,8 @@ public static class Orders
         {
             if (Refinery.Home(s, o.Owner, e.UW(0x4A), e.UW(0x4E)) is not var (hx, hz)) { Tell(s, o, $"Your {name} has no refinery to go to"); return false; }
             o.Park ??= Park(s, e, o.Owner);                                  // near enough to be unloaded: home, whoever stands on its place
-            if (Off(e.UW(0x4A), e.UW(0x4E), hx, hz) > Refinery.Radius && Ferry.Wanted(s, e, o, Spread(s, o, o.Park.Value))) return true;
+            if (Off(e.UW(0x4A), e.UW(0x4E), hx, hz) > Refinery.Radius && Ferry.Wanted(s, e, o, Spread(s, o, o.Park.Value))) { o.Flown = true; return true; }
+            if (!o.Flown) o.Field = null;                                    // one that drives home forgets its field (unit.c: cleared as it drives into the refinery)
             if (Off(e.UW(0x4A), e.UW(0x4E), hx, hz) <= Refinery.Radius) { Stop(e); (o.Way, o.Round, o.Doing) = (null, null, Doing.Waiting); return true; }
             switch (Drive(s, e, o, ticks, o.Park.Value, MidReach / 2))
             {
@@ -335,6 +360,14 @@ public static class Orders
         Stop(e);                                                             // by the refinery: it is unloaded at the pass's end (Refinery.Pass)
         if (o.Kind == Kind.Home) return false;
         if (e.Load >= Refinery.MinLoad) return true;
+        if (s.Commander)                                                     // unloaded and put out: a side with a wing has it taken back to the field
+        {                                                                    // it left with spice still by it; else it harvests from where it stands
+            if (o.Field is var (bx, bz) && s.Wings[o.Owner] is not null) (o.X, o.Z, o.There) = (bx, bz, false);
+            else (o.X, o.Z, o.There) = (e.UW(0x4A), e.UW(0x4E), true);
+            (o.Doing, o.Park, o.Field, o.Flower) = (Doing.Going, null, null, null);
+            o.Skip.Clear();
+            return true;
+        }
         if (e.Load < Refinery.CapacityOf(s) && Choose(s, e, o) is not null) { (o.Doing, o.Park) = (Doing.Going, null); return true; }
         Tell(s, o, $"Your {name}'s field is bare: it waits by the refinery");
         return false;
@@ -675,6 +708,31 @@ public static class Orders
     /// <summary>A specimen stands within reach of (x, z).</summary>
     public static bool SpecimenNear(WorldState s, int x, int z, int reach) => Flowers(s).Any(f => Off(f.X, f.Z, x, z) <= reach);
 
+    /// <summary>THE COMMAND GAME: Dune II's spice search (map.c Map_SearchSpice) round the harvester - the nearest specimen
+    /// within `squares` squares each way of it (and squares + 1 by the longer way plus half the shorter), not one on a built
+    /// square, not one no way was found to. The harvest script (UNIT.EMC $02EF) looks 3 squares round; finding none, a
+    /// harvester that is not the player's looks 20, then 40, then 60; still none, it goes home with what it has or, empty,
+    /// stops. A full one goes home.</summary>
+    static (int X, int Z)? Search(WorldState s, Entity e, Order o, int squares)
+    {
+        int x = e.UW(0x4A), z = e.UW(0x4E), reach = squares * Shots.Square;
+        (int X, int Z)? best = null; var bd = int.MaxValue;
+        foreach (var f in Flowers(s))
+        {
+            if (Math.Abs(f.X - x) > reach || Math.Abs(f.Z - z) > reach || o.Skip.Contains(f)) continue;
+            if (Shots.Far(f.X, f.Z, x, z) is var d && d < bd && d <= reach + Shots.Square && !s.Structures.Any(b => b.Covers(f.X >> 9, f.Z >> 9))) (best, bd) = (f, d);
+        }
+        return best;
+    }
+
+    /// <summary>A harvester turns for home. THE COMMAND GAME: it remembers the place when spice is still within two squares
+    /// of it (script/unit.c Script_Unit_Pickup: the field a carryall brings it back to).</summary>
+    static void Leave(WorldState s, Entity e, Order o)
+    {
+        (o.Doing, o.Flown) = (Doing.Home, false);
+        if (s.Commander) o.Field = Search(s, e, o, 2) is null ? null : (e.UW(0x4A), e.UW(0x4E));
+    }
+
     /// <summary>The next specimen: the nearest to the harvester in its field. Null: none left there it can get to.</summary>
     static (int X, int Z)? Choose(WorldState s, Entity e, Order o)
     {
@@ -772,8 +830,10 @@ public static class Orders
     /// building stands on - but not the square the goal is in (a building to fire at, a place by the refinery). The way
     /// finder knows only the ground; led straight through its own base a harvester stood against a building for good.
     /// Nor the building the unit stands on (from): it came onto the refinery's squares by any side and leaves by any -
-    /// unloading on the side of a yard closed in by later buildings, a harvester had no way out for the rest of the game.</summary>
-    static Func<int, int, bool>? Keep(WorldState s, (int X, int Z) goal, (int X, int Z) from)
+    /// unloading on the side of a yard closed in by later buildings, a harvester had no way out for the rest of the game.
+    /// unloading: this side's harvester, in reach of its refinery: that one is not kept off either - it unloads in a gap
+    /// beside it that it came to across the refinery, and leaves the same way.</summary>
+    static Func<int, int, bool>? Keep(WorldState s, (int X, int Z) goal, (int X, int Z) from, int unloading = -1)
     {
         var shun = Desert.Shun(s);
         if (!s.Commander || s.Structures.Count == 0) return shun;
@@ -781,6 +841,7 @@ public static class Orders
         foreach (var b in s.Structures)
         {
             if (b.Covers(from.X >> 9, from.Z >> 9)) continue;                // the building it stands on: off it by any side
+            if (b.Side == unloading && b.Kind == Structures.Kind.Refinery && Off(from.X, from.Z, b.X, b.Z) <= Refinery.Radius) continue;
             if (b.Covers(goal.X >> 9, goal.Z >> 9)) continue;                // the building the goal is at: come at it from any side (kept off
             for (var dz = 0; dz < b.Info.H; dz++)                            // all but the goal's own square, every unit went round to that one
                 for (var dx = 0; dx < b.Info.W; dx++) built.Add((b.Cx + dx, b.Cz + dz));   // square's side and queued there)
@@ -821,7 +882,7 @@ public static class Orders
         if (Off(x, z, goal.X, goal.Z) <= reach) { (o.Way, o.Round) = (null, null); return Went.There; }
         if (o.Way is null || o.Leg != goal)
         {
-            var keep = Keep(s, goal, (x, z));                                // round the mountain (a mission) and the buildings
+            var keep = Keep(s, goal, (x, z), o.Type == ExtraKinds.Harvester ? o.Owner : -1);                                // round the mountain (a mission) and the buildings
             if (Desert.Shun(s)?.Invoke(x, z) == true)                        // it stands on mountain (it went for a foe on the mountain's edge), where no way starts:
             {                                                                // first straight to the nearest square that is not, then the way from there
                 if (FreeNear(s, x, z) is var (ex, ez) && Navigate.Way(s, ex, ez, goal.X, goal.Z, avoid: keep) is { } on) o.Way = [(ex, ez), .. on];
