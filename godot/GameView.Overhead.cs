@@ -488,7 +488,9 @@ public partial class GameView
         string[] help = ["click or drag: pick   shift: more   double click: all of a kind", "right click: send - ground, a field, the refinery, a foe",
             "wheel, + -, PgUp PgDn: zoom   stick or screen edge: slide", "middle drag: move the ground   Home: the base   Tab: next machine", s.Commander ? "B: the yard's bar   click a building: its bar   1 2 3 ...: build   C: cancel" : "Space: over the picked   S: stop them   B or a click on the refinery: buy",
             s.Commander ? "only rock is safe from the worm" : "O: back to the soldier"];
-        o.Help = (s.Commander ? "" : "OVERHEAD  ") + help[Audio.Frame / 200 % help.Length];
+        // the command game: the keys that matter stand still on two lines (a line that changed every four seconds could
+        // not be read)
+        o.Help = s.Commander ? "Click/drag: pick  Right click: send  Wheel: zoom\nB: build  R: repair  C: cancel  S: stop  Tab: next" : "OVERHEAD  " + help[Audio.Frame / 200 % help.Length];
         if (s.Commander)                                                     // the command game: all of it on its own panel (rules CommandPanel)
         {
             var (made2, used2) = Structures.Power(s, 0);

@@ -10,7 +10,7 @@ namespace Hunter.Rules;
 ///   twelve places (three rows of four), its name at the left and its price at the right; one that cannot be started
 ///   now is flat and dim. A press on a button asks for it; the number keys do the same in the buttons' order (1 2 3 4
 ///   the top row, and on). A name too wide for its button takes the next shorter one (Names), Dune II's own short
-///   names first. With no building picked: the keys' line.
+///   names first. With no building picked: the keys, two lines that stand still.
 /// - THE SIDE BUTTONS, where TALK, GIVE and QUIT were: BASE (the view back over the base), STOP (the picked ones stop),
 ///   QUIT. No save button: the command game is not saved yet.
 /// The message strip under it is the panel's own (Refinery.Say prints there). What to show is the view's to say
@@ -29,7 +29,7 @@ public static class CommandPanel
     const int Black = 0, White = 3, Yellow = 7, Edge = 11, Grey = 12, Dim = 13, Plate = 14, Groove = 15;
     const int Rows = 40;                                                           // the instrument rows: 0-39, the message strip under them
     const int TextX0 = 3, TextX1 = 288;                                            // the readout, inside its side edges
-    const int HelpY = 16, FootY = 31;                                              // the keys' line; the last line
+    const int HelpY = 11, HelpPitch = 9, FootY = 31;                               // the keys' lines; the last line
     const int Across = 4, Down = 3, BuildWide = 70, BuildPitch = 72, BuildHigh = 10, BuildY0 = 9;   // the build buttons: 4 x 3 under the first line
     const int SideX0 = 293, SideX1 = 318, SideHigh = 11, SideGap = 2, SideY0 = 1;  // the side buttons
     static readonly string[] Side = ["BASE", "STOP", "QUIT"];
@@ -85,6 +85,12 @@ public static class CommandPanel
             Fill(0, 0, 319, Rows - 1, Groove);
             Fill(0, 0, 0, Rows - 1, Grey); Fill(1, 0, 1, Rows - 1, Edge);          // the readout's side edges
             Fill(TextX1 + 2, 0, TextX1 + 2, Rows - 1, Edge); Fill(TextX1 + 3, 0, TextX1 + 3, Rows - 1, Grey);
+            // the message strip under them: its box as wide as the panel, its left edge the readout's own (Hunter's panel
+            // picture has it set in by a letter each side, narrower than the readout above it)
+            Fill(0, Rows, 319, Panel.Rows - 1, Black);
+            Fill(0, Rows, 319, Rows, Edge); Fill(0, Panel.Rows - 1, 319, Panel.Rows - 1, Edge);
+            Fill(0, Rows, 0, Panel.Rows - 1, Grey); Fill(1, Rows, 1, Panel.Rows - 1, Edge);
+            Fill(318, Rows, 318, Panel.Rows - 1, Edge); Fill(319, Rows, 319, Panel.Rows - 1, Grey);
             for (var k = 0; k < Side.Length; k++)
             {
                 var (y0, y1) = SideRows(k);
@@ -109,7 +115,12 @@ public static class CommandPanel
         else if (status.Length == 0) status = shown.Foot;                          // ... or in the first line's place, while that has nothing to say
         Draw(p, TextX0, 0, status, Yellow, right - 6);
         Draw(p, right, 0, shown.Right, Yellow, TextX1);
-        if (shown.List.Length == 0) { Draw(p, TextX0, HelpY, shown.Help, White, TextX1); return; }
+        if (shown.List.Length == 0)                                           // the keys: a line each, standing still
+        {
+            var lines = shown.Help.Split('\n');
+            for (var n = 0; n < lines.Length; n++) Draw(p, TextX0, HelpY + n * HelpPitch, lines[n], White, TextX1);
+            return;
+        }
         for (var i = 0; i < shown.List.Length && i < Across * Down; i++)
         {
             var (name, cost, can) = shown.List[i];
