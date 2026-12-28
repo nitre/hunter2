@@ -212,6 +212,20 @@ public partial class GameView
 
     /// <summary>What the picked building can be asked for: the yard its buildings, a factory its units - each with its price
     /// and whether it can be started now.</summary>
+    /// <summary>The panel's buttons for the picked building: its list, twelve to a page. A longer list shows eleven and a
+    /// last button that turns the page ("More", then "Back"; no price: cost -1).</summary>
+    const int PageButtons = 12;
+    int overPage;
+    List<(string Name, int Cost, bool Can)> OverheadPage()
+    {
+        var list = OverheadList();
+        if (list.Count <= PageButtons) { overPage = 0; return list; }
+        var page = list.Skip(overPage * (PageButtons - 1)).Take(PageButtons - 1).ToList();
+        while (page.Count < PageButtons - 1) page.Add(("", -1, false));        // the turn button keeps its place
+        page.Add((overPage == 0 ? "More" : "Back", -1, true));
+        return page;
+    }
+
     List<(string Name, int Cost, bool Can)> OverheadList()
     {
         var s = play.State;
@@ -484,14 +498,15 @@ public partial class GameView
             if (status.Length > 0) status = char.ToUpperInvariant(status[0]) + status[1..];
             var goal = s.Sortie is { Quota: > 0 } m ? $"Goal: bring in {m.Quota} credits" : s.Sortie is not null ? "Goal: destroy their base" : "";
             s.CommandShown = new CommandPanel.Shown(status, $"Credits {s.SpiceBank}/{Structures.Storage(s, 0)}  Power {made2}/{used2}", char.ToUpperInvariant(o.Help[0]) + o.Help[1..],
-                overBuilding is null ? [] : [.. OverheadList().Take(12).Select(e => (char.ToUpperInvariant(e.Name[0]) + e.Name[1..], e.Cost, e.Can))],
+                overBuilding is null ? [] : [.. OverheadPage().Select(e => (e.Name.Length == 0 ? "" : char.ToUpperInvariant(e.Name[0]) + e.Name[1..], e.Cost, e.Can))],
                 overBriefed || s.Sortie is not { Brief.Length: > 0 } ? null : s.Sortie.Brief, goal);
             if (s.CommandClick is var press and >= 0)
             {
                 s.CommandClick = -1;
                 if (press == CommandPanel.Base) { var me = s.Entities.All[0]; OverheadGo(me.UW(0x4A), me.UW(0x4E)); }
                 else if (press == CommandPanel.Stop) OverheadStop();
-                else OverheadBuild(press);
+                else if (OverheadList().Count > PageButtons && press == PageButtons - 1) overPage ^= 1;   // More / Back
+                else OverheadBuild((OverheadList().Count > PageButtons ? overPage * (PageButtons - 1) : 0) + press);
             }
         }
         o.QueueRedraw();

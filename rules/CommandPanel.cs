@@ -38,7 +38,7 @@ public static class CommandPanel
     static readonly Dictionary<string, string[]> Names = new()
     {
         ["Concrete x 4"] = ["Concrete x4", "Slab x4"], ["Light Factory"] = ["Light Fctry", "Light F."], ["Heavy Factory"] = ["Heavy Fctry", "Heavy F."],
-        ["Hi-Tech Factory"] = ["Hi-Tech"], ["Rocket Turret"] = ["R-Turret"], ["Bazooka man"] = ["Bazooka"],
+        ["Hi-Tech Factory"] = ["Hi-Tech"], ["Rocket Turret"] = ["R-Turret"], ["Bazooka man"] = ["Bazooka"], ["Repair Bay"] = ["Repair"],
     };
 
     sealed class State { public bool Painted; public string Key = "\0"; }
@@ -113,9 +113,10 @@ public static class CommandPanel
         for (var i = 0; i < shown.List.Length && i < Across * Down; i++)
         {
             var (name, cost, can) = shown.List[i];
+            if (name.Length == 0) continue;                                        // a page's empty place
             var (x0, y0) = BuildAt(i);
             Button(x0, y0, x0 + BuildWide - 1, y0 + BuildHigh - 1, can);
-            var price = cost.ToString();
+            var price = cost < 0 ? "" : cost.ToString();                           // (a button with no price: the page's turn)
             var room = BuildWide - 6 - Wide(p, price) - 3;                         // the name's room: the button less its edges, the price and a gap
             var label = new[] { name }.Concat(Names.GetValueOrDefault(name) ?? []).FirstOrDefault(n => Wide(p, n) <= room) ?? (Names.GetValueOrDefault(name)?[^1] ?? name);
             Draw(p, x0 + 3, y0 + 1, label, can ? White : Dim, x0 + 2 + room);

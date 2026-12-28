@@ -22,7 +22,7 @@ namespace Hunter.Rules;
 /// list here (WorldState.Structures) beside them, matched by type and place. Not saved yet.</summary>
 public static class Structures
 {
-    public enum Kind { Slab, Slab4, Yard, Windtrap, Refinery, Silo, Barracks, LightFactory, HeavyFactory, HiTech, Turret, RocketTurret, Outpost, Wall }
+    public enum Kind { Slab, Slab4, Yard, Windtrap, Refinery, Silo, Barracks, LightFactory, HeavyFactory, HiTech, Turret, RocketTurret, Outpost, Wall, Repair }
 
     /// <summary>One building's row of the table. Power: what it uses (a windtrap: -100). Builds: the unit types it makes.</summary>
     public readonly record struct Info(string Name, int Type, int HitPoints, int Cost, int Time, int Power, int Storage, int W, int H, Kind[] Needs, int[] Builds);
@@ -39,18 +39,21 @@ public static class Structures
         [Kind.Barracks] = new("Barracks", ExtraKinds.Barracks, 300, 300, 72, 10, 0, 2, 2, [Kind.Outpost, Kind.Windtrap], [ExtraKinds.Rifleman, ExtraKinds.BazookaMan]),
         [Kind.LightFactory] = new("Light Factory", ExtraKinds.LightFactory, 350, 400, 96, 20, 0, 2, 2, [Kind.Refinery, Kind.Windtrap], [ExtraKinds.Runner, ExtraKinds.Tripod]),
         [Kind.HeavyFactory] = new("Heavy Factory", ExtraKinds.HeavyFactory, 200, 600, 144, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory],
-            [ExtraKinds.Harvester, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber, ExtraKinds.Mauler]),
+            [ExtraKinds.Harvester, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber, ExtraKinds.Mauler, ExtraKinds.Builder]),
         [Kind.HiTech] = new("Hi-Tech Factory", ExtraKinds.HiTech, 400, 500, 120, 35, 0, 3, 2, [Kind.Outpost, Kind.Windtrap, Kind.LightFactory], [ExtraKinds.Wing, ExtraKinds.Flapper]),
         // the wall, Dune II's (cost 50, hit points 50, no power, by an outpost): one square that only stands in the way.
         // A side with nothing but walls left has lost, and the computer never sends a wave at one while anything else stands.
         [Kind.Wall] = new("Wall", ExtraKinds.Wall, 50, 50, 40, 0, 0, 1, 1, [Kind.Outpost], []),
+        // the repair bay, Dune II's repair facility (cost 700, hit points 200, power 20, by an outpost and a light factory;
+        // 3 x 2 squares): the side's machines standing by it are mended (Repairs)
+        [Kind.Repair] = new("Repair Bay", ExtraKinds.RepairBay, 200, 700, 80, 20, 0, 3, 2, [Kind.Outpost, Kind.LightFactory], []),
         [Kind.Turret] = new("Turret", ExtraKinds.Turret, 200, 125, 64, 10, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
         [Kind.RocketTurret] = new("Rocket Turret", ExtraKinds.RocketTurret, 200, 250, 96, 25, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
     };
 
     /// <summary>What the construction yard can be asked for, in the bar's order.</summary>
     public static readonly Kind[] Buildable = [Kind.Slab, Kind.Slab4, Kind.Windtrap, Kind.Refinery, Kind.Silo, Kind.Outpost, Kind.Barracks, Kind.LightFactory,
-        Kind.HeavyFactory, Kind.HiTech, Kind.Turret, Kind.RocketTurret, Kind.Wall];
+        Kind.HeavyFactory, Kind.HiTech, Kind.Turret, Kind.RocketTurret, Kind.Wall, Kind.Repair];
 
     /// <summary>What this side's yard can be asked for: Buildable, in a mission the player's only what the mission allows.</summary>
     public static Kind[] Offered(WorldState s, int side) =>
@@ -77,6 +80,7 @@ public static class Structures
         ExtraKinds.Runner => (150, 40, 100),
         ExtraKinds.Tripod => (200, 48, 130),
         ExtraKinds.Wing => (800, 64, 100),
+        ExtraKinds.Builder => (900, 80, 150),              // Dune II's MCV
         ExtraKinds.Flapper => (600, 96, Raid.HitPoints),   // Dune II's ornithopter costs 600 and takes 96; its hit points are ours (Raid)
         _ => (0, 1, 1),
     };
@@ -134,12 +138,12 @@ public static class Structures
 
     /// <summary>Structure_IsValidBuildLocation: 0 it may not stand there; 1 it may, all on concrete; under 0: it may, that
     /// many of its squares bare (each costs it hit points).</summary>
-    public static int Valid(WorldState s, int side, Kind kind, int cx, int cz)
+    public static int Valid(WorldState s, int side, Kind kind, int cx, int cz, (int X, int Z)? but = null)
     {
         var info = Table[kind];
         var sand = Sand(s);
         var bare = 0;
-        var machines = Orders.Units(s).ToList();                             // a machine standing on a square: not there (Object_GetByPackedTile)
+        var machines = Orders.Units(s).Where(u => but is not var (bx, bz) || u.X != bx || u.Z != bz).ToList();   // a machine standing on a square: not there (Object_GetByPackedTile) - but for the builder setting up
         if (kind is not (Kind.Slab or Kind.Slab4) && machines.Any(u => u.X >> 9 >= cx && u.X >> 9 < cx + info.W && u.Z >> 9 >= cz && u.Z >> 9 < cz + info.H)) return 0;
         for (var dz = 0; dz < info.H; dz++)
             for (var dx = 0; dx < info.W; dx++)
@@ -191,6 +195,36 @@ public static class Structures
         rec[0x0F] = (byte)(side << 7);
         StartState.StoreRecord(s.Grid, s.Overflow, rec);
         return b;
+    }
+
+    /// <summary>A builder at the end of its drive sets up: where a construction yard may stand with it in the middle, the
+    /// builder goes and the yard stands there, whole (Dune II's MCV deploying). Null when done, else why not.</summary>
+    public static string? Deploy(WorldState s, Entity e, int side)
+    {
+        int x = e.UW(0x4A), z = e.UW(0x4E), cx = (x - Square / 2) >> 9, cz = (z - Square / 2) >> 9;
+        if (Valid(s, side, Kind.Yard, cx, cz, (x, z)) == 0) return "The builder needs open rock to set up";
+        e.B[0] = 0;                                                          // the machine is the yard now
+        Put(s, side, Kind.Yard, cx, cz, Table[Kind.Yard].HitPoints);
+        return null;
+    }
+
+    public const int RepairReach = 900, RepairStep = 4;                      // a machine this near the bay's middle gains this a building step, a credit each
+
+    /// <summary>The repair bays, each building step (OURS; Dune II's units drive in and are held): every machine of the
+    /// side's within RepairReach of a bay's middle, under its unit's own hit points, gains RepairStep for one credit.
+    /// No credit, no repair. Men are not mended.</summary>
+    static void Repairs(WorldState s)
+    {
+        foreach (var bay in s.Structures.Where(b => b.Kind == Kind.Repair))
+            foreach (var u in Orders.Units(s, bay.Side))
+            {
+                if (ExtraKinds.IsOnFoot(u.Type) || Off(u.X, u.Z, bay.X, bay.Z) > RepairReach) continue;
+                var bank = s.PlayerAt(bay.Side);
+                int full = Unit(u.Type).HitPoints, now = Orders.HitPointsOf(s, u);
+                if (now <= 0 || now >= full || bank.SpiceBank < 1) continue;
+                bank.SpiceBank--;
+                Orders.Hurt(s, u, -Math.Min(RepairStep, full - now));
+            }
     }
 
     /// <summary>The valid squares for this kind nearest the side's yard, in rings.</summary>
@@ -328,6 +362,7 @@ public static class Structures
             else { Deliver(s, b, b.Item); (b.Building, b.Paid) = (false, 0); }
         }
         for (var side = 0; side < s.Sides; side++) EnsureHarvester(s, side);
+        Repairs(s);
         if (s.Winner < 0 && s.Sortie is { Quota: > 0 } goal && s.PlayerAt(0).SpiceBank >= goal.Quota)   // a mission's goal: the credits brought in
         {
             (s.Winner, s.WonAt) = (0, s.BlankCount);

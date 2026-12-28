@@ -31,9 +31,12 @@ public sealed class SandZone
     {
         d.Kind.CopyTo(Kind, 0);
         Array.Fill(SeaSteps, int.MaxValue);
-        OnPlateau = true;
+        OnPlateau = Mission = true;
         (Plateau, Plateau2) = (d.Bases[0], d.Bases[1]);
     }
+
+    /// <summary>A mission's desert (the spice is planted as Dune II's fields, Spice.Plant).</summary>
+    public bool Mission;
 
     public SandZone(Terrain t)
     {

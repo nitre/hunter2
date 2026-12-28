@@ -11,6 +11,8 @@ public static class Spice
 {
     /// <summary>Fields a face, flowers a field (first picks, to tune), and how far a field's flowers lie from its middle.</summary>
     public const int Fields = 10, PerField = 14, Spread = 1400;
+    /// <summary>A mission's field: Dune II's circle, in squares.</summary>
+    public const int CircleRadius = 5;
 
     /// <summary>The sand face's harvest records: the spice fields and the harvester (16-byte map records, as Fill's).</summary>
     public static List<byte[]> Plant(SandZone zone, Ground ground, int seed, int edgeToWorld, byte[] main, bool duel = false)
@@ -34,11 +36,29 @@ public static class Spice
             int cx = rng.Next(4096, Faces.Width - 4096), cz = rng.Next(4096, Faces.Width - 4096);
             if (!Open(cx, cz) || !Free(cx, cz, 6 * 512)) continue;
             f++;
-            Field(cx, cz);
+            Sown(cx, cz);
         }
         return recs;
 
-        void Field(int cx, int cz)
+        // A MISSION'S FIELD, Dune II's (map.c Map_FillCircleWithSpice, radius 5): a specimen on every sand square nearer the
+        // middle than CircleRadius - its distance the longer of the two ways plus half the shorter (tile.c
+        // Tile_GetDistance) - and on half the squares at just that distance. A specimen pays what a thin spice square does
+        // (Refinery.PerSpecimen)
+        void Circle(int cx, int cz)
+        {
+            for (var dr = -CircleRadius; dr <= CircleRadius; dr++)
+                for (var dc = -CircleRadius; dc <= CircleRadius; dc++)
+                {
+                    var far = Math.Max(Math.Abs(dc), Math.Abs(dr)) + Math.Min(Math.Abs(dc), Math.Abs(dr)) / 2;
+                    if (far > CircleRadius || far == CircleRadius && rng.Next(2) == 0) continue;
+                    int x = ((cx >> 9) + dc) * 512 + 256 + rng.Next(-90, 91), z = ((cz >> 9) + dr) * 512 + 256 + rng.Next(-90, 91);
+                    if ((uint)x >= Faces.Width || (uint)z >= Faces.Width || !zone.IsSand(x, z) || !Free(x, z, 300)) continue;
+                    recs.Add(Record(ExtraKinds.SpiceFlower, x, ground.Height((ushort)x, (ushort)z), z, energy: 2, fuel: 0, heading: 0));
+                    placed.Add((x, z));
+                }
+        }
+
+        void Sown(int cx, int cz)
         {
             for (int k = 0, misses = 0; k < PerField && misses < 60;)
             {
@@ -90,8 +110,15 @@ public static class Spice
                 }
                 return null;
             }
+            // A MISSION: a field beside each base first - the open sand nearest it (Dune II's scenarios: spice within 3 squares
+            // of a building of the computer's in all 66, within 9 of the player's)
+            if (zone.Mission)
+                foreach (var b in bases)
+                    if (NearStart(zone, b, Open) is (>= 0, _) near) Circle(near.X, near.Z);
             // the command game: Dune II's missions have 15 spice fields each (research/dune2/README.md) - seven pairs and one
-            var pairs = zone.OnPlateau ? 7 : Fields / 2;
+            // (a mission: six pairs and one, with the two by the bases)
+            var pairs = zone.Mission ? 6 : zone.OnPlateau ? 7 : Fields / 2;
+            void Field(int cx, int cz) { if (zone.Mission) Circle(cx, cz); else Sown(cx, cz); }
             for (int f = 0, tries = 0; f < pairs && tries < 100; tries++)
             {
                 if (Spot(0, -1) is not var (ax, az)) break;

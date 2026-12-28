@@ -286,7 +286,9 @@ public static class Orders
             switch (Drive(s, e, o, ticks, (o.X, o.Z), TakeReach))
             {
                 case Went.NoWay: Tell(s, o, $"Your {name} finds no way there"); return false;
-                case Went.There: return false;
+                case Went.There:
+                    if (o.Type == ExtraKinds.Builder) Tell(s, o, Structures.Deploy(s, e, o.Owner) ?? "A construction yard is set up");   // the builder sets up where it was sent
+                    return false;
                 default: return true;
             }
         if (o.Doing == Doing.Going)                                          // a harvest: out to the field
@@ -491,6 +493,16 @@ public static class Orders
         }
     }
 
+    /// <summary>A machine's hit points, wherever it is kept; 0: not found.</summary>
+    public static int HitPointsOf(WorldState s, Unit u)
+    {
+        foreach (var e in s.Entities.All)
+            if (Free(s, e) && e.W(4) == u.Type && e.UW(0x4A) == u.X && e.UW(0x4E) == u.Z) return e.W(0x2A);
+        foreach (var (rec, at, _) in Stored(s))
+            if (TypeOf(s, rec, at) == u.Type && PlaceOf(rec, at) == (u.X, u.Z)) return (short)(rec[at + 4] << 8 | rec[at + 5]);
+        return 0;
+    }
+
     /// <summary>Every specimen's place.</summary>
     public static List<(int X, int Z)> Specimens(WorldState s) => [.. Flowers(s)];
 
@@ -551,14 +563,17 @@ public static class Orders
 
     /// <summary>The squares a way keeps off: a mission's mountain (Desert.Shun) and, in the command game, every square a
     /// building stands on - but not the square the goal is in (a building to fire at, a place by the refinery). The way
-    /// finder knows only the ground; led straight through its own base a harvester stood against a building for good.</summary>
-    static Func<int, int, bool>? Keep(WorldState s, (int X, int Z) goal)
+    /// finder knows only the ground; led straight through its own base a harvester stood against a building for good.
+    /// Nor the building the unit stands on (from): it came onto the refinery's squares by any side and leaves by any -
+    /// unloading on the side of a yard closed in by later buildings, a harvester had no way out for the rest of the game.</summary>
+    static Func<int, int, bool>? Keep(WorldState s, (int X, int Z) goal, (int X, int Z) from)
     {
         var shun = Desert.Shun(s);
         if (!s.Commander || s.Structures.Count == 0) return shun;
         var built = new HashSet<(int, int)>();
         foreach (var b in s.Structures)
         {
+            if (b.Covers(from.X >> 9, from.Z >> 9)) continue;                // the building it stands on: off it by any side
             if (b.Covers(goal.X >> 9, goal.Z >> 9)) continue;                // the building the goal is at: come at it from any side (kept off
             for (var dz = 0; dz < b.Info.H; dz++)                            // all but the goal's own square, every unit went round to that one
                 for (var dx = 0; dx < b.Info.W; dx++) built.Add((b.Cx + dx, b.Cz + dz));   // square's side and queued there)
@@ -598,7 +613,7 @@ public static class Orders
         if (Off(x, z, goal.X, goal.Z) <= reach) { (o.Way, o.Round) = (null, null); return Went.There; }
         if (o.Way is null || o.Leg != goal)
         {
-            var keep = Keep(s, goal);                                        // round the mountain (a mission) and the buildings
+            var keep = Keep(s, goal, (x, z));                                // round the mountain (a mission) and the buildings
             if (Desert.Shun(s)?.Invoke(x, z) == true)                        // it stands on mountain (it went for a foe on the mountain's edge), where no way starts:
             {                                                                // first straight to the nearest square that is not, then the way from there
                 if (FreeNear(s, x, z) is var (ex, ez) && Navigate.Way(s, ex, ez, goal.X, goal.Z, avoid: keep) is { } on) o.Way = [(ex, ez), .. on];

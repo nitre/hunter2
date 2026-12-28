@@ -7,14 +7,30 @@ namespace Hunter;
 public static partial class DuneModels
 {
     /// <summary>The buildings, in the order they follow the knocker in Own (rules ExtraKinds.OwnIndex).</summary>
-    static readonly string[] BaseNames = ["yard", "windtrap", "silo", "barracks", "lightfactory", "heavyfactory", "hitech", "turret", "rocketturret", "outpost", "wall"];
+    static readonly string[] BaseNames = ["yard", "windtrap", "silo", "barracks", "lightfactory", "heavyfactory", "hitech", "turret", "rocketturret", "outpost", "wall", "repair"];
 
     static Shape? BaseShape(string name, Colours c) => name switch
     {
         "yard" => YardShape(c), "windtrap" => WindtrapShape(c), "silo" => SiloShape(c), "barracks" => BarracksShape(c),
         "lightfactory" => LightFactoryShape(c), "heavyfactory" => HeavyFactoryShape(c), "hitech" => HiTechShape(c),
-        "turret" => TurretShape(c), "rocketturret" => RocketTurretShape(c), "outpost" => OutpostShape(c), "wall" => WallShape(c), _ => null,
+        "turret" => TurretShape(c), "rocketturret" => RocketTurretShape(c), "outpost" => OutpostShape(c), "wall" => WallShape(c), "repair" => RepairShape(c), _ => null,
     };
+
+    /// <summary>THE REPAIR BAY: a long apron with an open bay in its middle - two side walls and a roof beam across them - a
+    /// workshop block at one end and a gantry arm over the bay.</summary>
+    static Shape RepairShape(Colours c)
+    {
+        var s = new Shape(c.Under);
+        s.Box(-1450, 1450, 0, 40, -920, 920, c.Dark, c.Deep, bottom: c.Dark);
+        s.Box(-420, -340, 40, 420, -700, 700, c.Side, c.Deep, bottom: c.Dark);
+        s.Box(340, 420, 40, 420, -700, 700, c.Side, c.Deep, bottom: c.Dark);
+        s.Box(-420, 420, 420, 500, -700, -420, c.Light, c.Side, bottom: c.Dark);
+        s.Box(-1340, -620, 40, 340, -640, 640, c.Top, c.Side, bottom: c.Dark);
+        s.Box(-1260, -700, 340, 400, -560, 560, c.Light, c.Side, bottom: c.Dark);
+        s.Drum(980, 420, [(60, 40), (50, 620)], 6, c.Metal, c.Dark, bottom: c.Dark);
+        s.Box(120, 1020, 580, 640, 380, 460, c.Light, c.Metal, bottom: c.Dark);
+        return s;
+    }
 
     /// <summary>THE WALL: a plain block filling its square, a lighter cap on it; walls side by side read as one run.</summary>
     static Shape WallShape(Colours c)

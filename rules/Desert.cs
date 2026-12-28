@@ -16,7 +16,10 @@ namespace Hunter.Rules;
 public sealed class Desert
 {
     public const int Side = 64, First = (Terrain.Size - Side) / 2;      // the desert's squares: map cells First..First + Side - 1
-    public const int MountainShare = 5, RockShare = 26, DuneShare = 20;  // of a hundred squares; dunes of the hundred left
+    // of a hundred squares; dunes of the hundred left. Mountain as Dune II's maps have it: 2.8 in a hundred squares at
+    // the most over its 66 scenarios, under 1 in most (five, our first pick, put more on the straight line between
+    // the bases than any of them has); the three squares taken off it are rock
+    public const int MountainShare = 2, RockShare = 29, DuneShare = 20;
     public const int ShelfRadius = 7;
     public const int SandLevel = 40, DuneRise = 8, RockRise = 10, MountainRise = 34, WallHeight = 110;
 
@@ -143,7 +146,8 @@ public sealed class Desert
 /// Mission three brings the heavy factory and its first tank, the bruiser, to both sides, a harvester to buy, and no
 /// goal in credits: only their base. Mission four brings the rocketeer and the rocket turret, two of them standing in
 /// the computer's base from the start. Mission five brings the lobber and the first worm; mission
-/// six the mauler, the hi-tech factory with its wing, and two worms; mission seven the flapper (Raid) and the wall.
+/// six the mauler, the hi-tech factory with its wing, and two worms; mission seven the flapper (Raid) and the wall;
+/// mission eight the builder (a yard on tracks, Structures.Deploy) and the repair bay.
 /// THE BRIEFING (Brief): our own words, five lines of the command
 /// panel's readout, shown as the mission starts.</summary>
 public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C, int R) Theirs, int Money, int RivalMoney,
@@ -151,7 +155,7 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
 {
     public static readonly Mission[] All =
     [
-        new("The Salt Pan", 0x5A17, (13, 50), (50, 13), 1000, 800,
+        new("The Salt Pan", 0x5A17, (13, 51), (50, 13), 1000, 800,
             [Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks],
             [ExtraKinds.Rifleman],
             [Structures.Kind.Slab, Structures.Kind.Slab4, Structures.Kind.Windtrap, Structures.Kind.Refinery, Structures.Kind.Silo, Structures.Kind.Outpost, Structures.Kind.Barracks],
@@ -159,7 +163,7 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             Worms: 0, RivalUnits: 4, Quota: 3000,
             Brief: ["THE SALT PAN", "Bring in 3000 credits. A refinery holds 1005:", "build spice silos to hold the rest.",
                 "Their riflemen will come for your base. Train", "your own at a barracks. Any key to begin."]),
-        new("The Narrows", 0x2B0E, (12, 14), (51, 49), 1200, 1000,
+        new("The Narrows", 0x2B0E, (12, 14), (51, 48), 1200, 1000,
             [Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory],
             [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod],
             [Structures.Kind.Slab, Structures.Kind.Slab4, Structures.Kind.Windtrap, Structures.Kind.Refinery, Structures.Kind.Silo, Structures.Kind.Outpost, Structures.Kind.Barracks,
@@ -193,7 +197,7 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             RivalForce: [ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             Brief: ["THE ROCKET LINE", "Their base stands behind rocket turrets that", "reach further than your tanks. Gather your",
                 "force first, break the turrets together, then", "take the base. Any key to begin."]),
-        new("Wormsign", 0x64A9, (9, 10), (54, 53), 3200, 1000,
+        new("Wormsign", 0x64A9, (9, 10), (54, 54), 3200, 1000,
             [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory, Structures.Kind.HeavyFactory,
                 Structures.Kind.Turret, Structures.Kind.RocketTurret, Structures.Kind.RocketTurret],
             [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber],
@@ -233,6 +237,21 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             RivalForce: [ExtraKinds.Mauler, ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             Brief: ["THE OPEN SKY", "Flappers fly on their own and strike what is", "nearest. Only rocket turrets bring one down.",
                 "Walls shut a gap; nothing drives through one.", "Break their base. Any key to begin."]),
+        new("The Second Base", 0x51D8, (10, 12), (53, 51), 3500, 1000,
+            [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory,
+                Structures.Kind.HeavyFactory, Structures.Kind.HiTech, Structures.Kind.Turret, Structures.Kind.RocketTurret],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber, ExtraKinds.Mauler,
+                ExtraKinds.Flapper],
+            [Structures.Kind.Slab4, Structures.Kind.Windtrap, Structures.Kind.Refinery, Structures.Kind.Silo, Structures.Kind.Outpost, Structures.Kind.Barracks,
+                Structures.Kind.LightFactory, Structures.Kind.HeavyFactory, Structures.Kind.HiTech, Structures.Kind.Turret, Structures.Kind.RocketTurret, Structures.Kind.Wall,
+                Structures.Kind.Repair],
+            [ExtraKinds.Rifleman, ExtraKinds.BazookaMan, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Harvester, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Lobber,
+                ExtraKinds.Mauler, ExtraKinds.Builder, ExtraKinds.Wing, ExtraKinds.Flapper],
+            Worms: 1, RivalUnits: 4, Quota: 0, RivalWaits: 26000,
+            Force: [ExtraKinds.Mauler, ExtraKinds.Bruiser, ExtraKinds.Bruiser, ExtraKinds.Lobber, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan, ExtraKinds.Builder],
+            RivalForce: [ExtraKinds.Mauler, ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
+            Brief: ["THE SECOND BASE", "A builder is a yard on tracks: send it to open", "rock and it sets up where it stops. A repair",
+                "bay mends the machines parked beside it, a", "credit a step. Break their base. Any key."]),
     ];
 
     /// <summary>Mission n (1 the first); null: none, the sand island's own game.</summary>
