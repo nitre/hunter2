@@ -192,6 +192,9 @@ public sealed class WorldState
     public readonly List<Structures.Built> Structures = [];
     public readonly HashSet<(int X, int Z)> Slabs = [];
     public readonly Dictionary<(int X, int Z), int> SlabSide = [];
+    /// <summary>The command game's spice: how much lies on each square (row x 128 + column) - 0 none, 1 thin, 2 thick (Spice.On).
+    /// Empty in every other game, whose spice is flowers, things of the map.</summary>
+    public byte[] SpiceOn = [];
     public int StructureClock;
     /// <summary>Passes to the sides' next house tick and next power bill (Structures.House), and the player's credits kept
     /// with no storage for them: the mission's starting credits, till his storage passes them (Dune II's
@@ -597,6 +600,7 @@ public static class StartState
             Trig = new Trig(d.Sinfile), Data = d, Models = d.Models,     // one per session: StartDebris rewrites model 0
             Channels = new Channels(d.Main, d.Soundfile),
         };
+        if (s.Commander) s.SpiceOn = new byte[Terrain.Size * Terrain.Size];
         // (FINER GROUND): a new game with the setting, or a load of a game that had it,
         // grows the fine store from the world's seed (the same store every time); before the fill, which stands
         // things on the height the game will use. finerGround 0 and no spec in the save = the original's ground.

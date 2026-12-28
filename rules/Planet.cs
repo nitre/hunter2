@@ -123,7 +123,7 @@ public sealed partial class Planet
                     StartState.StoreRecord(face.Grid, face.Overflow, rec);  // (no starts to keep clear; never the wild)
             if (face.Sand is { } sand)                                      // THE SAND ZONE's harvest: spice fields and a harvester (Spice)
                 foreach (var rec in Spice.Plant(sand, ground, s.Sortie?.Seed ?? seed, Spice.EdgeTo(i, WorldFace), d.Main, s.Sides > 1))
-                    StartState.StoreRecord(face.Grid, face.Overflow, rec);
+                    if (!Spice.Laid(s, rec)) StartState.StoreRecord(face.Grid, face.Overflow, rec);
             p.Faces[i] = face;
         }
         p.Stitch();

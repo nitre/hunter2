@@ -297,15 +297,17 @@ public static class Structures
     /// <summary>What the side can hold: its refineries' and silos' storage, 32000 at most (House_UpdateCreditsStorage).</summary>
     public static int Storage(WorldState s, int side) => Math.Min(32000, Of(s, side).Sum(b => b.Info.Storage));
 
-    /// <summary>A building's hit points now: its live record's, or its map record's.</summary>
+    /// <summary>This record is the building's.</summary>
+    static bool IsOf(WorldState s, Built b, byte[] rec, int at) =>
+        Orders.TypeOf(s, rec, at) == b.Info.Type && Orders.PlaceOf(rec, at) is var (x, z) && Off(x, z, b.X, b.Z) < 64;
+
+    /// <summary>A building's hit points now: its live record's, or its map record's, in the grid or in a full cell's list.</summary>
     public static int HitPoints(WorldState s, Built b)
     {
         foreach (var e in s.Entities.All)
             if (e.Alive && e.W(4) == b.Info.Type && Off(e.UW(0x4A), e.UW(0x4E), b.X, b.Z) < 64) return e.W(0x2A);
-        for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
-            if ((s.Grid[at] | s.Grid[at + 1]) != 0 && s.Grid[at] + ExtraKinds.TypeBase(s.Data.Main, s.Grid[at + 1]) == b.Info.Type
-                && Off(s.Grid[at + 6] << 8 | s.Grid[at + 7], s.Grid[at + 10] << 8 | s.Grid[at + 11], b.X, b.Z) < 64)
-                return (short)(s.Grid[at + 4] << 8 | s.Grid[at + 5]);
+        foreach (var (rec, at, _) in Orders.Stored(s))
+            if (IsOf(s, b, rec, at)) return (short)(rec[at + 4] << 8 | rec[at + 5]);
         return b.Info.HitPoints;
     }
 
@@ -506,13 +508,13 @@ public static class Structures
     {
         foreach (var e in s.Entities.All)
             if (e.Alive && e.W(4) == b.Info.Type && Off(e.UW(0x4A), e.UW(0x4E), b.X, b.Z) < 64) { e.SetW(0x2A, e.W(0x2A) > damage ? e.W(0x2A) - damage : -1); return; }
-        for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
+        foreach (var (rec, at, list) in Orders.Stored(s))
         {
-            if ((s.Grid[at] | s.Grid[at + 1]) == 0 || s.Grid[at] + ExtraKinds.TypeBase(s.Data.Main, s.Grid[at + 1]) != b.Info.Type
-                || Off(s.Grid[at + 6] << 8 | s.Grid[at + 7], s.Grid[at + 10] << 8 | s.Grid[at + 11], b.X, b.Z) >= 64) continue;
-            var hp = (short)(s.Grid[at + 4] << 8 | s.Grid[at + 5]) - damage;
-            if (hp > 0) { s.Grid[at + 4] = (byte)(hp >> 8); s.Grid[at + 5] = (byte)hp; return; }
-            s.Grid[at] = s.Grid[at + 1] = 0;
+            if (!IsOf(s, b, rec, at)) continue;
+            var hp = (short)(rec[at + 4] << 8 | rec[at + 5]) - damage;
+            if (hp > 0) { rec[at + 4] = (byte)(hp >> 8); rec[at + 5] = (byte)hp; return; }
+            rec[at] = rec[at + 1] = 0;
+            list?.Remove(rec);
             Hunter.Rules.Refinery.Say(s, $"{(b.Side == 0 ? "Your" : "Their")} {b.Info.Name.ToLowerInvariant()} is destroyed", 0);
             Gone(s, b);
             return;

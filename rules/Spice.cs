@@ -40,10 +40,10 @@ public static class Spice
         }
         return recs;
 
-        // A MISSION'S FIELD, Dune II's (map.c Map_FillCircleWithSpice, radius 5): a specimen on every sand square nearer the
+        // A MISSION'S FIELD, Dune II's (map.c Map_FillCircleWithSpice, radius 5): spice on every sand square nearer the
         // middle than CircleRadius - its distance the longer of the two ways plus half the shorter (tile.c
-        // Tile_GetDistance) - and on half the squares at just that distance. A specimen pays what a thin spice square does
-        // (Refinery.PerSpecimen)
+        // Tile_GetDistance) - and on half the squares at just that distance. Planted as records, each laid on its square
+        // as a level (Laid)
         void Circle(int cx, int cz)
         {
             for (var dr = -CircleRadius; dr <= CircleRadius; dr++)
@@ -235,6 +235,62 @@ public static class Spice
         return rec;
     }
 
+    /// <summary>THE COMMAND GAME: spice is no thing but an amount on a square, Dune II's three levels (map.c
+    /// Map_ChangeSpiceAmount): 0 bare, Thin, Thick. This is what lies on one.</summary>
+    public const int Thin = 1, Thick = 2;
+    public static int On(WorldState s, int cx, int cz) => (uint)cx < Terrain.Size && (uint)cz < Terrain.Size ? s.SpiceOn[cz * Terrain.Size + cx] : 0;
+
+    /// <summary>A level more on a square, Thick at the most; a level less.</summary>
+    static void Add(WorldState s, int cx, int cz) { if (On(s, cx, cz) < Thick) s.SpiceOn[cz * Terrain.Size + cx]++; }
+    public static void Take(WorldState s, int cx, int cz) { if (On(s, cx, cz) > 0) s.SpiceOn[cz * Terrain.Size + cx]--; }
+
+    /// <summary>The command game: a planted record that is spice is laid on its square as a level of it, and is no record.</summary>
+    internal static bool Laid(WorldState s, byte[] rec)
+    {
+        if (!s.Commander || (rec[0], rec[1]) != ExtraKinds.RecordKind(ExtraKinds.SpiceFlower)) return false;
+        Add(s, rec[6] >> 1, rec[10] >> 1);
+        return true;
+    }
+
+    /// <summary>The middles of the squares with spice, one with two levels twice.</summary>
+    public static IEnumerable<(int X, int Z)> Levels(WorldState s)
+    {
+        for (var i = 0; i < s.SpiceOn.Length; i++)
+            for (var k = 0; k < s.SpiceOn[i]; k++) yield return (Squares.Mid(i % Terrain.Size), Squares.Mid(i / Terrain.Size));
+    }
+
+    /// <summary>Dune II's search for spice round a square (map.c Map_SearchSpice): radius squares each way, and by the longer way
+    /// plus half the shorter one more at the most. Thick spice under ThickWithin squares off comes before thin; thick spice
+    /// further off is not looked at. Never a square something stands on, the searcher's own among them. Of several as near
+    /// the last, the rows gone through north to south and each west to east. skip: middles left out.</summary>
+    public static (int X, int Z)? Search(WorldState s, int cx, int cz, int radius, IReadOnlySet<(int, int)>? skip = null)
+    {
+        (int X, int Z)? thin = null, thick = null;
+        int thinAt = radius + 1, thickAt = radius + 1;
+        for (var z = cz + radius; z >= cz - radius; z--)
+            for (var x = cx - radius; x <= cx + radius; x++)
+            {
+                var on = On(s, x, z);
+                if (on == 0 || !Squares.Free(s, x, z)) continue;
+                var at = (Squares.Mid(x), Squares.Mid(z));
+                if (skip?.Contains(at) == true) continue;
+                int dx = Math.Abs(x - cx), dz = Math.Abs(z - cz), far = Math.Max(dx, dz) + Math.Min(dx, dz) / 2;
+                if (on == Thick && far < ThickWithin && far <= thickAt) (thick, thickAt) = (at, far);
+                if (on == Thin && far <= thinAt) (thin, thinAt) = (at, far);
+            }
+        return thickAt <= radius ? thick : thin;
+    }
+    const int ThickWithin = 4;
+
+    /// <summary>There is spice on a square nothing stands on, this many squares each way at the most.</summary>
+    public static bool Near(WorldState s, int cx, int cz, int radius)
+    {
+        for (var z = cz - radius; z <= cz + radius; z++)
+            for (var x = cx - radius; x <= cx + radius; x++)
+                if (On(s, x, z) > 0 && Squares.Free(s, x, z)) return true;
+        return false;
+    }
+
     public static bool IsFlower(Entity e) => e.Alive && e.W(4) == ExtraKinds.SpiceFlower;
 
     /// <summary>A touch with a spice flower (Collisions.Respond, before anything else it does). A harvester takes it -
@@ -244,7 +300,7 @@ public static class Spice
     {
         var (flower, other) = IsFlower(a) ? (a, b) : IsFlower(b) ? (b, a) : (null, null);
         if (flower is null) return false;
-        if (s.Commander || other!.W(4) != ExtraKinds.Harvester) return true;   // through it, as through any flower (the command game's harvester takes what it digs: Orders)
+        if (other!.W(4) != ExtraKinds.Harvester) return true;                // through it, as through any flower
         var slot = Array.IndexOf(s.Entities.All, other);
         var order = s.Orders.GetValueOrDefault(other);                       // one working by itself: its owner's lines, and none for each specimen
         var who = slot < s.Players ? slot : order?.Owner ?? 0;               // the one driving it reads the lines
@@ -255,7 +311,7 @@ public static class Spice
         }
         s.SpiceFullTold = -1;
         flower.B[0] = 0;
-        other.Load = Math.Min(Refinery.CapacityOf(s), other.Load + Refinery.Picked(s));
+        other.Load++;
         if (order is null) Refinery.Say(s, $"You have {other.Load} {Refinery.Stuff}", who);
         return true;
     }

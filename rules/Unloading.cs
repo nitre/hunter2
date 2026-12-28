@@ -93,10 +93,8 @@ public static class Unloading
         Refinery.Say(s, "The harvester inside is lost", b.Side);
     }
 
-    /// <summary>The spice nearest a building within SpiceWithin squares of it.</summary>
-    internal static (int X, int Z)? SpiceBy(WorldState s, Structures.Built b) =>
-        Orders.Specimens(s).Where(f => Shots.Far(f.X, f.Z, b.X, b.Z) <= SpiceWithin * Shots.Square)
-            .OrderBy(f => Shots.Far(f.X, f.Z, b.X, b.Z)).Cast<(int X, int Z)?>().FirstOrDefault();
+    /// <summary>The spice by a building, looked for SpiceWithin squares round its north-west square.</summary>
+    internal static (int X, int Z)? SpiceBy(WorldState s, Structures.Built b) => Spice.Search(s, b.Cx, b.Cz + b.Info.H - 1, SpiceWithin);
 
     /// <summary>It comes out empty and harvests again: from where it stands - or, flown home from a field with spice still by
     /// it, with a wing to take it, back at that field. False: no room beside the refinery, or no free slot for its record.</summary>
@@ -109,9 +107,8 @@ public static class Unloading
         rec[0x0E] = (byte)c.Rounds;
         rec[0x0F] = (byte)(b.Side << 7);
         if (StartState.SpawnRecord(s, rec, 0) is not { } e) return false;
-        if (o.Field is var (fx, fz) && s.Wings[o.Owner] is not null) (o.X, o.Z, o.There) = (fx, fz, false);
-        else (o.X, o.Z, o.There) = (x, z, true);
-        (o.Kind, o.Doing, o.LastX, o.LastZ) = (Orders.Kind.Harvest, Orders.Doing.Going, x, z);
+        (o.X, o.Z) = o.Field is var (fx, fz) && s.Wings[o.Owner] is not null ? (fx, fz) : (x, z);
+        (o.Kind, o.Doing, o.There, o.LastX, o.LastZ) = (Orders.Kind.Harvest, Orders.Doing.Going, false, x, z);
         (o.Park, o.Field, o.Flower, o.Lift, o.Way, o.Round, o.Flown, o.Wait) = (null, null, null, null, null, null, false, 0);
         o.Skip.Clear();
         s.Orders[e] = o;

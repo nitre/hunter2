@@ -1963,7 +1963,6 @@ public partial class GameView : Node2D
         var t3 = System.Diagnostics.Stopwatch.GetTimestamp();
         var inside = play.DrawnInside;                                                   // what the game's last pass drew (the flag goes up before the fade)
         var shell = inside ? play.State.BuildingSlot : -1;
-        real3d.Gpu.SpiceOnGround = play.State.Commander;
         if (play.State.Planet is { } planet && planet.Current != shownFace)   // PLANET step 4: the card draws the face he is on
         {
             var f = planet.Faces[shownFace = planet.Current];
@@ -1999,7 +1998,7 @@ public partial class GameView : Node2D
         if (play.State.Commander && --spiceIn < 0)                           // the command game: the sand stained where spice lies, looked at again every SpiceEvery pictures
         {
             spiceIn = SpiceEvery;
-            real3d.Gpu.SetSpice([.. Hunter.Rules.Orders.Specimens(play.State).Select(f => (f.Z >> 9) * Terrain.Size + (f.X >> 9))]);
+            real3d.Gpu.SetSpice(play.State.SpiceOn);
         }
         if (scrRoad is not null && shownFace == ScrIsland.Face && play.State.Planet?.Faces[ScrIsland.Face].Ground.Road is { Bridge: { } moving } surface
             && surface.Road.Version != scrBridgeVersion)

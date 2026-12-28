@@ -111,11 +111,7 @@ public sealed partial class GpuWorld : Node3D
         var type = (int)entFloats[at + 4] << 8 | (int)entFloats[at + 5];
         if (type == Hunter.Rules.ExtraKinds.Harvester) entFloats[at + 0x25] = HarvesterModel;
         else if (Hunter.Rules.ExtraKinds.OwnIndex(type) is >= 0 and var own) entFloats[at + 0x25] = OwnModel + own;   // our own machines (DuneModels.Own's order)
-        else if (type == Hunter.Rules.ExtraKinds.SpiceFlower)
-        {
-            entFloats[at + 0x25] = SpiceModel;
-            if (SpiceOnGround) entFloats[at] = 0;                    // an empty row: not drawn
-        }
+        else if (type == Hunter.Rules.ExtraKinds.SpiceFlower) entFloats[at + 0x25] = SpiceModel;
     }
 
     /// <summary>A stored object's card model (its bytes at at): the extra types' own (ExtraKinds), else its +$25.</summary>
@@ -125,15 +121,8 @@ public sealed partial class GpuWorld : Node3D
         var type = b[at + 4] << 8 | b[at + 5];
         if (type == Hunter.Rules.ExtraKinds.Harvester) b[at + 0x25] = (byte)HarvesterModel;
         else if (Hunter.Rules.ExtraKinds.OwnIndex(type) is >= 0 and var own) b[at + 0x25] = (byte)(OwnModel + own);
-        else if (type == Hunter.Rules.ExtraKinds.SpiceFlower)
-        {
-            b[at + 0x25] = (byte)SpiceModel;
-            if (SpiceOnGround) b[at] = 0;
-        }
+        else if (type == Hunter.Rules.ExtraKinds.SpiceFlower) b[at + 0x25] = (byte)SpiceModel;
     }
-
-    /// <summary>THE COMMAND GAME: spice is drawn as stained sand (SetSpice), its flowers not drawn.</summary>
-    public bool SpiceOnGround;
 
     /// <summary>STUNTIN': the racer (RacingKit), -1 without the planet; drawn for the live rows in RacerRows that hold the car.</summary>
     public int RacerModel { get; }
@@ -1165,17 +1154,18 @@ public sealed partial class GpuWorld : Node3D
     }
 
     byte[]? faceTypes;                                            // the face's cell types as SetGround sent them
-    HashSet<int>? spiceSent;                                      // the squares stained in the texture now
+    byte[]? spiceSent;                                            // the spice stained in the texture now
 
-    /// <summary>THE COMMAND GAME: the squares spice lies on (row x 128 + column) take the spice tag, 13, over their sand
-    /// (ground_bands.gdshaderinc spice_word); the rest are the face's own. Sent only when the squares change.</summary>
-    public void SetSpice(HashSet<int> squares)
+    /// <summary>THE COMMAND GAME: the squares spice lies on take a spice tag over their sand, 13 where it is thin and 14
+    /// where it is thick (ground_bands.gdshaderinc spice_word); the rest are the face's own. on: how much lies on each
+    /// square (WorldState.SpiceOn). Sent only when it changes.</summary>
+    public void SetSpice(byte[] on)
     {
-        if (faceTypes is null || spiceSent is not null && spiceSent.SetEquals(squares)) return;
+        if (faceTypes is null || spiceSent is not null && spiceSent.AsSpan().SequenceEqual(on)) return;
         var types = (byte[])faceTypes.Clone();
-        foreach (var i in squares)
-            if ((types[i] & 15) is 11 or 12) types[i] = (byte)(types[i] & 0xF0 | 13);
-        spiceSent = squares;
+        for (var i = 0; i < types.Length; i++)
+            if (on[i] > 0 && (types[i] & 15) is 11 or 12) types[i] = (byte)(types[i] & 0xF0 | (on[i] > Hunter.Rules.Spice.Thin ? 14 : 13));
+        spiceSent = (byte[])on.Clone();
         typesTex.Update(Bytes(128, 128, types).GetImage());
     }
 

@@ -67,18 +67,21 @@ int band_tag64(sampler2D types, int x, int z, int tag) {
           + (band_tag_at(types, c0, r0 + 1, tag) * (512 - fx) + band_tag_at(types, c0 + 1, r0 + 1, tag) * fx) * fz) / (512 * 512);
 }
 const int DUNE_COLOUR = 0xEC8;                    // dunes: paler and yellower than the sand's keys
-// THE COMMAND GAME's spice (cell colour 13, GpuWorld.SetSpice): the sand stained orange-brown, its edge ragged, with darker
-// and lighter grains SPICE_GRAIN world units across
+// THE COMMAND GAME's spice (cell colours 13 thin and 14 thick, GpuWorld.SetSpice): the sand stained orange-brown, its edge
+// ragged, with darker and lighter grains SPICE_GRAIN world units across; thick spice a deeper, redder brown, ragged
+// against the thin the same way
 const int SPICE_COLOUR = 0xB62, SPICE_DARK = 0x951, SPICE_LIGHT = 0xD84, SPICE_GRAIN = 48;
+const int THICK_COLOUR = 0x941, THICK_DARK = 0x730, THICK_LIGHT = 0xB62;
 int spice_word(sampler2D types, int word, int x, int z) {
-    int near = band_tag64(types, x, z, 13);
+    int thick = band_tag64(types, x, z, 14), near = band_tag64(types, x, z, 13) + thick;
     if (near == 0) return word;
     uint n = uint(x / SPICE_GRAIN) * 73856093u ^ uint(z / SPICE_GRAIN) * 19349663u;
     n = (n ^ (n >> 13u)) * 1274126177u;
     n ^= n >> 16u;
-    int grain = int(n & 63u);
-    int colour = grain < 9 ? SPICE_DARK : grain > 56 ? SPICE_LIGHT : SPICE_COLOUR;
-    return band_mix(word, colour, clamp((near * 2 - 32 + int((n >> 8u) & 31u) - 16) * 4 / 64, 0, 4), 4);
+    int grain = int(n & 63u), ragged = int((n >> 8u) & 31u) - 16;
+    bool deep = thick + ragged > 32;
+    int colour = grain < 9 ? (deep ? THICK_DARK : SPICE_DARK) : grain > 56 ? (deep ? THICK_LIGHT : SPICE_LIGHT) : (deep ? THICK_COLOUR : SPICE_COLOUR);
+    return band_mix(word, colour, clamp((near * 2 - 32 + ragged) * 4 / 64, 0, 4), 4);
 }
 const int MOUNTAIN_COLOUR = 0x766;                // a mountain's top: greyer than the rock's keys (its sides are the steep-side grey)
 
