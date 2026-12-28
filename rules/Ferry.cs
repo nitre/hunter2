@@ -16,12 +16,16 @@ namespace Hunter.Rules;
 /// - THE WING IS NO MAP THING: its record has no kind word (+$02 = 0, as a shot's), so the map screen, a save or a quit
 ///   free it and never store it; the next pass makes it again where it was. What it carries is stored on the ground
 ///   under it (Objects.WriteBack), and is taken up again when its order finds it.
+/// - THE COMMAND GAME: it sets a harvester down on the middle of a free square, or on the refinery kept for it (Squares);
+///   a square taken meanwhile, the free one nearest it.
 /// Not saved: after a load there is no wing till a harvester is sent to harvest again.</summary>
 public static class Ferry
 {
     public const double Pace = 3.03 * 200 / 20;   // world units a blank
     public const int Far = 2500;                  // a leg longer than this is flown
-    public const int High = 600, Hook = 150;      // it flies this far over the ground; what it carries hangs this far under it
+    public const int High = 600;                  // it flies this far over the ground
+    /// <summary>What it carries hangs this far under it: a harvester's height, as each game draws one (UnitSize).</summary>
+    static int Hook(WorldState s) => s.Commander ? 360 : 150;
     public const int Climb = 10;                  // height a blank, up or down
     const int Over = 40;                          // it is over a place within this
 
@@ -42,12 +46,16 @@ public static class Ferry
     static int Off(double x, double z, double tx, double tz) => (int)Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
     static int Ground(WorldState s, double x, double z) => s.Ground.Height((ushort)Math.Clamp(x, 0, 65535), (ushort)Math.Clamp(z, 0, 65535));
 
+    /// <summary>This record on the map is what a wing carries, put there under it (Objects.WriteBack) till its order finds it.</summary>
+    internal static bool Loaded(WorldState s, int type, int side, int x, int z) => type == ExtraKinds.Harvester && s.Wings.Any(w =>
+        w is { Held: { } load } && w.Owner == side && !(load.Alive && load.W(4) == type && load.Flag(21)) && Off(w.X, w.Z, x, z) <= 2 * Over);
+
     /// <summary>A harvester about to go to dest: true when the wing takes (or is taking) it there, so it must not drive.</summary>
     public static bool Wanted(WorldState s, Entity e, Orders.Order o, (int X, int Z) dest)
     {
         if (o.Carried) return true;
         if (s.Wings[o.Owner] is not { E: { Alive: true } } || Off(e.UW(0x4A), e.UW(0x4E), dest.X, dest.Z) <= Far) { o.Lift = null; return false; }
-        o.Lift = dest;
+        o.Lift = s.Commander ? (Squares.Mid(dest.X >> 9), Squares.Mid(dest.Z >> 9)) : dest;
         e.SetW(0x3E, 0); e.B[0x18] = 0;
         return true;
     }
@@ -76,11 +84,23 @@ public static class Ferry
             if (w.Job is { } job && Of(job) is { } still) w.Held = still;    // its order's record (the same, or woken again from the map)
             else if (had.Alive && had.W(4) == ExtraKinds.Harvester && had.Flag(21) && Off(had.UW(0x4A), had.UW(0x4E), w.X, w.Z) <= 2 * Over)
             {                                                                // its order is gone or another's taken its place: set down
+                var lost = w.Job is not null;                                // (this pass; with no order at all it comes here every pass)
                 if (w.Job is { } old) (old.Carried, old.Lift) = (false, null);
                 w.Job = live.FirstOrDefault(p => p.E == had).O;
                 if (w.Job is { } now) now.Carried = true;
-                if (sand.At((int)w.X, (int)w.Z) != SandZone.Sea) w.To = ((int)w.X, (int)w.Z);
-                if (w.Doing is Doing.Up or Doing.Carry && w.To == ((int)w.X, (int)w.Z)) w.Doing = Doing.Lower;
+                if (s.Commander)                                             // the command game: on the free square nearest
+                {
+                    if (lost)
+                    {
+                        if (w.Doing == Doing.Lower) Squares.Changed(s);
+                        (w.To, w.Doing) = ((Squares.Mid((int)w.X >> 9), Squares.Mid((int)w.Z >> 9)), Doing.Carry);
+                    }
+                }
+                else
+                {
+                    if (sand.At((int)w.X, (int)w.Z) != SandZone.Sea) w.To = ((int)w.X, (int)w.Z);
+                    if (w.Doing is Doing.Up or Doing.Carry && w.To == ((int)w.X, (int)w.Z)) w.Doing = Doing.Lower;
+                }
             }
             else                                                             // it is gone: the map took it with no order, or it was wrecked
             {
@@ -120,7 +140,7 @@ public static class Ferry
                 break;
             case Doing.Down when target is not null:
                 (w.X, w.Z) = (target.UW(0x4A), target.UW(0x4E));
-                if (Height(target.W(0x4C) + Hook))
+                if (Height(target.W(0x4C) + Hook(s)))
                 {
                     (w.Held, w.Job!.Carried, w.To, w.Doing) = (target, true, w.Job.Lift ?? ((int)w.X, (int)w.Z), Doing.Up);
                 }
@@ -132,17 +152,23 @@ public static class Ferry
                 Height(cruise);
                 moving = true;
                 if (!Toward(w.To.X, w.To.Z)) break;
-                if (Taken(s, w) is { } beside) { w.To = beside; break; }
+                if (s.Commander && !(w.Job?.Dock is { Inside: null } dock && s.Structures.Contains(dock) && dock.Covers(w.To.X >> 9, w.To.Z >> 9)) && !Squares.Free(s, w.To.X >> 9, w.To.Z >> 9))
+                {                                                            // the command game: another is on that square
+                    w.To = Squares.Nearest(s, w.To.X, w.To.Z) ?? w.To;
+                    break;
+                }
                 (w.X, w.Z) = w.To;
                 w.Doing = Doing.Lower;
+                if (s.Commander) Squares.Changed(s);
                 break;
             case Doing.Lower when w.Held is { } down:
-                if (Height(Ground(s, w.X, w.Z) + Hook))                       // down: it stands on the ground again, the wing free
+                if (Height(Ground(s, w.X, w.Z) + Hook(s)))                      // down: it stands on the ground again, the wing free
                 {
                     Place(down, w.X, Ground(s, w.X, w.Z), w.Z, w.Heading, onGround: true);
                     down.SetL(6, down.Flags & ~(1 << 21));
                     if (w.Job is { } done) (done.Carried, done.Lift) = (false, null);
                     (w.Held, w.Job, w.Doing) = (null, null, Doing.Idle);
+                    if (s.Commander) Squares.Changed(s);
                 }
                 break;
             default: (w.Job, w.Doing) = (null, Doing.Idle); break;           // a state with nothing to act on
@@ -162,27 +188,12 @@ public static class Ferry
         }
         if (w.Held is { } load)                                              // what it carries hangs under it
         {
-            Place(load, w.X, w.Y - Hook, w.Z, w.Heading, onGround: false);
+            Place(load, w.X, w.Y - Hook(s), w.Z, w.Heading, onGround: false);
             load.SetW(0x74, Ground(s, w.X, w.Z));
             load.SetW(0x3E, 0);
             load.SetL(6, load.Flags | 1 << 21);
             s.FerryHeld.Add(load);
         }
-    }
-
-    /// <summary>THE COMMAND GAME: another unit stands where it is about to set its load down (two on one spot, an order for
-    /// one goes to the other): the nearest open square to that. Null: it is free, or it is the refinery it is taken into.</summary>
-    static (int X, int Z)? Taken(WorldState s, Wing w)
-    {
-        if (!s.Commander || w.Job?.Dock is not null) return null;
-        var units = Orders.Units(s).Where(u => w.Held is not { } e || u.X != e.UW(0x4A) || u.Z != e.UW(0x4E) || u.Type != e.W(4)).ToList();
-        if (!units.Any(u => Off(u.X, u.Z, w.To.X, w.To.Z) < 280)) return null;
-        int cx = w.To.X >> 9, cz = w.To.Z >> 9;
-        for (var ring = 1; ring <= 6; ring++)
-            for (var dz = -ring; dz <= ring; dz++)
-                for (var dx = -ring; dx <= ring; dx++)
-                    if (Math.Max(Math.Abs(dx), Math.Abs(dz)) == ring && Orders.Open(s, units, cx + dx, cz + dz)) return ((cx + dx) * 512 + 256, (cz + dz) * 512 + 256);
-        return null;
     }
 
     /// <summary>A record put at a place: where it was first (the in-between pictures read the step), then where it is.</summary>

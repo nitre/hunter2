@@ -124,24 +124,27 @@ public static class Structures
     public static void NewGame(WorldState s)
     {
         s.Structures.Clear(); s.Slabs.Clear();
+        // the fuller world's loose stones go from the map: units go from square to square and round none of them (Squares)
+        Clear(s, (rec, at) => rec[at] + ExtraKinds.TypeBase(s.Data.Main, rec[at + 1]) is Fill.Rock or Fill.Menhir);
         for (var side = 0; side < s.Sides; side++)
         {
             var (rx, rz) = Hunter.Rules.Refinery.Spot(s, side);
             var refinery = Table[Kind.Refinery];
-            if (s.Sortie is not null && side == 0)
+            if (s.Sortie is not null)
             {
-                // A MISSION'S PLAYER STARTS WITH A CONSTRUCTION YARD ONLY, as in every Dune II scenario file: the
-                // refinery planted by his start, and the harvester and runner set by it, go from the map. (A refinery with
-                // no windtrap left him short of power from the first house tick.)
-                bool Planted(byte[] rec, int at) => rec[at + 0x0F] >> 7 == 0
-                    && rec[at] + ExtraKinds.TypeBase(s.Data.Main, rec[at + 1]) is Hunter.Rules.Refinery.StoreType or ExtraKinds.Harvester or ExtraKinds.Runner
+                // A MISSION STARTS WITH WHAT ITS LISTS GIVE (Desert.Mission): the runner planted by each start goes from the
+                // map, and by the player's the refinery and its harvester too - he starts with a construction yard only, as
+                // in every Dune II scenario file. (A refinery with no windtrap left him short of power from the first house
+                // tick.)
+                var own = side;
+                bool Planted(byte[] rec, int at) => rec[at + 0x0F] >> 7 == own
+                    && rec[at] + ExtraKinds.TypeBase(s.Data.Main, rec[at + 1]) is var type
+                    && (type == ExtraKinds.Runner || own == 0 && type is Hunter.Rules.Refinery.StoreType or ExtraKinds.Harvester)
                     && Off(rec[at + 6] << 8 | rec[at + 7], rec[at + 10] << 8 | rec[at + 11], rx, rz) < 3000;
-                for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
-                    if ((s.Grid[at] | s.Grid[at + 1]) != 0 && Planted(s.Grid, at)) s.Grid[at] = s.Grid[at + 1] = 0;
-                foreach (var list in s.Overflow.Values) list.RemoveAll(rec => Planted(rec, 0));
+                Clear(s, Planted);
             }
-            else
-            s.Structures.Add(new Built { Kind = Kind.Refinery, Side = side, Cx = (rx - refinery.W * Square / 2 + Square / 2) >> 9, Cz = (rz - refinery.H * Square / 2 + Square / 2) >> 9, AtX = rx, AtZ = rz });
+            if (s.Sortie is null || side != 0)
+                s.Structures.Add(new Built { Kind = Kind.Refinery, Side = side, Cx = (rx - refinery.W * Square / 2 + Square / 2) >> 9, Cz = (rz - refinery.H * Square / 2 + Square / 2) >> 9, AtX = rx, AtZ = rz });
             var (bx, bz) = ShaiHulud.Base(Sand(s), side, true);
             // the yard: the free rock squares nearest the base, clear of what stands by the start
             var spot = (from ring in Enumerable.Range(2, 12) from a in Enumerable.Range(-ring, 2 * ring + 1)
@@ -152,21 +155,29 @@ public static class Structures
         }
     }
 
+    /// <summary>The map records this holds for go from the map.</summary>
+    static void Clear(WorldState s, Func<byte[], int, bool> goes)
+    {
+        for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
+            if ((s.Grid[at] | s.Grid[at + 1]) != 0 && goes(s.Grid, at)) s.Grid[at] = s.Grid[at + 1] = 0;
+        foreach (var list in s.Overflow.Values) list.RemoveAll(rec => goes(rec, 0));
+        Squares.Changed(s);
+    }
+
     /// <summary>Structure_IsValidBuildLocation: 0 it may not stand there; 1 it may, all on concrete; under 0: it may, that
-    /// many of its squares bare (each costs it hit points).</summary>
+    /// many of its squares bare (each costs it hit points). but: the square of the builder that sets up there.</summary>
     public static int Valid(WorldState s, int side, Kind kind, int cx, int cz, (int X, int Z)? but = null)
     {
         var info = Table[kind];
         var sand = Sand(s);
         var bare = 0;
-        var machines = Orders.Units(s).Where(u => but is not var (bx, bz) || u.X != bx || u.Z != bz).ToList();   // a machine standing on a square: not there (Object_GetByPackedTile) - but for the builder setting up
-        if (kind is not (Kind.Slab or Kind.Slab4) && machines.Any(u => u.X >> 9 >= cx && u.X >> 9 < cx + info.W && u.Z >> 9 >= cz && u.Z >> 9 < cz + info.H)) return 0;
         for (var dz = 0; dz < info.H; dz++)
             for (var dx = 0; dx < info.W; dx++)
             {
                 int x = cx + dx, z = cz + dz;
                 if ((uint)x >= Terrain.Size || (uint)z >= Terrain.Size || sand.Kind[z * Terrain.Size + x] != SandZone.Rock) return 0;
                 if (s.Structures.Any(b => b.Covers(x, z))) return 0;
+                if (kind is not (Kind.Slab or Kind.Slab4) && but != (x, z) && Squares.Held(s, x, z)) return 0;   // a unit is there (Object_GetByPackedTile)
                 if (kind is Kind.Slab or Kind.Slab4 ? s.Slabs.Contains((x, z)) : false) return 0;
                 if (!s.Slabs.Contains((x, z))) bare++;
             }
@@ -183,9 +194,10 @@ public static class Structures
             if (!beside) return 0;
         }
         if (kind is not (Kind.Slab or Kind.Slab4))                           // OURS: not where it would wall a machine or a man in. From
-            foreach (var u in machines)                                      // each one standing by it, the free squares it could still
+            foreach (var u in Orders.Units(s))                               // each one standing by it, the free squares it could still
             {                                                                // get to (four ways, no building, no mountain) must number
                 int ux = u.X >> 9, uz = u.Z >> 9;                            // OpenSquares at least: a base built tight round its first
+                if (but == (ux, uz)) continue;
                 if (ux < cx - 2 || ux > cx + info.W + 1 || uz < cz - 2 || uz > cz + info.H + 1) continue;   // units left them shut in for the game
                 bool Shut(int x, int z) => (uint)x >= Terrain.Size || (uint)z >= Terrain.Size || sand.Kind[z * Terrain.Size + x] == SandZone.Mountain
                     || x >= cx && x < cx + info.W && z >= cz && z < cz + info.H || s.Structures.Any(b => b.Covers(x, z));
@@ -207,34 +219,40 @@ public static class Structures
     {
         var b = new Built { Kind = kind, Side = side, Cx = cx, Cz = cz };
         s.Structures.Add(b);
+        Squares.Changed(s);
         var rec = Spice.Record(b.Info.Type, b.X, s.Ground.Height((ushort)b.X, (ushort)b.Z), b.Z, hitPoints, fuel: 0, heading: 0, s.Data.Main);
         rec[0x0F] = (byte)(side << 7);
         StartState.StoreRecord(s.Grid, s.Overflow, rec);
         return b;
     }
 
-    /// <summary>A builder at the end of its drive sets up: where a construction yard may stand with it in the middle, the
-    /// builder goes and the yard stands there, whole (Dune II's MCV deploying). Null when done, else why not.</summary>
+    /// <summary>A builder at the end of its drive sets up: it goes, and a construction yard stands there whole, one of its four
+    /// squares the builder's (script/unit.c Script_Unit_MCVDeploy: the first of the four ways that is good ground). Null
+    /// when done, else why not.</summary>
     public static string? Deploy(WorldState s, Entity e, int side)
     {
-        int x = e.UW(0x4A), z = e.UW(0x4E), cx = (x - Square / 2) >> 9, cz = (z - Square / 2) >> 9;
-        if (Valid(s, side, Kind.Yard, cx, cz, (x, z)) == 0) return "The MCV needs open rock to set up";
-        e.B[0] = 0;                                                          // the machine is the yard now
-        Put(s, side, Kind.Yard, cx, cz, Table[Kind.Yard].HitPoints);
-        return null;
+        int ux = e.UW(0x4A) >> 9, uz = e.UW(0x4E) >> 9;
+        foreach (var (cx, cz) in new[] { (ux, uz - 1), (ux - 1, uz - 1), (ux, uz), (ux - 1, uz) })
+        {
+            if (Valid(s, side, Kind.Yard, cx, cz, (ux, uz)) == 0) continue;
+            e.B[0] = 0;                                                      // the machine is the yard now
+            Put(s, side, Kind.Yard, cx, cz, Table[Kind.Yard].HitPoints);
+            return null;
+        }
+        return "The MCV needs open rock to set up";
     }
 
-    public const int RepairReach = 900, RepairStep = 4;                      // a machine this near the bay's middle gains this a building step, a credit each
+    public const int RepairStep = 4;                                         // a machine by a repair bay gains this a building step, a credit each
 
     /// <summary>The repair bays, each building step (OURS; Dune II's units drive in and are held): every machine of the
-    /// side's within RepairReach of a bay's middle, under its unit's own hit points, gains RepairStep for one credit.
+    /// side's on a square next to a bay, under its unit's own hit points, gains RepairStep for one credit.
     /// No credit, no repair. Men are not mended.</summary>
     static void Repairs(WorldState s)
     {
         foreach (var bay in s.Structures.Where(b => b.Kind == Kind.Repair))
             foreach (var u in Orders.Units(s, bay.Side))
             {
-                if (ExtraKinds.IsOnFoot(u.Type) || Off(u.X, u.Z, bay.X, bay.Z) > RepairReach) continue;
+                if (ExtraKinds.IsOnFoot(u.Type) || !Squares.By(bay, u.X >> 9, u.Z >> 9)) continue;
                 var bank = s.PlayerAt(bay.Side);
                 int full = Unit(u.Type).HitPoints, now = Orders.HitPointsOf(s, u);
                 if (now <= 0 || now >= full || bank.SpiceBank < 1) continue;
@@ -338,6 +356,7 @@ public static class Structures
         {
             for (var dz = 0; dz < info.H; dz++)
                 for (var dx = 0; dx < info.W; dx++) { s.Slabs.Add((cx + dx, cz + dz)); s.SlabSide[(cx + dx, cz + dz)] = yard.Side; }
+            Squares.Changed(s);
         }
         else
         {
@@ -361,6 +380,7 @@ public static class Structures
             if (b.Side != 0 && s.RivalAwake && !b.Repairing && b.Kind is not (Kind.Wall or Kind.Turret or Kind.RocketTurret) && s.PlayerAt(b.Side).SpiceBank != 0 && HitPoints(s, b) < b.Info.HitPoints / 2) b.Repairing = true;
             if (b.Repairing) { Mend(s, b); continue; }
             if (!b.Building || b.Ready) continue;
+            if (!b.Structure && b.CountDown == 0) { Out(s, b); continue; }   // the unit is done and waits for a square to come out on
             var (cost, time) = b.Structure ? (Table[b.Next].Cost, Table[b.Next].Time) : (Unit(b.Item).Cost, Unit(b.Item).Time);
             var hp = HitPoints(s, b);
             var speed = hp < b.Info.HitPoints ? Math.Max(1, hp * 256 / b.Info.HitPoints) : 256;
@@ -383,7 +403,7 @@ public static class Structures
             if (speed < b.CountDown) { b.CountDown -= speed; continue; }
             (b.CountDown, b.Remainder) = (0, 0);
             if (b.Structure) b.Ready = true;
-            else { Deliver(s, b, b.Item); (b.Building, b.Paid) = (false, 0); }
+            else Out(s, b);
         }
         for (var side = 0; side < s.Sides; side++) EnsureHarvester(s, side);
         Repairs(s);
@@ -436,40 +456,41 @@ public static class Structures
         if (Of(s, side).FirstOrDefault(b => b.Kind == Kind.Refinery) is not { } refinery) return;
         if (Of(s, side).Any(b => b.Building && !b.Structure && b.Item == ExtraKinds.Harvester)) return;
         if (Unloading.HasHarvester(s, side)) return;
-        Deliver(s, refinery, ExtraKinds.Harvester);
-        Hunter.Rules.Refinery.Say(s, "A harvester is heading to the refinery", side);
+        if (Deliver(s, refinery, ExtraKinds.Harvester)) Hunter.Rules.Refinery.Say(s, "A harvester is heading to the refinery", side);
     }
 
-    /// <summary>A unit built: set down on the free rock nearest its building (Structure_FindFreePosition), the side's, with
-    /// the unit table's hit points. The wing is no map thing: the side's ferry starts there (Ferry).</summary>
-    internal static void Deliver(WorldState s, Built maker, int type)
+    /// <summary>A factory's finished unit comes out onto a free square next to it. None is free: it stays inside, and nothing
+    /// more is built there till one is (Dune II's factories hold it too).</summary>
+    static void Out(WorldState s, Built factory)
+    {
+        if (Deliver(s, factory, factory.Item, to: 1)) (factory.Building, factory.Paid) = (false, 0);
+    }
+
+    /// <summary>A unit set down by a building of its side, with the unit table's hit points: on a free square of the ring
+    /// `from` squares off, or one further out as far as `to` (Structure_FindFreePosition: anywhere in the ring; a harvester
+    /// nearest the spice). The wing is no map thing: the side's ferry starts there (Ferry). False: no square is free.</summary>
+    internal static bool Deliver(WorldState s, Built maker, int type, int from = 1, int to = Squares.Size)
     {
         if (type == ExtraKinds.Wing)
         {
             s.Wings[maker.Side] ??= new Ferry.Wing { Owner = maker.Side, X = maker.X, Z = maker.Z, Y = s.Ground.Height((ushort)maker.X, (ushort)maker.Z) + Ferry.High };
-            return;
+            return true;
         }
         if (type == ExtraKinds.Flapper)                                      // no map thing either: it flies itself from over its factory (Raid)
         {
             s.Flappers.Add(new Raid.Flapper { Owner = maker.Side, X = maker.X, Z = maker.Z, Y = s.Ground.Height((ushort)maker.X, (ushort)maker.Z) + Raid.High, Home = (maker.X, maker.Z) });
-            return;
+            return true;
         }
-        var sand = Sand(s);
-        var taken = Orders.Units(s).Select(u => (u.X, u.Z)).ToList();
-        var spot = (from ring in Enumerable.Range(1, 16) from a in Enumerable.Range(-ring, 2 * ring + 1)
-                    from d in new[] { (X: a, Z: -ring), (X: a, Z: ring), (X: -ring, Z: a), (X: ring, Z: a) }
-                    let x = maker.X + d.X * 300 let z = maker.Z + d.Z * 300
-                    where sand.IsRock(x, z) && !s.Structures.Any(b => Math.Abs(x - b.X) < b.Info.W * Square / 2 + 200 && Math.Abs(z - b.Z) < b.Info.H * Square / 2 + 200)
-                          && taken.All(t => Off(t.X, t.Z, x, z) >= 280)
-                    select (x, z)).FirstOrDefault();
-        if (spot == default) spot = (maker.X + maker.Info.W * Square / 2 + 300, maker.Z);
-        var rec = Spice.Record(type, spot.x, s.Ground.Height((ushort)spot.x, (ushort)spot.z), spot.z, Unit(type).HitPoints, fuel: 0x40, heading: 0);
+        if (Squares.Beside(s, maker, type == ExtraKinds.Harvester ? Unloading.SpiceBy(s, maker) : null, from, to) is not var (x, z)) return false;
+        var rec = Spice.Record(type, x, s.Ground.Height((ushort)x, (ushort)z), z, Unit(type).HitPoints, fuel: 0x40, heading: 0);
         rec[0x0E] = Hunter.Rules.Refinery.VehicleRounds;
         rec[0x0F] = (byte)(maker.Side << 7);
         StartState.StoreRecord(s.Grid, s.Overflow, rec);
+        Squares.Changed(s);
         // the player's armed unit guards where it is set down, as a Dune II unit's first action is to guard: standing with
         // no order it did not fire back (the computer gives its own their orders, Rival)
-        if (maker.Side == 0 && Orders.Armed(type)) Orders.Give(s, type, spot.x, spot.z, 0, Orders.Kind.Guard, spot.x, spot.z);
+        if (maker.Side == 0 && Orders.Armed(type)) Orders.Give(s, type, x, z, 0, Orders.Kind.Guard, x, z);
+        return true;
     }
 
     /// <summary>Structure_Destroy: a building's record ended (Vehicles.End). It leaves the list, its share of the side's
@@ -504,6 +525,7 @@ public static class Structures
         var storage = Storage(s, gone.Side);
         bank.SpiceBank -= storage == 0 ? bank.SpiceBank : Math.Min(bank.SpiceBank, bank.SpiceBank * 256 / storage * gone.Info.Storage / 256);
         s.Structures.Remove(gone);
+        Squares.Changed(s);
         Unloading.Lost(s, gone);
         if (gone.Side != 0) bank.SpiceBank += gone.Info.Cost / 2;             // the computer is paid half a lost building's cost: OURS - paid all of it, each building knocked down bought its own replacement and no attack wore it down
         if (gone.Side == Rival.Side && gone.Kind is not (Kind.Yard or Kind.Wall)) s.RivalLost.Add((gone.Kind, gone.Cx, gone.Cz));   // its yard builds it again

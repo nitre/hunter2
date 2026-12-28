@@ -12,7 +12,7 @@ namespace Hunter.Rules;
 ///   every square a machine may stand on can be reached from both bases.
 /// - THE HEIGHTS (Height, map steps): sand SandLevel with a ripple, dunes rolling up to DuneRise over it, a rock shelf
 ///   RockRise up and nearly flat, mountain from MountainRise up; the wall WallHeight.
-/// Mountain is for nothing on wheels or tracks: an order's way goes round it (Shun, Navigate.Way's avoid).</summary>
+/// Mountain is for nothing on the ground: a unit's way goes round it (Squares).</summary>
 public sealed class Desert
 {
     public const int Side = 64, First = (Terrain.Size - Side) / 2;      // the desert's squares: map cells First..First + Side - 1
@@ -104,10 +104,6 @@ public sealed class Desert
 
     /// <summary>The face's land from the desert: every point land (no sea), its heights the desert's.</summary>
     public Terrain Land() => Terrain.Shaped(Height, 0);
-
-    /// <summary>What an order's way keeps off in a mission (Navigate.Way's avoid: a square's middle): mountain. Null: no mission.</summary>
-    public static Func<int, int, bool>? Shun(WorldState s) =>
-        s.Sortie is null || s.Planet?.Faces[s.Planet.Current].Sand is not { } sand ? null : (x, z) => sand.At(x, z) == SandZone.Mountain;
 
     /// <summary>The desert as text, a square a letter: . sand, ~ dunes, # rock, ^ mountain, 1 and 2 the bases.</summary>
     public string Text()

@@ -244,7 +244,7 @@ public static class Spice
     {
         var (flower, other) = IsFlower(a) ? (a, b) : IsFlower(b) ? (b, a) : (null, null);
         if (flower is null) return false;
-        if (other!.W(4) != ExtraKinds.Harvester) return true;                // through it, as through any flower
+        if (s.Commander || other!.W(4) != ExtraKinds.Harvester) return true;   // through it, as through any flower (the command game's harvester takes what it digs: Orders)
         var slot = Array.IndexOf(s.Entities.All, other);
         var order = s.Orders.GetValueOrDefault(other);                       // one working by itself: its owner's lines, and none for each specimen
         var who = slot < s.Players ? slot : order?.Owner ?? 0;               // the one driving it reads the lines

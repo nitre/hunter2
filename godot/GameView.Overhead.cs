@@ -105,6 +105,7 @@ public partial class GameView
             }
             var still = units.Where(u => u.Type == p.At.Type && OverOff(u.X, u.Z, p.At.X, p.At.Z) <= Orders.Near).ToList();
             if (still.Count == 0) { overPicks.Remove(p); continue; }
+            p.At = (p.At.Type, still[0].X, still[0].Z);                        // (its order over, it still goes on to its square's middle)
             if (still[0].Order is { } taken) p.Order = taken;                  // (it has one again)
             now.Add((still[0].X, still[0].Z, p.At.Type, p.Order, still[0].Load));
         }
@@ -115,6 +116,16 @@ public partial class GameView
     Vector2? OverheadPixel(int x, int y, int z) => Overhead.Project(overView, x, y, z) is var (px, py) ? new Vector2((float)px, (float)py) : null;
     /// <summary>A machine's pixel: at its own height (one the wing carries is in the air).</summary>
     Vector2? OverheadPixel(Orders.Unit u) => OverheadPixel(u.X, u.Y, u.Z);
+
+    /// <summary>How near a click must be to a unit's place on the picture, in pixels: 16. In the command game a unit fills its
+    /// square: six tenths of a square when that is more, but four tenths on one of his buildings.</summary>
+    float OverheadReach(double gx, double gy)
+    {
+        if (!play.State.Commander || Overhead.Pick(overView, play.State.Ground, gx, gy) is not var (x, z)
+            || OverheadPixel(x - Squares.Sq / 2, z) is not { } west || OverheadPixel(x + Squares.Sq / 2, z) is not { } east) return 16f;
+        var square = west.DistanceTo(east);
+        return Structures.Of(play.State, 0).Any(b => b.Covers(x >> 9, z >> 9)) ? 0.4f * square : Math.Max(16f, 0.6f * square);
+    }
 
     /// <summary>The view put over a place.</summary>
     void OverheadGo(int x, int z)
@@ -147,7 +158,7 @@ public partial class GameView
     /// <summary>A double click on a machine: every one of its kind on the view is picked.</summary>
     string OverheadKind(double gx, double gy, bool more)
     {
-        Orders.Unit? best = null; var bd = 16f;
+        Orders.Unit? best = null; var bd = OverheadReach(gx, gy);
         var all = Orders.Units(play.State, 0);
         foreach (var u in all)
             if (OverheadPixel(u) is { } p && p.DistanceTo(new Vector2((float)gx, (float)gy)) is var d && d < bd) (best, bd) = (u, d);
@@ -179,7 +190,7 @@ public partial class GameView
     {
         OverheadPicked();
         if (!more) overPicks.Clear();
-        Orders.Unit? best = null; var bd = 16f;
+        Orders.Unit? best = null; var bd = OverheadReach(gx, gy);
         foreach (var u in Orders.Units(play.State, 0))
             if (OverheadPixel(u) is { } p && p.DistanceTo(new Vector2((float)gx, (float)gy)) is var d && d < bd) (best, bd) = (u, d);
         if (best is { } unit) OverheadAdd(unit, more);
@@ -204,9 +215,10 @@ public partial class GameView
         return overSaid = overBuilding is null ? "no construction yard" : "Construction Yard";
     }
 
-    /// <summary>The player's building under the view's pixel.</summary>
+    /// <summary>The player's building under the view's pixel: the one on that square, else the nearest.</summary>
     Structures.Built? OverheadBuildingAt(double gx, double gy)
     {
+        if (Overhead.Pick(overView, play.State.Ground, gx, gy) is var (x, z) && Structures.Of(play.State, 0).FirstOrDefault(b => b.Covers(x >> 9, z >> 9)) is { } on) return on;
         Structures.Built? best = null; var bd = 22f;
         foreach (var b in Structures.Of(play.State, 0))
             if (OverheadPixel(b.X, b.Z) is { } p && p.DistanceTo(new Vector2((float)gx, (float)gy)) is var d && d < bd) (best, bd) = (b, d);
@@ -282,18 +294,25 @@ public partial class GameView
         return overSaid = OverheadCount();
     }
 
-    /// <summary>The foe under the view's pixel, if any: what the picked machines may fire at.</summary>
+    /// <summary>The foe under the view's pixel, if any: what the picked machines may fire at. The command game: a building of
+    /// theirs by any of its squares.</summary>
     Orders.Foe? OverheadFoe(double gx, double gy)
     {
-        Orders.Foe? best = null; var bd = 16f;
-        foreach (var f in Orders.Foes(play.State, 0))
+        var s = play.State;
+        Orders.Foe? best = null; var bd = OverheadReach(gx, gy);
+        var foes = Orders.Foes(s, 0);
+        foreach (var f in foes)
             if (OverheadPixel(f.X, f.Z) is { } p && p.DistanceTo(new Vector2((float)gx, (float)gy)) is var d && d < bd) (best, bd) = (f, d);
+        if (best is null && s.Commander && Overhead.Pick(overView, s.Ground, gx, gy) is var (x, z) && s.Structures.FirstOrDefault(b => b.Side != 0 && b.Covers(x >> 9, z >> 9)) is { } theirs)
+            foreach (var f in foes)
+                if (f.Building && theirs.Covers(f.X >> 9, f.Z >> 9)) best = f;
         return best;
     }
 
     /// <summary>A right click on the view: the picked machines are sent. On a foe: the armed ones attack it. Else to the
     /// ground there - a harvester to work the specimens there, home when it is by its refinery; an armed one to guard there;
-    /// anything else just to go there; each but the harvesters to its own place round the point.</summary>
+    /// anything else just to go there; each but the harvesters to its own place round the point - in the command game a
+    /// square each (Squares.Places).</summary>
     string OverheadOrder(double gx, double gy)
     {
         var s = play.State;
@@ -305,6 +324,12 @@ public partial class GameView
         var (rx, rz) = Refinery.Spot(s, 0);
         var said = new List<string>();
         var place = 0;
+        var home = s.Commander   // the command game: any refinery of his that stands
+            ? Structures.Of(s, 0).Any(b => b.Kind == Structures.Kind.Refinery && OverOff(x, z, b.X, b.Z) <= Refinery.Radius)
+            : OverOff(x, z, rx, rz) <= Refinery.Radius;
+        var field = !home && Orders.SpecimenNear(s, x, z, 1500);
+        bool There(int type) => foe is null && !(type == ExtraKinds.Harvester && (home || field));   // sent to the ground itself
+        var squares = s.Commander ? Squares.Places(s, x, z, [.. picked.Where(sel => There(sel.Type)).Select(sel => (sel.X, sel.Z))]) : null;
         foreach (var sel in picked)
         {
             Orders.Kind kind; var (tx, tz) = (x, z);
@@ -313,15 +338,16 @@ public partial class GameView
                 if (!Orders.Armed(sel.Type)) continue;                       // the others stay as they are
                 kind = Orders.Kind.Attack;
             }
-            else if (sel.Type == ExtraKinds.Harvester && (s.Commander   // the command game: any refinery of his that stands
-                         ? Structures.Of(s, 0).Any(b => b.Kind == Structures.Kind.Refinery && OverOff(x, z, b.X, b.Z) <= Refinery.Radius)
-                         : OverOff(x, z, rx, rz) <= Refinery.Radius)) kind = Orders.Kind.Home;
-            else if (sel.Type == ExtraKinds.Harvester && Orders.SpecimenNear(s, x, z, 1500)) kind = Orders.Kind.Harvest;
+            else if (!There(sel.Type)) kind = home ? Orders.Kind.Home : Orders.Kind.Harvest;
             else
             {
                 kind = Orders.Armed(sel.Type) ? Orders.Kind.Guard : Orders.Kind.Move;
-                var off = OverSpread[place++ % OverSpread.Length];
-                (tx, tz) = (Math.Clamp(x + off.X, 0, 65535), Math.Clamp(z + off.Z, 0, 65535));
+                if (squares is not null) (tx, tz) = squares[place++];
+                else
+                {
+                    var off = OverSpread[place++ % OverSpread.Length];
+                    (tx, tz) = (Math.Clamp(x + off.X, 0, 65535), Math.Clamp(z + off.Z, 0, 65535));
+                }
             }
             if (Orders.Give(s, sel.Type, sel.X, sel.Z, 0, kind, tx, tz, foe) is { } why) { said.Add(why); continue; }
             said.Add(kind switch { Orders.Kind.Harvest => "harvest there", Orders.Kind.Home => "home", Orders.Kind.Guard => "guard there", Orders.Kind.Attack => "attack", _ => "go there" });
@@ -408,13 +434,20 @@ public partial class GameView
         }
     }
 
-    /// <summary>BIGGER UNITS: how many times their size the overhead view draws the command game's machines and its men, by
-    /// the eye's height, so neither shrinks to a few pixels: a machine as it is up to the start height and growing above it,
-    /// a man ManMore times as much. That keeps him half as tall as a tank is long, as Dune II draws them (its soldier is 6 to
-    /// 7 pixels tall and its tank 13 long; our models 122 and 316). The rules' sizes are untouched: only the picture.</summary>
+    /// <summary>BIGGER UNITS: how many times its size the overhead view draws each unit. The command game: as big on the map as
+    /// Dune II draws its own (UnitSize), from any height. The other sand games: by the eye's height, so that none shrinks to
+    /// a few pixels - a machine as it is up to the start height and growing above it, a man ManMore times as much. Only the
+    /// picture: the rules' sizes are untouched.</summary>
     const double MachineMost = 2.5, ManMore = 1.3;
-    (float Machine, float Man) OverheadBig() => !overheadOn ? (1f, 1f)
-        : ((float)Math.Clamp(overHigh / Overhead.Start, 1, MachineMost), (float)Math.Clamp(overHigh / Overhead.Start * ManMore, 1, MachineMost * ManMore));
+    readonly (int Type, float Times)[] overSizes = [.. UnitSize.All];
+    (int Type, float Times)[]? OverheadBig()
+    {
+        if (!overheadOn) return null;
+        if (play.State.Commander) return UnitSize.All;
+        for (var i = 0; i < overSizes.Length; i++)
+            overSizes[i].Times = (float)(ExtraKinds.IsOnFoot(overSizes[i].Type) ? Math.Clamp(overHigh / Overhead.Start * ManMore, 1, MachineMost * ManMore) : Math.Clamp(overHigh / Overhead.Start, 1, MachineMost));
+        return overSizes;
+    }
 
     /// <summary>What the overlay draws this frame: each machine that takes orders, the picked ones and where each is going,
     /// the foes, the drag's box, the pointer, and the text.</summary>
@@ -422,11 +455,23 @@ public partial class GameView
     {
         if (overOverlay is not { } o) return;
         var s = play.State;
-        o.Marks.Clear(); o.Ways.Clear(); o.Foes.Clear();
+        o.Marks.Clear(); o.Ways.Clear(); o.Foes.Clear(); o.Frames.Clear();
         var picked = OverheadPicked();
+        // the command game: what is picked, and what it goes for, is framed by its square, a building by all of its own
+        void Frame(int x0, int z0, int x1, int z1, int? y, bool foe)
+        {
+            var corners = new[] { (X: x0, Z: z0), (X: x1, Z: z0), (X: x1, Z: z1), (X: x0, Z: z1) }
+                .Select(c => y is { } up ? OverheadPixel(c.X, up, c.Z) : OverheadPixel(Math.Clamp(c.X, 0, 65535), Math.Clamp(c.Z, 0, 65535))).ToArray();
+            if (corners.All(c => c is not null)) o.Frames.Add(([.. corners.Select(c => c!.Value)], foe));
+        }
+        const int half = Squares.Sq / 2;
+        void Built(Structures.Built b, bool foe) => Frame(b.Cx * Squares.Sq, b.Cz * Squares.Sq, (b.Cx + b.Info.W) * Squares.Sq, (b.Cz + b.Info.H) * Squares.Sq, null, foe);
         foreach (var u in Orders.Units(s, 0))
-            if (OverheadPixel(u) is { } p)
-                o.Marks.Add((p, picked.Any(k => k.Type == u.Type && OverOff(k.X, k.Z, u.X, u.Z) <= Orders.Near)));
+        {
+            var isPicked = picked.Any(k => k.Type == u.Type && OverOff(k.X, k.Z, u.X, u.Z) <= Orders.Near);
+            if (s.Commander) { if (isPicked) Frame(u.X - half, u.Z - half, u.X + half, u.Z + half, u.Order is { Carried: true } ? u.Y : null, false); }
+            else if (OverheadPixel(u) is { } p) o.Marks.Add((p, isPicked));
+        }
         foreach (var sel in picked)
         {
             if (sel.Order is not { } ord || OverheadPixel(sel.X, sel.Z) is not { } from) continue;
@@ -439,18 +484,19 @@ public partial class GameView
             };
             if (to is { } t && OverheadPixel(t.X, t.Z) is { } end) o.Ways.Add((from, end, ord.Kind == Orders.Kind.Attack || ord.Foe is not null));
         }
-        foreach (var sel in picked)                                          // a red square only on what a picked unit is going for
-            if (sel.Order?.Foe is { } f && OverheadPixel(f.X, f.Z) is { } p) o.Foes.Add(p);
+        foreach (var f in picked.Select(sel => sel.Order?.Foe).OfType<Orders.Foe>().Distinct())   // a red square only on what a picked unit is going for
+            if (!s.Commander) { if (OverheadPixel(f.X, f.Z) is { } p) o.Foes.Add(p); }
+            else if (f.Building && s.Structures.FirstOrDefault(b => b.Side != 0 && b.Covers(f.X >> 9, f.Z >> 9)) is { } theirs) Built(theirs, true);
+            else Frame(f.X - half, f.Z - half, f.X + half, f.Z + half, null, true);
         var (shopX, shopZ) = Refinery.Spot(s, 0);
         o.Shop = s.Commander ? null : OverheadPixel(shopX, shopZ);
-        o.Buildings.Clear(); o.Bar.Clear(); o.Footprint = null; o.Console = s.Commander; var making = "";
+        o.Bar.Clear(); o.Footprint = null; o.Console = s.Commander; var making = "";
         if (s.Commander)
         {
             if (overBuilding is { } gone && !s.Structures.Contains(gone)) overBuilding = null;
-            foreach (var b in Structures.Of(s, 0))
-                if (OverheadPixel(b.X, b.Z) is { } bp) o.Buildings.Add((bp, b == overBuilding));
             if (overBuilding is { } shown)
             {
+                Built(shown, false);
                 var list = OverheadList();
                 string[] keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "="];
                 if (!s.Commander) o.Bar.Add((shown.Info.Name.ToUpperInvariant(), true));
@@ -458,7 +504,9 @@ public partial class GameView
                 if (shown.Building)
                 {
                     var (name, time) = shown.Structure ? (Structures.Table[shown.Next].Name, Structures.Table[shown.Next].Time) : (ExtraKinds.Name(shown.Item) ?? "machine", Structures.Unit(shown.Item).Time);
-                    making = shown.Ready ? $"{name}: READY - click where it goes" : $"{name}: {100 - 100 * shown.CountDown / (time << 8)}%   C: cancel";
+                    making = shown.Ready ? $"{name}: READY - click where it goes"
+                        : !shown.Structure && shown.CountDown <= 0 ? $"{name}: exit blocked"   // every square by the factory is taken (Structures.Out)
+                        : $"{name}: {100 - 100 * shown.CountDown / (time << 8)}%   C: cancel";
                     if (!s.Commander) o.Bar.Add((making, true));
                 }
             }
@@ -561,6 +609,7 @@ public partial class GameView
             case "cancel": if (overBuilding is { } cb) Structures.Cancel(s, cb); return "cancelled";
             case "repair": return overBuilding is { Side: 0 } rb ? Structures.Repair(s, rb) ?? (rb.Repairing ? "repairing" : "repair stopped") : "no building of yours picked";
             case "place": return OverheadPlace((int)D(2), (int)D(3));
+            case "faults": return Squares.Faults(s) is { Count: > 0 } faults ? string.Join("\n", faults) : "each on a square of its own";   // a check
             case "squares": return OverheadSquares(D(2), D(3)) is var (qx, qz, qv) ? $"{qx},{qz} valid {qv}" : "none";
             case "building": overBuilding = OverheadBuildingAt(D(2), D(3)); return overBuilding?.Info.Name ?? "none";
             case "base":
@@ -575,8 +624,8 @@ public partial class GameView
 }
 
 /// <summary>The overhead view's marks over the picture, in game pixels (a child of the game picture, as QuickPick): a box on
-/// each machine that takes orders (gold on the picked ones), a line from each to where it is going (red to a foe), a red
-/// box on each foe, the drag's box, the pointer, and two lines of text.</summary>
+/// each machine that takes orders (gold on the picked ones; the command game: its square), a line from each to where it is
+/// going (red to a foe), a red box on each foe, the drag's box, the pointer, and two lines of text.</summary>
 public partial class OverheadOverlay : Node2D
 {
     public readonly List<(Vector2 At, bool Picked)> Marks = [];
@@ -584,7 +633,8 @@ public partial class OverheadOverlay : Node2D
     public readonly List<Vector2> Foes = [];
     public Rect2? Box;
     public Vector2? Shop;
-    public readonly List<(Vector2 At, bool Picked)> Buildings = [];
+    /// <summary>The command game: the squares of what is picked (gold) and of what it goes for (red), as they lie on the ground.</summary>
+    public readonly List<(Vector2[] Corners, bool Foe)> Frames = [];
     public readonly List<(string Text, bool Can)> Bar = [];
     public (Vector2[] Corners, bool Valid)? Footprint;
     public Vector2? Pointer;
@@ -625,11 +675,13 @@ public partial class OverheadOverlay : Node2D
             DrawRect(new Rect2(at.X - 7, at.Y - 7, 14, 14), gold, false, 1);
         }
         if (Shop is { } shop && view.HasPoint(shop)) DrawRect(new Rect2(shop.X - 9, shop.Y - 7, 18, 14), new Color(0.4f, 0.9f, 1f, 0.9f), false, 1);
-        foreach (var (at, picked) in Buildings)
-            if (picked && view.HasPoint(at)) DrawRect(new Rect2(at.X - 10, at.Y - 8, 20, 16), gold, false, 1);
-        if (Footprint is var (corners, ok))
+        void Outline(Vector2[] corners, Color colour)
+        {
             for (var i = 0; i < corners.Length; i++)
-                if (Inside(view, corners[i], corners[(i + 1) % corners.Length]) is var (fa, fb)) DrawLine(fa, fb, ok ? new Color(0.3f, 1f, 0.4f) : red, 1);
+                if (Inside(view, corners[i], corners[(i + 1) % corners.Length]) is var (a, b)) DrawLine(a, b, colour, 1);
+        }
+        foreach (var (corners, foe) in Frames) Outline(corners, foe ? red : gold);
+        if (Footprint is var (place, ok)) Outline(place, ok ? new Color(0.3f, 1f, 0.4f) : red);
         if (!Console && Bar.Count > 0)
         {
             DrawRect(new Rect2(0, 19, 112, 4 + 8 * Bar.Count), new Color(0, 0, 0, 0.5f));

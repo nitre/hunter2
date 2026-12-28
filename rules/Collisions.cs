@@ -109,20 +109,10 @@ public static class Collisions
             }
             return;
         }
-        if (_s is { Commander: true } su && a4.Side == a3.Side && Orders.Drives(su, a4.W(4)) && Orders.Drives(su, a3.W(4)))
-        {                                                                     // Wormie's command game: two units of one side (machines too)
-            if (ExtraKinds.IsOnFoot(a4.W(4)) != ExtraKinds.IsOnFoot(a3.W(4))) return;   // a machine and a man of its side pass each other (a man in its way holds a tank to his pace)
-            Apart(a4, a3);
-            return;
-        }
+        if (_s is { Commander: true } su && HasSquare(su, a4.W(4)) && HasSquare(su, a3.W(4))) return;   // Wormie's command game: units and buildings keep to their own squares (Squares), whatever their boxes do
         if (Bit(d5, 15))
         {
-            if (_s is { Commander: true } && (ExtraKinds.IsOnFoot(a4.W(4)) || ExtraKinds.IsOnFoot(a3.W(4))))
-            {                                                                 // Wormie's command game: a man on orders gets into nothing.
-                if (a4.Side == a3.Side) Apart(a4, a3);                        // one side's own: nobody run down
-                else Bump(a4, a3, d4);                                        // the other side's: a machine driving into him rams him ($4508)
-                return;
-            }
+            if (_s is { Commander: true } && (ExtraKinds.IsOnFoot(a4.W(4)) || ExtraKinds.IsOnFoot(a3.W(4)))) { Bump(a4, a3, d4); return; }   // Wormie's command game: a man on orders gets into nothing
             if (Bit(d5, 28))
             {
                 if (_s is { } sc && (sc.ScrAi.ContainsKey(a4) || sc.ScrAi.ContainsKey(a3))) return;   // STUNTIN': an AI car is not boarded
@@ -189,20 +179,8 @@ public static class Collisions
         }
     }
 
-    /// <summary>Two of one side touching (the command game): only the one who stepped nearer the other is put back - the one
-    /// moving away goes on. Put back both, the one in front was held for good by the one behind it, and two standing in
-    /// each other could never step out. Nobody is rammed.</summary>
-    static void Apart(Entity a4, Entity a3)
-    {
-        foreach (var (e, o) in new[] { (a4, a3), (a3, a4) })
-        {
-            if (!e.Flag(27)) continue;
-            int was = Math.Abs(e.UW(0x50) - o.UW(0x50)) + Math.Abs(e.UW(0x54) - o.UW(0x54)), now = Math.Abs(e.UW(0x4A) - o.UW(0x50)) + Math.Abs(e.UW(0x4E) - o.UW(0x54));
-            if (now >= was) continue;
-            e.SetW(0x4A, e.W(0x50)); e.SetW(0x4C, e.W(0x52)); e.SetW(0x4E, e.W(0x54));
-            e.SetL(6, e.Flags | 1 << 3);
-        }
-    }
+    /// <summary>A unit or a building of the command game: what has squares of its own.</summary>
+    static bool HasSquare(WorldState s, int type) => Orders.Drives(s, type) || ExtraKinds.IsBuilding(type) || type == Refinery.StoreType;
 
     // $4518 / $4532: each mover (bit 27) back where it was, bumped (bit 3)
     static void Back(Entity a4, Entity a3)

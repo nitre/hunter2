@@ -593,15 +593,13 @@ public sealed partial class GpuWorld : Node3D
     public bool Ready { get; private set; }
     /// <summary>EXPLOSIONS: LASTING (Settings.PiecesStay): resting pieces stay, not shrinking away after piece_rest.</summary>
     public bool PiecesStay { get; set; }
-    /// <summary>BIGGER UNITS (the overhead view): how many times their size the command game's machines and its men on
-    /// foot are drawn (place.gdshaderinc big_of). 1: as they are.</summary>
-    public float BigMachine { get; set; } = 1f;
-    public float BigMan { get; set; } = 1f;
-    /// <summary>The overhead view: those machines and men throw no shadow.</summary>
+    /// <summary>BIGGER UNITS (the overhead view): the types drawn bigger, 16 at most, and how many times their size
+    /// (place.gdshaderinc big_of). Null: all as they are.</summary>
+    public (int Type, float Times)[]? Big { get; set; }
+    /// <summary>The overhead view: those units throw no shadow.</summary>
     public bool BigNoShadow { get; set; }
-    static readonly int[] BigMachines = [.. new[] { ExtraKinds.Harvester, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Bruiser, ExtraKinds.Mauler, ExtraKinds.Lobber,
-        ExtraKinds.Rocketeer, ExtraKinds.Wing, ExtraKinds.Flapper, ExtraKinds.Builder }.Select(t => t + 1), 0, 0];
-    static readonly int[] BigMen = [ExtraKinds.Rifleman + 1, ExtraKinds.BazookaMan + 1, 0, 0];
+    readonly int[] bigTypes = new int[16];
+    readonly float[] bigTimes = new float[16];
     /// <summary>The sun this frame, toward it (SunShade.Toward), null at night - for the low clouds' shading.</summary>
     public (float X, float Y, float Z)? SunToward { get; private set; }
     /// <summary>The game's clock this frame ($1B2 hour, $1B0 minute, the day) - for CLOUDS' night sky's moon.</summary>
@@ -2843,18 +2841,17 @@ public sealed partial class GpuWorld : Node3D
             m.SetShaderParameter("shell_row", shellRow);                  // the building drawn from inside ($48F8)
             m.SetShaderParameter("anim_frac", animFrac);                 // SMOOTH PARTS: how far into the step's blanks the game is
         }
+        for (var i = 0; i < bigTypes.Length; i++) (bigTypes[i], bigTimes[i]) = i < Big?.Length ? (Big[i].Type + 1, Big[i].Times) : (0, 1f);
         foreach (var m in bigUnits ??= [models, glassFaces, shadows, lines])   // BIGGER UNITS: the faces, their glass, shadows and lines
         {
-            m.SetShaderParameter("big_machines", BigMachines);
-            m.SetShaderParameter("big_men", BigMen);
-            m.SetShaderParameter("big_machine", BigMachine);
-            m.SetShaderParameter("big_man", BigMan);
+            m.SetShaderParameter("big_on", Big is not null);
+            m.SetShaderParameter("big_types", bigTypes);
+            m.SetShaderParameter("big_times", bigTimes);
             m.SetShaderParameter("big_no_shadow", BigNoShadow);
         }
         foreach (var m in new[] { sunDepth, nearDepth })                    // the sun's pictures: no such unit in them
         {
-            m?.SetShaderParameter("big_machines", BigMachines);
-            m?.SetShaderParameter("big_men", BigMen);
+            m?.SetShaderParameter("big_types", bigTypes);
             m?.SetShaderParameter("big_skip", BigNoShadow);
         }
         // the sun, one copy - the rules' (Objects.SunOffset from the game clock): the faces' and the ground's shades

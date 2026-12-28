@@ -13,7 +13,7 @@ namespace Hunter.Rules;
 ///   (there: always the map's north-west).
 /// - CLOSED IN, every square round the refinery taken by buildings or parked units: there a carryall takes it out, one made
 ///   for it when the side has none (Unit_CallUnitByType), and sets it down where it can (TransportDeliver). OURS: no
-///   carryall is seen; it comes out on the nearest free square further off.
+///   carryall is seen; it comes out on a free square of the nearest ring further off.
 /// - THE REFINERY DESTROYED, what is inside goes with it (Structure_Destroy).</summary>
 public static class Unloading
 {
@@ -93,33 +93,17 @@ public static class Unloading
         Refinery.Say(s, "The harvester inside is lost", b.Side);
     }
 
-    /// <summary>The place it comes out on: round the refinery, or on the nearest ring of squares further out with a free one;
-    /// null: none is free anywhere.</summary>
-    static (int X, int Z)? Beside(WorldState s, Structures.Built b, Orders.Order o)
-    {
-        var units = Orders.Units(s);
-        var spice = Orders.Specimens(s).Where(f => Shots.Far(f.X, f.Z, b.X, b.Z) <= SpiceWithin * Shots.Square)
+    /// <summary>The spice nearest a building within SpiceWithin squares of it.</summary>
+    internal static (int X, int Z)? SpiceBy(WorldState s, Structures.Built b) =>
+        Orders.Specimens(s).Where(f => Shots.Far(f.X, f.Z, b.X, b.Z) <= SpiceWithin * Shots.Square)
             .OrderBy(f => Shots.Far(f.X, f.Z, b.X, b.Z)).Cast<(int X, int Z)?>().FirstOrDefault();
-        var (tx, tz) = spice ?? (o.X, o.Z);
-        (int X, int Z)? best = null; var bd = int.MaxValue;
-        for (var ring = 1; ring < Terrain.Size && best is null; ring++)
-            for (var cz = b.Cz - ring; cz < b.Cz + b.Info.H + ring; cz++)
-                for (var cx = b.Cx - ring; cx < b.Cx + b.Info.W + ring; cx++)
-                {
-                    if (cz > b.Cz - ring && cz < b.Cz + b.Info.H + ring - 1 && cx > b.Cx - ring && cx < b.Cx + b.Info.W + ring - 1) continue;   // the squares inside the ring: looked at before
-                    if (!Orders.Open(s, units, cx, cz)) continue;
-                    int x = cx * Structures.Square + Structures.Square / 2, z = cz * Structures.Square + Structures.Square / 2;
-                    if (Shots.Far(x, z, tx, tz) is var d && d < bd) (best, bd) = ((x, z), d);
-                }
-        return best;
-    }
 
     /// <summary>It comes out empty and harvests again: from where it stands - or, flown home from a field with spice still by
     /// it, with a wing to take it, back at that field. False: no room beside the refinery, or no free slot for its record.</summary>
     static bool PutOut(WorldState s, Structures.Built b, Cargo c)
     {
         var o = c.Order;
-        if (Beside(s, b, o) is not var (x, z)) return false;
+        if (Squares.Beside(s, b, SpiceBy(s, b) ?? (o.X, o.Z)) is not var (x, z)) return false;
         var facing = (byte)((int)Math.Round(Math.Atan2(x - b.X, z - b.Z) * 128 / Math.PI) & 0xE0);   // one of eight ways, as there
         var rec = Spice.Record(ExtraKinds.Harvester, x, s.Ground.Height((ushort)x, (ushort)z), z, c.HitPoints, c.Fuel, facing);
         rec[0x0E] = (byte)c.Rounds;
@@ -131,6 +115,7 @@ public static class Unloading
         (o.Park, o.Field, o.Flower, o.Lift, o.Way, o.Round, o.Flown, o.Wait) = (null, null, null, null, null, null, false, 0);
         o.Skip.Clear();
         s.Orders[e] = o;
+        Squares.Changed(s);
         return true;
     }
 }

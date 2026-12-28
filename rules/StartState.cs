@@ -201,6 +201,9 @@ public sealed class WorldState
     /// units given their first action (Rival).</summary>
     public readonly List<Shots.Shot> Shots = [];
     public readonly Random ShotDice = new(2);
+    /// <summary>The command game's units under way from one square to the next, and which squares are held (Squares).</summary>
+    public readonly Dictionary<Entity, Squares.Body> Bodies = [];
+    public readonly Squares.Board Board = new();
     public bool RivalAwake, RivalPosted;
     /// <summary>The mission's reinforcements already sent (Rival.Pass), by their place in its list.</summary>
     public readonly HashSet<int> Reinforced = [];

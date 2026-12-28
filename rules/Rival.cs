@@ -42,10 +42,11 @@ public static class Rival
         for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
             if (s.Grid[at] == f0 && s.Grid[at + 1] == f1) s.Grid[at] = s.Grid[at + 1] = 0;
         foreach (var list in s.Overflow.Values) list.RemoveAll(rec => rec[0] == f0 && rec[1] == f1);
+        Squares.Changed(s);
         if (s.Sortie is { } m)                                              // a mission's starting forces, by each side's yard
             for (var side = 0; side < 2; side++)
                 if (Structures.Of(s, side).FirstOrDefault(b => b.Kind == Structures.Kind.Yard) is { } yard)
-                    foreach (var type in (side == 0 ? m.Force : m.RivalForce) ?? []) Structures.Deliver(s, yard, type);
+                    foreach (var type in (side == 0 ? m.Force : m.RivalForce) ?? []) Structures.Deliver(s, yard, type, from: 2);   // two squares off every building, as most of the scenario files' own stand: none in a gap a harvester leaves by
     }
 
     /// <summary>Structure_AI_PickNextToBuild for a factory's units.</summary>
@@ -99,17 +100,24 @@ public static class Rival
             for (var i = 0; i < sent.Length; i++)
             {
                 var (side, type, at) = sent[i];
-                if (s.RivalAge < at * 600 * Structures.TickPasses / 30 || !s.Reinforced.Add(i)) continue;
+                if (s.RivalAge < at * 600 * Structures.TickPasses / 30 || s.Reinforced.Contains(i)) continue;
                 if ((Structures.Of(s, 0).FirstOrDefault(b => b.Kind == Structures.Kind.Yard) ?? Structures.Of(s, 0).FirstOrDefault()) is not { } theirBase) continue;
-                if (side == 0) { Structures.Deliver(s, theirBase, type); Refinery.Say(s, "Reinforcements have arrived", 0); continue; }
+                if (side == 0)
+                {
+                    if (!Structures.Deliver(s, theirBase, type)) continue;   // no free square: at the next look
+                    s.Reinforced.Add(i);
+                    Refinery.Say(s, "Reinforcements have arrived", 0);
+                    continue;
+                }
                 var from = yard ?? Structures.Of(s, Side).FirstOrDefault();
                 double dx = (from?.X ?? theirBase.X + 1) - theirBase.X, dz = (from?.Z ?? theirBase.Z) - theirBase.Z, len = Math.Max(1, Math.Sqrt(dx * dx + dz * dz));
-                var spot = Orders.FreeNear(s, (int)(theirBase.X + dx / len * ArriveOff) + s.RivalDice.Next(-400, 401), (int)(theirBase.Z + dz / len * ArriveOff) + s.RivalDice.Next(-400, 401))
-                           ?? (X: theirBase.X, Z: theirBase.Z - ArriveOff);
-                var rec = Spice.Record(type, spot.X, s.Ground.Height((ushort)spot.X, (ushort)spot.Z), spot.Z, Structures.Unit(type).HitPoints, fuel: 0x40, heading: 0);
+                if (Squares.Nearest(s, (int)(theirBase.X + dx / len * ArriveOff) + s.RivalDice.Next(-400, 401), (int)(theirBase.Z + dz / len * ArriveOff) + s.RivalDice.Next(-400, 401)) is not var (x, z)) continue;
+                s.Reinforced.Add(i);
+                var rec = Spice.Record(type, x, s.Ground.Height((ushort)x, (ushort)z), z, Structures.Unit(type).HitPoints, fuel: 0x40, heading: 0);
                 rec[0x0E] = Refinery.VehicleRounds;
                 rec[0x0F] = (byte)(Side << 7);
                 StartState.StoreRecord(s.Grid, s.Overflow, rec);
+                Squares.Changed(s);
                 Refinery.Say(s, "Enemy unit approaching", 0);
             }
         if (!s.RivalAwake) return;

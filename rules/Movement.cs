@@ -237,6 +237,7 @@ public static partial class Movement
     // MoveAndSettleOnGround ($2AE6): move along heading/pitch by speed * ticks
     static Step MoveAndSettleOnGround(WorldState s, Entity e, int slot, int d7, int ticks)
     {
+        if (s.Commander && Squares.Step(s, e, ticks) is var (sx, sy, sz)) return Settle(s, e, slot, d7, sx, sy, sz, ticks);   // the command game: from square to square
         var dist = (short)((uint)e.UW(0x3E) * (uint)ticks);                 // mulu.w; d0.w used
         var (x, y, z) = s.FinePositions ? FineStep(s, e, dist) : Vector(s.Trig, e, dist, s.StraightMoves);
         var step = Settle(s, e, slot, d7, x, y, z, ticks);

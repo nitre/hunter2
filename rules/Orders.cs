@@ -27,10 +27,8 @@ namespace Hunter.Rules;
 ///   it is up, at any depth (the overhead view marks it only while its sign shows). The worm is no record, so a shell
 ///   cannot touch it: each shot at it from within the machine's range takes its damage off it (Gun), and under half its hit points
 ///   it leaves (Sandworm.Hurt).
-/// - MEN ON FOOT (ExtraKinds.IsOnFoot, the command game's): they take the same orders by the same fields - a person's
-///   step is the game's own too. A man fires his Hunter soldier's own shots from that soldier's own range (Reach), his
-///   rounds never run out, he gets into nothing, and a machine of the other side driving into him runs him down
-///   (Collisions.Respond: the game's own ram).
+/// - THE COMMAND GAME's units, its men on foot too (ExtraKinds.IsOnFoot), take the same orders but go from square to square
+///   (Squares), harvest by Dune II's script (Work) and fight by its rules (Battle, Shots).
 /// Not saved: after a load the machines stand where they were.</summary>
 public static class Orders
 {
@@ -54,7 +52,6 @@ public static class Orders
     public const int AimHigh = 30;             // the gun is aimed this far above its foe's feet
     const int MidReach = 128;
     const int NoWayQuiet = 500;                // a guard with no way to a foe looks for one again after this many blanks
-    const int FootRoundBy = 60;                // a man held in one place steps this far to the side (a man's box is 24 across)
     const int FootRounds = 50;                // a man on foot under this many rounds is given twice as many
 
     public sealed class Order
@@ -71,13 +68,13 @@ public static class Orders
         public List<(int X, int Z)>? Way;
         public (int X, int Z) Leg;               // the leg's end the way was asked for
         public int Stood;                        // the buildings that stood when the way was asked for
-        public int Next, Best, Slow;             // the way's next point; the nearest it has been to the leg's end, and the blanks since
+        public int Next, Best, Slow;             // the way's next point; the nearest it has been to the leg's end, and the blanks since (the command game: since its last step)
         public (int X, int Z) At;                // where it last made a step, and the blanks held there
         public int Side = 1;                     // which side it goes round by (1 or -1)
         public int Quiet;                        // blanks a guard that found no way to a foe leaves foes be (it said so once, not every pass)
         public bool Spent;                       // a guard that was an attack: its target fell
         public Foe? Back;                        // an attack firing back at what came near: the target it goes back to
-        public int Held, Tries;                  // the times it has gone round on this leg
+        public int Held, Tries;                  // the times it has gone round on this leg (the command game: the blanks till it asks for a way again, and the times it has been refused the next square)
         public (int X, int Z)? Round;            // the point it is going round by
         public readonly HashSet<(int, int)> Skip = [];   // specimens no way was found to
         public Foe? Foe;                         // what it was sent at
@@ -92,6 +89,7 @@ public static class Orders
         public int Wait;                         // ... passes till it looks for a target again
         public bool Placed;                      // ... it stood there when the game began (Dune II: byScenario)
         public bool There;                       // ... a harvester has been to where it was sent, and looks round itself
+        public bool Told;                        // ... it has said that it finds no way home
         public (int X, int Z)? Field;            // ... where it left for home with spice still within two squares
         public bool Flown;                       // ... the wing takes it home
         public Structures.Built? Dock;           // ... the refinery kept for it (Unloading)
@@ -158,16 +156,16 @@ public static class Orders
     public readonly record struct Unit(int Type, int X, int Z, int Load, Order? Order, int Y, int Side);
 
     static int Off(int x, int z, int tx, int tz) => Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
-    static int TypeOf(WorldState s, byte[] rec, int at) => rec[at] + ExtraKinds.TypeBase(s.Data.Main, rec[at + 1]);
-    static (int X, int Z) PlaceOf(byte[] rec, int at) => (rec[at + 6] << 8 | rec[at + 7], rec[at + 10] << 8 | rec[at + 11]);
-    static bool Free(WorldState s, Entity e) => e.Alive && e.B[1] == 0 && e.B[0x1F] == 0 && Drives(s, e.W(4)) && Array.IndexOf(s.Entities.All, e, 0, s.Players) < 0;
+    internal static int TypeOf(WorldState s, byte[] rec, int at) => rec[at] + ExtraKinds.TypeBase(s.Data.Main, rec[at + 1]);
+    internal static (int X, int Z) PlaceOf(byte[] rec, int at) => (rec[at + 6] << 8 | rec[at + 7], rec[at + 10] << 8 | rec[at + 11]);
+    internal static bool Free(WorldState s, Entity e) => e.Alive && e.B[1] == 0 && e.B[0x1F] == 0 && Drives(s, e.W(4)) && Array.IndexOf(s.Entities.All, e, 0, s.Players) < 0;
 
     /// <summary>What takes orders: a vehicle that goes on the ground - its kind's flags bit 14 (wheels) or 13 (tracks); what
     /// flies or floats takes none - and our men on foot (the command game's).</summary>
     public static bool Drives(WorldState s, int type) => ExtraKinds.IsVehicle(type) ? (s.Data.Kinds[type * ExtraKinds.Size + 2] & 0x60) != 0 : ExtraKinds.IsOnFoot(type);
 
     /// <summary>Every map record: the grid's, then the full cells' lists.</summary>
-    static IEnumerable<(byte[] Rec, int At, List<byte[]>? List)> Stored(WorldState s)
+    internal static IEnumerable<(byte[] Rec, int At, List<byte[]>? List)> Stored(WorldState s)
     {
         for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
             if ((s.Grid[at] | s.Grid[at + 1]) != 0) yield return (s.Grid, at, null);
@@ -198,7 +196,7 @@ public static class Orders
 
     /// <summary>The driverless machine of this type nearest (x, z) within reach: the live one, or the map's woken. full: it
     /// is there but no slot is free to wake it into.</summary>
-    static Entity? Find(WorldState s, int type, int x, int z, int reach, out bool full)
+    internal static Entity? Find(WorldState s, int type, int x, int z, int reach, out bool full)
     {
         full = false;
         Entity? best = null; var bd = reach + 1;
@@ -231,6 +229,7 @@ public static class Orders
         if (kind == Kind.Harvest && type != ExtraKinds.Harvester) kind = Kind.Move;
         if (kind is Kind.Guard or Kind.Attack or Kind.AreaGuard or Kind.Hunt or Kind.Ambush && !Armed(type)) return "It has no gun";
         if (kind == Kind.Attack && foe is null) return "Nothing to fire at";
+        if (s.Commander) (gx, gz) = (Squares.Mid(gx >> 9 & 127), Squares.Mid(gz >> 9 & 127));   // a square's middle
         if (had is { Aimed: true } && ExtraKinds.IsOnFoot(type)) e.B[0x7C] = 0;   // a man's pitch byte held his gun's aim: level again (nothing else rewrites a person's)
         s.Orders[e] = new Order { Owner = owner, Type = type, Kind = kind, X = gx & 0xFFFF, Z = gz & 0xFFFF, LastX = e.UW(0x4A), LastZ = e.UW(0x4E), Fuel = e.W(0x34), Still = -1, Foe = foe, Rounds = e.W(0x32),
             Doing = kind == Kind.Home ? Doing.Home : Doing.Going };
@@ -241,10 +240,11 @@ public static class Orders
     public static void Cancel(WorldState s, int type, int ux, int uz, int owner)
     {
         foreach (var (e, o) in s.Orders.ToArray())
-            if (o.Type == type && o.Owner == owner && Off(e.UW(0x4A), e.UW(0x4E), ux, uz) <= Near) { Stop(e); s.Orders.Remove(e); }
+            if (o.Type == type && o.Owner == owner && Off(e.UW(0x4A), e.UW(0x4E), ux, uz) <= Near) { Stop(s, e); s.Orders.Remove(e); }
     }
 
-    static void Stop(Entity e) { e.SetW(0x3E, 0); e.B[0x18] = 0; e.B[0x1D] = 0; }
+    /// <summary>It stands, its fire let go. The command game's goes on to the square it is on its way to first.</summary>
+    static void Stop(WorldState s, Entity e) { if (!Squares.UnderWay(s, e)) e.SetW(0x3E, 0); e.B[0x18] = 0; e.B[0x1D] = 0; }
 
     /// <summary>This record is a machine on orders and moving: a soldier it meets is not taken aboard (Collisions.Respond) -
     /// he would be carried off with nobody steering.</summary>
@@ -279,9 +279,8 @@ public static class Orders
         {
             (o.LastX, o.LastZ) = (e.UW(0x4A), e.UW(0x4E));
             if (e.W(0x34) < o.Fuel) e.SetW(0x34, o.Fuel);
-            if (!Step(s, e, o, ticks)) { Stop(e); s.Orders.Remove(e); }
+            if (!Step(s, e, o, ticks)) { Stop(s, e); s.Orders.Remove(e); }
         }
-        if (s.Commander) Crush(s, live);
     }
 
     /// <summary>One pass of an order. False: it is over.</summary>
@@ -291,48 +290,20 @@ public static class Orders
         if (o.Carried) return true;                                          // in the air under the wing
         if (e.Flag(26) && e.W(0x34) <= 0) { Tell(s, o, $"Your {name} is out of fuel"); return false; }
         o.Still = -1;
-        if (o.Kind is not (Kind.Move or Kind.Harvest or Kind.Home) && s.Commander) return Battle(s, e, o, ticks, name);
+        if (s.Commander) return o.Kind is Kind.Move or Kind.Harvest or Kind.Home ? Work(s, e, o, ticks, name) : Battle(s, e, o, ticks, name);
         if (o.Kind is Kind.Guard or Kind.Attack) return Fight(s, e, o, ticks, name);
         if (o.Kind == Kind.Move)
             switch (Drive(s, e, o, ticks, (o.X, o.Z), TakeReach))
             {
                 case Went.NoWay: Tell(s, o, $"Your {name} finds no way there"); return false;
-                case Went.There:
-                    if (o.Type == ExtraKinds.Builder) Tell(s, o, Structures.Deploy(s, e, o.Owner) ?? "A construction yard is set up");   // the builder sets up where it was sent
-                    if (s.Commander && Armed(o.Type))                        // the command game: there, it guards - the computer's hunts (Dune II's Move)
-                    {
-                        (o.Kind, o.X, o.Z, o.Foe) = (o.Owner == 0 ? Kind.Guard : Kind.Hunt, e.UW(0x4A), e.UW(0x4E), null);
-                        return true;
-                    }
-                    return false;
+                case Went.There: return false;
                 default: return true;
             }
         if (o.Doing == Doing.Going)                                          // a harvest: out to the field
         {
             if (e.Load >= Refinery.CapacityOf(s)) { Leave(s, e, o); return true; }
             if (o.Flower is { } f && !Flowers(s).Contains(f)) o.Flower = null;   // taken meanwhile
-            if (s.Commander)                                                 // THE COMMAND GAME: Dune II's harvest script (Search)
-            {
-                int hx0 = e.UW(0x4A), hz0 = e.UW(0x4E);
-                if (o.Flower is null && !o.There && Shots.Far(hx0, hz0, o.X, o.Z) > Shots.Square)   // first to where it was sent
-                {
-                    if (Ferry.Wanted(s, e, o, (o.X, o.Z))) return true;
-                    var went = Drive(s, e, o, ticks, (o.X, o.Z), Shots.Square / 2);
-                    if (went == Went.NoWay) Tell(s, o, $"Your {name} finds no way there");
-                    if (went != Went.Going) o.There = true;
-                    return true;
-                }
-                o.There = true;
-                o.Flower ??= Search(s, e, o, 3) ?? (o.Owner == 0 ? null : Search(s, e, o, 20) ?? Search(s, e, o, 40) ?? Search(s, e, o, 60));
-                if (o.Flower is null)
-                {
-                    if (e.Load > 0) { Leave(s, e, o); return true; }         // nothing near: home with what it has ...
-                    Stop(e);                                                 // ... or empty, it stops where it is
-                    Tell(s, o, $"Your {name} finds no spice near it: send it to a field");
-                    return false;
-                }
-            }
-            else o.Flower ??= Choose(s, e, o);
+            o.Flower ??= Choose(s, e, o);
             if (o.Flower is not { } at) { o.Doing = Doing.Home; return true; }   // the sand is bare
             if (Ferry.Wanted(s, e, o, at)) return true;                      // a long way: the wing takes it
             switch (Drive(s, e, o, ticks, at, TakeReach))
@@ -342,40 +313,23 @@ public static class Orders
             }
             return true;
         }
-        if (o.Doing == Doing.Home && s.Commander)                            // THE COMMAND GAME: into a refinery kept for it (Unloading)
-        {
-            if (!Structures.Has(s, o.Owner, Structures.Kind.Refinery)) { Tell(s, o, $"Your {name} has no refinery to go to"); return false; }
-            if (o.Dock is null && (o.Wait -= ticks) > 0) { Stop(e); return true; }
-            if (Unloading.Dock(s, e, o) is not { } dock)                     // every one is taken: it waits where it is
-            {
-                Stop(e);
-                (o.Wait, o.Lift, o.Park, o.Way, o.Round) = (Unloading.Again, null, null, null, null);
-                return true;
-            }
-            o.Park = (dock.X, dock.Z);
-            if (Off(e.UW(0x4A), e.UW(0x4E), dock.X, dock.Z) <= Refinery.Radius) { Unloading.Enter(s, dock, e, o); return false; }
-            if (Ferry.Wanted(s, e, o, o.Park.Value)) { o.Flown = true; return true; }
-            if (!o.Flown) o.Field = null;                                    // one that drives home forgets its field (unit.c: cleared as it drives into the refinery)
-            if (Drive(s, e, o, ticks, o.Park.Value, MidReach / 2) == Went.NoWay) { Tell(s, o, $"Your {name} finds no way home"); return false; }
-            return true;
-        }
         if (o.Doing == Doing.Home)
         {
             var (hx, hz) = Refinery.Spot(s, s.Sides > 1 ? o.Owner : 0);
             o.Park ??= Park(s, e, o.Owner);                                  // near enough to be unloaded: home, whoever stands on its place
             if (Off(e.UW(0x4A), e.UW(0x4E), hx, hz) > Refinery.Radius && Ferry.Wanted(s, e, o, Spread(s, o, o.Park.Value))) return true;
-            if (Off(e.UW(0x4A), e.UW(0x4E), hx, hz) <= Refinery.Radius) { Stop(e); (o.Way, o.Round, o.Doing) = (null, null, Doing.Waiting); return true; }
+            if (Off(e.UW(0x4A), e.UW(0x4E), hx, hz) <= Refinery.Radius) { Stop(s, e); (o.Way, o.Round, o.Doing) = (null, null, Doing.Waiting); return true; }
             switch (Drive(s, e, o, ticks, o.Park.Value, MidReach / 2))
             {
                 case Went.NoWay: Tell(s, o, $"Your {name} finds no way home"); return false;
                 case Went.There:
-                    Stop(e);
+                    Stop(s, e);
                     o.Doing = Doing.Waiting;
                     break;
             }
             return true;
         }
-        Stop(e);                                                             // by the refinery: it is unloaded at the pass's end (Refinery.Pass)
+        Stop(s, e);                                                          // by the refinery: it is unloaded at the pass's end (Refinery.Pass)
         if (o.Kind == Kind.Home) return false;
         if (e.Load >= Refinery.MinLoad) return true;
         if (e.Load < Refinery.CapacityOf(s) && Choose(s, e, o) is not null) { (o.Doing, o.Park) = (Doing.Going, null); return true; }
@@ -383,15 +337,77 @@ public static class Orders
         return false;
     }
 
+    /// <summary>THE COMMAND GAME: one pass of an order to go to a place, to harvest or to go home, from square to square
+    /// (Squares). A harvest is Dune II's script: first to where it was sent, then to the nearest spice (Search) and on to
+    /// the next; full, into a refinery kept for it (Unloading).</summary>
+    static bool Work(WorldState s, Entity e, Order o, int ticks, string name)
+    {
+        if (Squares.UnderWay(s, e)) return true;                             // between two squares: it decides when it is there
+        int x = e.UW(0x4A), z = e.UW(0x4E);
+        if (o.Kind == Kind.Move)
+        {
+            switch (Squares.Go(s, e, o, ticks, Squares.Goal.Near, (o.X, o.Z)))
+            {
+                case Went.NoWay: Tell(s, o, $"Your {name} finds no way there"); return false;
+                case Went.Going: return true;
+            }
+            if (o.Type == ExtraKinds.Builder) Tell(s, o, Structures.Deploy(s, e, o.Owner) ?? "A construction yard is set up");   // the builder sets up where it was sent
+            if (!Armed(o.Type)) return false;
+            (o.Kind, o.X, o.Z, o.Foe) = (o.Owner == 0 ? Kind.Guard : Kind.Hunt, x, z, null);   // there, it guards - the computer's hunts (Dune II's Move)
+            return true;
+        }
+        if (o.Doing == Doing.Going)
+        {
+            if (e.Load >= Refinery.CapacityOf(s)) { Leave(s, e, o); return true; }
+            if (o.Flower is null && !o.There && Shots.Far(x, z, o.X, o.Z) > Shots.Square)
+            {
+                if (Ferry.Wanted(s, e, o, (o.X, o.Z))) return true;          // a long way: the wing takes it
+                var went = Squares.Go(s, e, o, ticks, Squares.Goal.Near, (o.X, o.Z));
+                if (went == Went.NoWay) Tell(s, o, $"Your {name} finds no way there");
+                if (went != Went.Going) o.There = true;
+                return true;
+            }
+            o.There = true;
+            if (o.Flower is { } f && (Kept(s, f, x, z) || !Flowers(s).Contains(f))) o.Flower = null;   // taken meanwhile
+            o.Flower ??= Search(s, e, o, 3) ?? (o.Owner == 0 ? null : Search(s, e, o, 20) ?? Search(s, e, o, 40) ?? Search(s, e, o, 60));
+            if (o.Flower is not { } at)
+            {
+                if (e.Load > 0) { Leave(s, e, o); return true; }             // nothing near: home with what it has ...
+                Stop(s, e);                                                  // ... or empty, it stops where it is
+                Tell(s, o, $"Your {name} finds no spice near it: send it to a field");
+                return false;
+            }
+            if (Ferry.Wanted(s, e, o, at)) return true;
+            switch (Squares.Go(s, e, o, ticks, Squares.Goal.On, at))
+            {
+                case Went.NoWay: o.Skip.Add(at); o.Flower = null; break;
+                case Went.There: Take(s, at); e.Load = Math.Min(Refinery.CapacityOf(s), e.Load + Refinery.Picked(s)); o.Flower = null; break;
+            }
+            return true;
+        }
+        if (!Structures.Has(s, o.Owner, Structures.Kind.Refinery)) { Tell(s, o, $"Your {name} has no refinery to go to"); return false; }
+        if (o.Dock is null && (o.Wait -= ticks) > 0) { Stop(s, e); return true; }
+        if (Unloading.Dock(s, e, o) is not { } dock)                         // every one is taken: it waits where it is
+        {
+            Stop(s, e);
+            (o.Wait, o.Lift, o.Park, o.Way) = (Unloading.Again, null, null, null);
+            return true;
+        }
+        o.Park = (dock.X, dock.Z);
+        if (dock.Covers(x >> 9, z >> 9)) { Unloading.Enter(s, dock, e, o); return false; }   // the wing has set it down on it
+        if (Ferry.Wanted(s, e, o, Squares.Of(dock).MinBy(q => Shots.Far(q.X, q.Z, x, z)))) { o.Flown = true; return true; }
+        if (!o.Flown) o.Field = null;                                        // one that drives home forgets its field (unit.c: cleared as it drives into the refinery)
+        if (Squares.Go(s, e, o, ticks, Squares.Goal.Into, o.Park.Value, at: dock) != Went.NoWay) return true;
+        if (!o.Told) Tell(s, o, $"Your {name} finds no way home");           // said once; it goes on looking
+        (o.Told, o.Dock, o.Wait) = (true, null, NoWayQuiet);
+        return true;
+    }
+
+    /// <summary>The command game: another unit is on this square of spice (x, z: where the harvester stands).</summary>
+    static bool Kept(WorldState s, (int X, int Z) f, int x, int z) => (f.X >> 9, f.Z >> 9) != (x >> 9, z >> 9) && Squares.Held(s, f.X >> 9, f.Z >> 9);
+
     /// <summary>Script ticks as passes (30 game ticks are 25 passes).</summary>
     static int Ticks(int gameTicks) => gameTicks * Structures.TickPasses / 30;
-
-    /// <summary>The middles of a building's squares.</summary>
-    static IEnumerable<(int X, int Z)> Squares(Structures.Built b)
-    {
-        for (var dz = 0; dz < b.Info.H; dz++)
-            for (var dx = 0; dx < b.Info.W; dx++) yield return ((b.Cx + dx) * 512 + 256, (b.Cz + dz) * 512 + 256);
-    }
 
     /// <summary>The best target for the order's unit at (x, z), Dune II's (unit.c Unit_FindBestTargetEncoded): a unit
     /// scores its worth (Shots.Worth) / squares away + 1, a building its worth / squares away, and a building wins a tie.
@@ -459,16 +475,7 @@ public static class Orders
         var range = gun.Range * Shots.Square;
         if (o.Reload > 0) o.Reload -= ticks / Shots.PassesAMtick;
         if (o.Wait > 0) o.Wait -= ticks;
-        if (o.Aimed) { e.B[0x7C] = 0; o.Aimed = false; }
         o.Firing = false;
-        if (o.Kind == Kind.Ambush)
-        {
-            Stop(e);
-            if (o.Wait > 0) return true;
-            if (Shots.Seen(s, x, z, 1 - o.Owner)) o.Kind = Kind.Hunt;
-            else o.Wait = Ticks(60 + s.ShotDice.Next(60));
-            return true;
-        }
         (int X, int Z)? at = null;                                           // its target, where it is now
         if (o.Foe is { Worm: true }) { if (s.Planet!.Worm is { Gone: false } w) at = (w.X, w.Z); }
         else if (o.Foe is { } f && Thing(s, o, f) is { } t)
@@ -478,13 +485,22 @@ public static class Orders
             at = (t.UW(0x4A), t.UW(0x4E));
         }
         if (at is null && o.Foe is not null) { o.Foe = null; if (o.Kind == Kind.Hunt) o.Wait = Ticks(120); }
+        if (Squares.UnderWay(s, e)) return true;                             // between two squares: it decides when it is there
+        if (o.Kind == Kind.Ambush)
+        {
+            Stop(s, e);
+            if (o.Wait > 0) return true;
+            if (Shots.Seen(s, x, z, 1 - o.Owner)) o.Kind = Kind.Hunt;
+            else o.Wait = Ticks(60 + s.ShotDice.Next(60));
+            return true;
+        }
         if (at is not { } foe)
         {
             switch (o.Kind)
             {
-                case Kind.Attack: (o.Kind, o.X, o.Z, o.Spent) = (Kind.Guard, x, z, true); Stop(e); return true;
+                case Kind.Attack: (o.Kind, o.X, o.Z, o.Spent) = (Kind.Guard, x, z, true); Stop(s, e); return true;
                 case Kind.Hunt:
-                    Stop(e);
+                    Stop(s, e);
                     if (o.Wait <= 0 && (o.Foe = Best(s, o, x, z, 0)) is null) o.Wait = Ticks(120);
                     return true;
                 case Kind.AreaGuard:
@@ -492,29 +508,24 @@ public static class Orders
                     if (o.Foe is not null) return true;
                     break;
                 default:
-                    if (Off(x, z, o.X, o.Z) <= TakeReach && o.Wait <= 0 && (o.Foe = Best(s, o, x, z, 1)) is null) o.Wait = Ticks(120 + s.ShotDice.Next(180));
+                    if ((x >> 9, z >> 9) == (o.X >> 9, o.Z >> 9) && o.Wait <= 0 && (o.Foe = Best(s, o, x, z, 1)) is null) o.Wait = Ticks(120 + s.ShotDice.Next(180));
                     if (o.Foe is not null) return true;
                     break;
             }
-            // no target: to its post, and stand there. A post on a building's square: the free square nearest it
-            if (s.Structures.Any(b => b.Covers(o.X >> 9, o.Z >> 9))) (o.X, o.Z) = FreeNear(s, o.X, o.Z) ?? (x, z);
-            switch (Drive(s, e, o, ticks, (o.X, o.Z), TakeReach))
-            {
-                case Went.NoWay: (o.X, o.Z) = (x, z); Stop(e); break;
-                case Went.There: Stop(e); break;
-            }
+            // no target: to its post, and stand there. A guard's post taken, the free square nearest it is its post now
+            var went = Squares.Go(s, e, o, ticks, Squares.Goal.Near, (o.X, o.Z));
+            if (went == Went.Going) return true;
+            Stop(s, e);
+            if (went == Went.NoWay || o.Kind == Kind.Guard) (o.X, o.Z) = (x, z);
             return true;
         }
-        var aim = foe;                                                       // a building: the square of it nearest the unit
-        if (o.Foe is { Building: true } && s.Structures.FirstOrDefault(b => b.Side != o.Owner && Off(b.X, b.Z, foe.X, foe.Z) < 64) is { } built)
-            aim = Squares(built).MinBy(q => Shots.Far(x, z, q.X, q.Z));
-        var inRange = Shots.Far(x, z, aim.X, aim.Z) <= range;
-        if (!inRange)
+        var built = o.Foe is { Building: true } ? s.Structures.FirstOrDefault(b => b.Side != o.Owner && Off(b.X, b.Z, foe.X, foe.Z) < 64) : null;
+        var aim = built is null ? foe : Squares.Of(built).MinBy(q => Shots.Far(x, z, q.X, q.Z));   // a building: the square of it nearest the unit
+        if (Shots.Far(x, z, aim.X, aim.Z) > range)
         {
-            if (o.Kind == Kind.Guard) { o.Foe = null; Stop(e); return true; }
+            if (o.Kind == Kind.Guard) { o.Foe = null; Stop(s, e); return true; }
             if (o.Kind == Kind.AreaGuard && Shots.Far(x, z, o.X, o.Z) > 2 * range) { (o.Foe, o.Way, o.Wait) = (null, null, Ticks(60)); return true; }
-            var goal = o.Way is not null && Off(o.Leg.X, o.Leg.Z, aim.X, aim.Z) <= 300 ? o.Leg : aim;
-            if (Drive(s, e, o, ticks, goal, Math.Max(100, (range - 100) * 2 / 3)) == Went.NoWay)   // (Drive counts the longer way only: two thirds of the range is in range on any slant)
+            if (Squares.Go(s, e, o, ticks, Squares.Goal.Range, foe, range, built) == Went.NoWay)
             {
                 Tell(s, o, $"Your {name} finds no way to it");
                 (o.Foe, o.Way, o.Wait) = (null, null, NoWayQuiet);
@@ -522,8 +533,8 @@ public static class Orders
             }
             return true;
         }
-        Stop(e);                                                             // in range: turn to it, then fire
-        (o.Way, o.Round) = (null, null);
+        Stop(s, e);                                                          // in range: turn to it, then fire
+        o.Way = null;
         var want = (ushort)((int)Math.Round(Math.Atan2(aim.X - x, aim.Z - z) * 32768 / Math.PI) & 0xFFFF);
         var heading = (ushort)(e.UW(0x7E) + Math.Clamp((int)(short)(want - e.UW(0x7E)), -Turn * ticks, Turn * ticks));
         e.SetW(0x7E, heading); e.HeadingFine = heading;
@@ -595,13 +606,10 @@ public static class Orders
             if (o.Kind == Kind.Attack && o.Back is { } target) { (o.Foe, o.Back, o.Way) = (target, null, null); return true; }   // what it fired back at is gone: its target again
             if (o.Kind == Kind.Attack) (o.Kind, o.X, o.Z, o.Spent) = (Kind.Guard, x, z, true);
             o.Foe = null;
-            // its post on a building's square (built on while it was away, or given so): the free square nearest it
-            // (among a building's squares it has no way out to the next foe)
-            if (s.Commander && s.Structures.Any(b => b.Covers(o.X >> 9, o.Z >> 9))) (o.X, o.Z) = FreeNear(s, o.X, o.Z) ?? (x, z);
             switch (Drive(s, e, o, ticks, (o.X, o.Z), TakeReach))
             {
-                case Went.NoWay: (o.X, o.Z) = (x, z); Stop(e); break;        // its post is where it stands
-                case Went.There: Stop(e); break;
+                case Went.NoWay: (o.X, o.Z) = (x, z); Stop(s, e); break;     // its post is where it stands
+                case Went.There: Stop(s, e); break;
             }
             return true;
         }
@@ -624,7 +632,7 @@ public static class Orders
             }
             return true;
         }
-        Stop(e);                                                             // in range: face it, then fire
+        Stop(s, e);                                                          // in range: face it, then fire
         (o.Way, o.Round) = (null, null);
         var want = (ushort)((int)Math.Round(Math.Atan2(foe.X - x, foe.Z - z) * 32768 / Math.PI) & 0xFFFF);
         var diff = (short)(want - e.UW(0x7E));
@@ -720,7 +728,7 @@ public static class Orders
 
     /// <summary>THE COMMAND GAME: Dune II's spice search (map.c Map_SearchSpice) round the harvester - the nearest specimen
     /// within `squares` squares each way of it (and squares + 1 by the longer way plus half the shorter), not one on a built
-    /// square, not one no way was found to. The harvest script (UNIT.EMC $02EF) looks 3 squares round; finding none, a
+    /// square or one another unit is on, not one no way was found to. The harvest script (UNIT.EMC $02EF) looks 3 squares round; finding none, a
     /// harvester that is not the player's looks 20, then 40, then 60; still none, it goes home with what it has or, empty,
     /// stops. A full one goes home.</summary>
     static (int X, int Z)? Search(WorldState s, Entity e, Order o, int squares)
@@ -729,7 +737,7 @@ public static class Orders
         (int X, int Z)? best = null; var bd = int.MaxValue;
         foreach (var f in Flowers(s))
         {
-            if (Math.Abs(f.X - x) > reach || Math.Abs(f.Z - z) > reach || o.Skip.Contains(f)) continue;
+            if (Math.Abs(f.X - x) > reach || Math.Abs(f.Z - z) > reach || o.Skip.Contains(f) || Kept(s, f, x, z)) continue;
             if (Shots.Far(f.X, f.Z, x, z) is var d && d < bd && d <= reach + Shots.Square && !s.Structures.Any(b => b.Covers(f.X >> 9, f.Z >> 9))) (best, bd) = (f, d);
         }
         return best;
@@ -795,13 +803,13 @@ public static class Orders
         return Math.Abs(park.X - rx) > Math.Abs(park.Z - rz) ? (park.X, park.Z + by) : (park.X + by, park.Z);
     }
 
-    /// <summary>THE COMMAND GAME: a unit's speed where it stands, world units a pass, Dune II's (unit.c
-    /// Unit_StartMovement and Unit_SetSpeed, table/unitinfo.c movingSpeedFactor, table/landscapeinfo.c): the ground's
-    /// speed for its kind of movement - on foot, tracked, a harvester, wheeled - a quarter less under half its hit
-    /// points, a harvester's times (255 - its load) / 256; its speed factor times that / 256 is what it goes a movement
-    /// tick in Dune II's units, in whole sixteens from 16 up. A building's square and a concrete slab count as slab.
-    /// (A top speed word is that many world units a pass: measured, 2 to 16.)</summary>
-    static int Pace(WorldState s, Entity e, int type)
+    /// <summary>THE COMMAND GAME: a unit's speed onto a square of this kind of ground (SandZone's, or Squares.Slab), world
+    /// units a pass, Dune II's (unit.c Unit_StartMovement and Unit_SetSpeed, table/unitinfo.c movingSpeedFactor,
+    /// table/landscapeinfo.c): the ground's speed for its kind of movement - on foot, tracked, a harvester, wheeled - a
+    /// quarter less under half its hit points, a harvester's times (255 - its load) / 256; its speed factor times that / 256
+    /// is what it goes a movement tick in Dune II's units, in whole sixteens from 16 up. A building's square and a concrete
+    /// slab count as slab.</summary>
+    internal static double Pace(Entity e, int type, byte on)
     {
         var (factor, move) = type switch
         {
@@ -809,116 +817,32 @@ public static class Orders
             ExtraKinds.Lobber => (20, 1), ExtraKinds.Mauler => (10, 1), ExtraKinds.Rocketeer => (30, 1), ExtraKinds.Harvester => (20, 2),
             ExtraKinds.Builder => (20, 1), _ => (25, 1),
         };
-        int x = e.UW(0x4A), z = e.UW(0x4E);
-        var on = s.Planet?.Faces[s.Planet.Current].Sand?.At(x, z) ?? SandZone.Sand;
-        var land = s.Slabs.Contains((x >> 9, z >> 9)) || s.Structures.Any(b => b.Covers(x >> 9, z >> 9)) ? 255
-            : on == SandZone.Rock ? (move == 1 || move == 2 ? 160 : 112)
-            : on == SandZone.Dune ? (move == 0 ? 112 : 160)
-            : on == SandZone.Mountain ? 64
-            : move == 3 ? 160 : 112;
+        var land = on switch
+        {
+            Squares.Slab => 255,
+            SandZone.Rock => move is 1 or 2 ? 160 : 112,
+            SandZone.Dune => move == 0 ? 112 : 160,
+            _ => move == 3 ? 160 : 112,
+        };
         if (e.W(0x2A) < Structures.Unit(type).HitPoints / 2) land -= land / 4;
         if (type == ExtraKinds.Harvester) land = (255 - Math.Clamp(e.Load, 0, 100)) * land / 256;
         var v = factor * land / 256;
         if (v >= 16) v = (v >> 4) * 16;
-        return Math.Max(Crawl, (int)Math.Round(v * 2 / Shots.PassesAMtick));
+        return Math.Max(1, v) * 2 / Shots.PassesAMtick;
     }
 
-    /// <summary>THE COMMAND GAME: a tracked unit or a harvester under way kills a man of the other side it drives onto
-    /// (unit.c Unit_Move; wheeled units do not). Ours: a man within CrushReach of it.</summary>
-    public const int CrushReach = 150;
-    static void Crush(WorldState s, List<(Entity E, Order O)> live)
-    {
-        foreach (var (e, o) in live)
-        {
-            if (e.W(0x3E) == 0 || ExtraKinds.IsOnFoot(o.Type) || o.Type is ExtraKinds.Runner or ExtraKinds.Tripod) continue;
-            foreach (var man in Units(s, 1 - o.Owner))
-                if (ExtraKinds.IsOnFoot(man.Type) && Off(man.X, man.Z, e.UW(0x4A), e.UW(0x4E)) <= CrushReach) Hurt(s, man, 30000);
-        }
-    }
-
-    /// <summary>The squares a way keeps off: a mission's mountain (Desert.Shun) and, in the command game, every square a
-    /// building stands on - but not the square the goal is in (a building to fire at, a place by the refinery). The way
-    /// finder knows only the ground; led straight through its own base a harvester stood against a building for good.
-    /// Nor the building the unit stands on (from): it came onto the refinery's squares by any side and leaves by any -
-    /// unloading on the side of a yard closed in by later buildings, a harvester had no way out for the rest of the game.
-    /// unloading: this side's harvester, on a square beside its refinery: that one is not kept off either - put out into a
-    /// gap that other buildings close in, it leaves across the refinery.</summary>
-    static Func<int, int, bool>? Keep(WorldState s, (int X, int Z) goal, (int X, int Z) from, int unloading = -1)
-    {
-        var shun = Desert.Shun(s);
-        if (!s.Commander || s.Structures.Count == 0) return shun;
-        var built = new HashSet<(int, int)>();
-        foreach (var b in s.Structures)
-        {
-            if (b.Covers(from.X >> 9, from.Z >> 9)) continue;                // the building it stands on: off it by any side
-            if (b.Side == unloading && b.Kind == Structures.Kind.Refinery && (from.X >> 9) - b.Cx is >= -1 and var over && over <= b.Info.W && (from.Z >> 9) - b.Cz is >= -1 and var up && up <= b.Info.H) continue;
-            if (b.Covers(goal.X >> 9, goal.Z >> 9)) continue;                // the building the goal is at: come at it from any side (kept off
-            for (var dz = 0; dz < b.Info.H; dz++)                            // all but the goal's own square, every unit went round to that one
-                for (var dx = 0; dx < b.Info.W; dx++) built.Add((b.Cx + dx, b.Cz + dz));   // square's side and queued there)
-        }
-        built.Remove((goal.X >> 9, goal.Z >> 9));
-        var at = (goal.X >> 9, goal.Z >> 9);                                 // (the goal's own square is never kept off: a foe that has strayed onto a mountain's edge can still be gone for)
-        return (x, z) => built.Contains((x >> 9, z >> 9)) || (x >> 9, z >> 9) != at && shun?.Invoke(x, z) == true;
-    }
-
-    /// <summary>The middle of the square nearest (x, z), itself first, that no building stands on and that is not a
-    /// mission's mountain; null: none within six squares.</summary>
-    public static (int X, int Z)? FreeNear(WorldState s, int x, int z)
-    {
-        var shun = Desert.Shun(s);
-        int cx = x >> 9, cz = z >> 9;
-        for (var ring = 0; ring <= 6; ring++)
-        {
-            (int X, int Z)? best = null; var bd = int.MaxValue;
-            for (var dz = -ring; dz <= ring; dz++)
-                for (var dx = -ring; dx <= ring; dx++)
-                {
-                    if (Math.Max(Math.Abs(dx), Math.Abs(dz)) != ring) continue;
-                    int qx = cx + dx, qz = cz + dz, mx = qx * 512 + 256, mz = qz * 512 + 256;
-                    if ((uint)qx >= Terrain.Size || (uint)qz >= Terrain.Size || s.Structures.Any(b => b.Covers(qx, qz)) || shun?.Invoke(mx, mz) == true) continue;
-                    if (ring == 0) return (x, z);
-                    if (Shots.Far(mx, mz, x, z) is var d && d < bd) (best, bd) = ((mx, mz), d);
-                }
-            if (best is not null) return best;
-        }
-        return null;
-    }
-
-    /// <summary>A machine can be set down on this square: no building, sea, mountain or other unit on it, nor a unit so near
-    /// its middle that the two would touch.</summary>
-    public static bool Open(WorldState s, List<Unit> units, int cx, int cz)
-    {
-        if ((uint)cx >= Terrain.Size || (uint)cz >= Terrain.Size || s.Structures.Any(b => b.Covers(cx, cz))) return false;
-        int x = cx * 512 + 256, z = cz * 512 + 256;
-        if (s.Planet!.Faces[s.Planet.Current].Sand!.At(x, z) is SandZone.Sea or SandZone.Mountain || Desert.Shun(s)?.Invoke(x, z) == true) return false;
-        return !units.Any(u => u.X >> 9 == cx && u.Z >> 9 == cz || Off(u.X, u.Z, x, z) < 280);
-    }
-
-    enum Went { Going, There, NoWay }
+    internal enum Went { Going, There, NoWay }
 
     /// <summary>A step toward goal: the way asked for when the goal is new, its heading turned to the next point of it. Held
     /// where it is (a parked machine, a building, a put-back at the shore: the way knows only the ground) it goes round - a
     /// point to one side then the other, wider each time. No nearer the goal for GiveUp blanks: no way.</summary>
     static Went Drive(WorldState s, Entity e, Order o, int ticks, (int X, int Z) goal, int reach)
     {
-        int x = e.UW(0x4A), z = e.UW(0x4E);
-        var foot = ExtraKinds.IsOnFoot(o.Type);
-        var top = s.Commander ? Pace(s, e, o.Type) : (int)e.W(0x36);
+        int x = e.UW(0x4A), z = e.UW(0x4E), top = e.W(0x36);
         if (Off(x, z, goal.X, goal.Z) <= reach) { (o.Way, o.Round) = (null, null); return Went.There; }
-        if (o.Way is null || o.Leg != goal || o.Stood != s.Structures.Count)     // (a building more or less: the way is asked for again)
+        if (o.Way is null || o.Leg != goal)
         {
-            o.Stood = s.Structures.Count;
-            var keep = Keep(s, goal, (x, z), o.Type == ExtraKinds.Harvester ? o.Owner : -1);                                // round the mountain (a mission) and the buildings
-            // it stands on mountain (it went for a foe on the mountain's edge), where no way starts, or on a square of a
-            // building it is not going to (led across it, it stood against its wall for good): first straight to the nearest
-            // square that is neither, then the way from there
-            var shunned = Desert.Shun(s)?.Invoke(x, z) == true;
-            if (shunned || s.Commander && s.Structures.Any(b => b.Covers(x >> 9, z >> 9) && !b.Covers(goal.X >> 9, goal.Z >> 9)))
-            {
-                if (FreeNear(s, x, z) is var (ex, ez) && Navigate.Way(s, ex, ez, goal.X, goal.Z, avoid: Keep(s, goal, (ex, ez), o.Type == ExtraKinds.Harvester ? o.Owner : -1)) is { } on) o.Way = [(ex, ez), .. on];
-                else o.Way = Navigate.Way(s, x, z, goal.X, goal.Z, avoid: shunned ? null : keep);
-            }
-            else o.Way = Navigate.Way(s, x, z, goal.X, goal.Z, avoid: keep);
+            o.Way = Navigate.Way(s, x, z, goal.X, goal.Z);
             (o.Leg, o.Next, o.Best, o.Slow, o.Held, o.Tries, o.Round, o.At) = (goal, 0, int.MaxValue, 0, 0, 0, null, (x, z));
             if (o.Way is null) return Went.NoWay;
         }
@@ -932,24 +856,16 @@ public static class Orders
         if (turning) (o.At, o.Held) = ((x, z), 0);
         else if ((o.Held += ticks) > HeldTicks && Off(x, z, o.At.X, o.At.Z) > Math.Max(12, o.Held * Math.Max(Crawl, top) / 4))
             (o.At, o.Held) = ((x, z), 0);                                    // HeldTicks on, it has come a quarter of what its speed gives or more: not held
-        else if (o.Held > HeldTicks)                                         // held: round it, the other side from the last try. (By its own speed,
-        {                                                                    // so a tank behind a man of its own side is held, and passes him.)
+        else if (o.Held > HeldTicks)                                         // held: round it, the other side from the last try
+        {
             o.At = (x, z);
             double wx = p.X - x, wz = p.Z - z, len = Math.Max(1, Math.Sqrt(wx * wx + wz * wz));
-            var by = foot ? FootRoundBy : RoundBy;                           // a man steps round a man: a machine's 500 takes him far from where he was going
             if (o.Round is not null) o.Side = -o.Side;                       // held on its way round: the other side. Held again after it got round (the
-            (int X, int Z) Aside(int side) => ((int)(x - wz / len * side - wx / len * by / 4) & 0xFFFF, (int)(z + wx / len * side - wz / len * by / 4) & 0xFFFF);
-            o.Round = Aside(o.Side * by);                                    // next one of a file stood there too): the same side once more, from where it is -
-                                                                             // turn about each time, it came back behind the first
-            if (Desert.Shun(s) is { } off && !off(x, z) && off(o.Round.Value.X, o.Round.Value.Z))   // not onto a mission's mountain: the other side, or no step
-            {
-                o.Side = -o.Side;
-                o.Round = Aside(o.Side * by);
-                if (off(o.Round.Value.X, o.Round.Value.Z)) o.Round = null;
-            }
+            var by = o.Side * RoundBy;                                       // next one of a file stood there too): the same side once more, from where it is -
+            o.Round = ((int)(x - wz / len * by - wx / len * RoundBy / 4) & 0xFFFF, (int)(z + wx / len * by - wz / len * RoundBy / 4) & 0xFFFF);   // turn about each time, it came back behind the first
             (o.Held, o.Tries) = (0, o.Tries + 1);
         }
-        if (o.Round is { } r && Off(x, z, r.X, r.Z) <= (foot ? FootRoundBy / 4 : MidReach)) o.Round = null;
+        if (o.Round is { } r && Off(x, z, r.X, r.Z) <= MidReach) o.Round = null;
         var to = o.Round ?? p;
         double dx = to.X - x, dz = to.Z - z;
         var want = (ushort)((int)Math.Round(Math.Atan2(dx, dz) * 32768 / Math.PI) & 0xFFFF);

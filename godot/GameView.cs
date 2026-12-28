@@ -2011,7 +2011,7 @@ public partial class GameView : Node2D
             scrBridgeVersion = surface.Road.Version;
         }
         real3d!.Gpu.PiecesStay = Settings.CardPieces && Settings.PiecesStay;            // EXPLOSIONS: LASTING
-        (real3d.Gpu.BigMachine, real3d.Gpu.BigMan) = OverheadBig();                     // BIGGER UNITS in the overhead view
+        real3d.Gpu.Big = OverheadBig();                                                 // BIGGER UNITS in the overhead view
         real3d.Gpu.BigNoShadow = overheadOn && !overUnitShadows;                                           // ... and no shadow under them there
         real3d.Gpu.FireTicks = play.Smooth ? play.LastTicks * (1f - play.AnimFraction) : 0f;   // the star's age runs every frame between passes
         real3d.Gpu.FineAngles = Settings.FineAngles;                                   // FINE ANGLES: the records' fine angles drawn

@@ -18,8 +18,8 @@ namespace Hunter.Rules;
 ///   quarter of the distance in sixteenths of a square: all of it inside a quarter square, half, a quarter, an eighth
 ///   beyond. The building on the square it went off on takes all of it. A wall goes with 50 or more, else by chance
 ///   (the hit points x 256 / 50 in 256).
-/// What Dune II's rules do not settle for us: its one unit a square (ours stand closer, so a blast finds more of
-/// them) and its fog (Seen: within a unit's or building's own sight, the table's fogUncoverRadius).</summary>
+/// What Dune II's rules do not settle for us: its fog (Seen: within a unit's or building's own sight, the table's
+/// fogUncoverRadius).</summary>
 public static class Shots
 {
     public const int Square = 512;

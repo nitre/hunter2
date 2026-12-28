@@ -224,7 +224,7 @@ public sealed class Objects
     static void WriteBackIfFar(WorldState s, Entity e, bool moreObjects)
     {
         if (s.ScrAi.ContainsKey(e)) return;                                  // STUNTIN': an AI car races the whole lap, seen or not
-        if (s.Orders.ContainsKey(e) || s.OrderKeep.Contains(e)) return;      // Wormie: a machine under orders works on, seen or not; so does what it fires at
+        if (s.Orders.ContainsKey(e) || s.OrderKeep.Contains(e) || s.Bodies.ContainsKey(e)) return;   // Wormie: a machine under orders works on, seen or not; so does what it fires at, and one between two squares
         if (!InWindow(s, e, moreObjects)) WriteBack(s, e, e.Flags);
     }
 
