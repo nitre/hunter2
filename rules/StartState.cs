@@ -202,6 +202,8 @@ public sealed class WorldState
     public readonly List<Shots.Shot> Shots = [];
     public readonly Random ShotDice = new(2);
     public bool RivalAwake, RivalPosted;
+    /// <summary>The mission's reinforcements already sent (Rival.Pass), by their place in its list.</summary>
+    public readonly HashSet<int> Reinforced = [];
     /// <summary>The computer's side (Rival): the passes since its last look, its dice, and its buildings that fell (to build again).</summary>
     public int RivalClock;
     public readonly Random RivalDice = new(1);

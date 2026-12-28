@@ -18,6 +18,7 @@ public static class Rival
     public const int Side = 1;
     public const int Every = 50;                 // passes between its looks
     public const int UnitCap = 8, WaveSize = 3, MostFlappers = 2;
+    public const int ArriveOff = 3000;           // a reinforcement of the computer's is set down this far from the player's yard
 
     public static readonly Structures.Kind[] Prebuilt = [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost,
         Structures.Kind.LightFactory, Structures.Kind.HeavyFactory, Structures.Kind.Turret, Structures.Kind.Turret];
@@ -35,7 +36,7 @@ public static class Rival
         foreach (var kind in s.Sortie?.RivalBase ?? Prebuilt) Structures.PutNear(s, Side, kind);
         s.RivalLost.Clear();
         (s.RivalClock, s.RivalAge, s.RivalAwake, s.RivalPosted) = (0, 0, false, false);
-        s.Shots.Clear();
+        s.Shots.Clear(); s.Reinforced.Clear();
         // no flapper by the bases: nobody is there to fly one, and parked (its box is 296 across) it shut a way between buildings
         var (f0, f1) = ExtraKinds.RecordKind(ExtraKinds.Flapper);
         for (var at = 0; at + 16 <= s.Grid.Length; at += 16)
@@ -74,12 +75,18 @@ public static class Rival
         // Unit_HouseUnitCount_Add; ours: within the sight of one of his units or buildings, Shots.Seen). Asleep it
         // builds, rebuilds and mends nothing; its units, turrets and harvesters go on as they are
         if (!s.RivalAwake && mine.Any(u => Shots.Seen(s, u.X, u.Z, 0))) s.RivalAwake = true;
-        // its armed units with no order: those that stood there when the game began take Area Guard where they stand
-        // (a scenario's own units; OURS: the one action for all of them); whatever it gets later hunts (unitinfo.c
-        // actionAI, unit.c Unit_SetPosition)
+        // its armed units with no order. Those that stood there when the game began (a scenario's own units): the
+        // mission's first RivalHunts of them hunt, and of the rest every third lies in ambush and the others take Area
+        // Guard where they stand - Dune II's scenario files have about a third to a half of the computer's units on
+        // Ambush and the rest on Area Guard. Whatever it gets later hunts (unitinfo.c actionAI, unit.c Unit_SetPosition)
+        var nth = 0;
         foreach (var u in mine.Where(u => Orders.Armed(u.Type) && u.Order is null))
-            if (Orders.Give(s, u.Type, u.X, u.Z, Side, s.RivalPosted ? Orders.Kind.Hunt : Orders.Kind.AreaGuard, u.X, u.Z) is null && !s.RivalPosted
+        {
+            var kind = s.RivalPosted || nth < (s.Sortie?.RivalHunts ?? 0) ? Orders.Kind.Hunt : (nth - (s.Sortie?.RivalHunts ?? 0)) % 3 == 0 ? Orders.Kind.Ambush : Orders.Kind.AreaGuard;
+            nth++;
+            if (Orders.Give(s, u.Type, u.X, u.Z, Side, kind, u.X, u.Z) is null && !s.RivalPosted
                 && s.Orders.Values.FirstOrDefault(o => o.Owner == Side && o.LastX == u.X && o.LastZ == u.Z) is { } posted) posted.Placed = true;
+        }
         s.RivalPosted = true;
         // the harvesters with nothing to do: the field nearest its refinery
         if (Structures.Of(s, Side).FirstOrDefault(b => b.Kind == Structures.Kind.Refinery) is { } refinery)
@@ -89,6 +96,27 @@ public static class Rival
                 int Area(int x, int z) => areas[(z >> 9 & Navigate.Size - 1) * Navigate.Size + (x >> 9 & Navigate.Size - 1)];
                 var field = Orders.Specimens(s).Where(f => Area(f.X, f.Z) == Area(h.X, h.Z)).OrderBy(f => Off(f.X, f.Z, refinery.X, refinery.Z)).Cast<(int X, int Z)?>().FirstOrDefault();
                 if (field is var (fx, fz)) Orders.Give(s, h.Type, h.X, h.Z, Side, Orders.Kind.Harvest, fx, fz);
+            }
+        // THE REINFORCEMENTS, awake or not (house.c GameLoop_House, every 600 game ticks): the computer's set down by the
+        // player's base, where the pass above sets them hunting; the player's by his own yard (Structures.Deliver). Dune II
+        // flies them in by carryall; ours stand there at once, the computer's ArriveOff from the player's yard on the side
+        // of its own base
+        if (s.Sortie?.Reinforce is { } sent)
+            for (var i = 0; i < sent.Length; i++)
+            {
+                var (side, type, at) = sent[i];
+                if (s.RivalAge < at * 600 * Structures.TickPasses / 30 || !s.Reinforced.Add(i)) continue;
+                if ((Structures.Of(s, 0).FirstOrDefault(b => b.Kind == Structures.Kind.Yard) ?? Structures.Of(s, 0).FirstOrDefault()) is not { } theirBase) continue;
+                if (side == 0) { Structures.Deliver(s, theirBase, type); Refinery.Say(s, "Reinforcements have arrived", 0); continue; }
+                var from = yard ?? Structures.Of(s, Side).FirstOrDefault();
+                double dx = (from?.X ?? theirBase.X + 1) - theirBase.X, dz = (from?.Z ?? theirBase.Z) - theirBase.Z, len = Math.Max(1, Math.Sqrt(dx * dx + dz * dz));
+                var spot = Orders.FreeNear(s, (int)(theirBase.X + dx / len * ArriveOff) + s.RivalDice.Next(-400, 401), (int)(theirBase.Z + dz / len * ArriveOff) + s.RivalDice.Next(-400, 401))
+                           ?? (X: theirBase.X, Z: theirBase.Z - ArriveOff);
+                var rec = Spice.Record(type, spot.X, s.Ground.Height((ushort)spot.X, (ushort)spot.Z), spot.Z, Structures.Unit(type).HitPoints, fuel: 0x40, heading: 0);
+                rec[0x0E] = Refinery.VehicleRounds;
+                rec[0x0F] = (byte)(Side << 7);
+                StartState.StoreRecord(s.Grid, s.Overflow, rec);
+                Refinery.Say(s, "Enemy unit approaching", 0);
             }
         if (!s.RivalAwake) return;
         // the yard: what was destroyed, again where it stood
