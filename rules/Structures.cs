@@ -444,13 +444,10 @@ public static class Structures
                 .OrderBy(u => Shots.Far(u.X, u.Z, t.X, t.Z)).Cast<Orders.Unit?>().FirstOrDefault();
             if (target is not { } u2)
             {
-                // nothing on the ground: a rocket turret's missile goes for a flapper of the other side over it (Raid.AirReach)
-                if (t.Kind == Kind.RocketTurret && s.Flappers.Where(f => f.Owner != t.Side && Off((int)f.X, (int)f.Z, t.X, t.Z) <= Raid.AirReach).MinBy(f => Off((int)f.X, (int)f.Z, t.X, t.Z)) is { } flyer)
-                {
-                    t.Cool = 120 * TickPasses / 30;
-                    flyer.Hp -= 30;
-                }
-                else t.Cool = 120 * TickPasses / 30;
+                // nothing on the ground: a rocket turret's missile goes for an aircraft of the other side over it - an
+                // ornithopter or a carryall (Raid.AirReach, Shots.HitAir)
+                if (t.Kind == Kind.RocketTurret) Shots.HitAir(s, t.Side, t.X, t.Z, Raid.AirReach, 30);
+                t.Cool = 120 * TickPasses / 30;
                 continue;
             }
             var rocket = t.Kind == Kind.RocketTurret && Shots.Far(u2.X, u2.Z, t.X, t.Z) >= 3 * Shots.Square;

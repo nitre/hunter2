@@ -510,6 +510,8 @@ public static class Orders
         }
         if (at is not { } foe)
         {
+            // with nothing on the ground to fire at, a trooper and a launcher fire at a carryall of the other side in range
+            if (o.Reload <= 0 && o.Type is ExtraKinds.BazookaMan or ExtraKinds.Rocketeer && Shots.HitAir(s, o.Owner, x, z, range, gun.Damage, ornithopters: false)) (o.Reload, o.Firing) = (gun.Delay * 2, true);
             switch (o.Kind)
             {
                 case Kind.Attack: (o.Kind, o.X, o.Z, o.Spent) = (Kind.Guard, x, z, true); Stop(s, e); return true;

@@ -11,6 +11,8 @@ namespace Hunter.Rules;
 ///   it takes the nearest that no other wing is on its way to, one at a time. With no wing in the world a harvester drives.
 /// - A NEW ORDER, OR NONE, FOR WHAT IT CARRIES: it sets the harvester down where it is (over the sea: where it was
 ///   taking it), and the new order goes on from there.
+/// - SHOT DOWN (the command game: Shots.HitAir, Lost): 100 hit points; a rocket turret, a trooper and a launcher of the other
+///   side fire at it. It goes with all it carries.
 /// - IN THE AIR neither is anything's prey or touch: the wing and what it carries are held out of the game's own movement
 ///   (WorldState.FerryHeld; placed here each pass, as Convoy's escorts are), pass through everything (flags bit 21) and
 ///   make no shake (Planet.WormPass). A harvester standing to wait makes none either.
@@ -44,6 +46,7 @@ public static class Ferry
         public (int X, int Z) To;                 // where it is taking it
         public Entity? E;                         // its own record this pass (made again whenever it is gone)
         public Airlift.Trip? Trip;                // the command game: another job than a harvester's, and what it carries on it (Airlift)
+        public int Hp = 100;                      // the command game: its hit points, the carryall's 100 (Shots.HitAir)
     }
 
     static int Off(double x, double z, double tx, double tz) => (int)Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
@@ -74,11 +77,29 @@ public static class Ferry
                 var (rx, rz) = Refinery.Spot(s, s.Sides > 1 ? o.Owner : 0);
                 s.Wings.Add(new Wing { Owner = o.Owner, X = rx + 350, Z = rz + 350, Y = Ground(s, rx + 350, rz + 350) + High });
             }
+        foreach (var w in s.Wings.Concat(s.Visitors).Where(w => w.Hp <= 0).ToArray()) Lost(s, w);
         foreach (var w in s.Wings.ToArray())
             if (w.Trip is not null) Airlift.Fly(s, w, ticks, live);
             else Fly(s, w, ticks, live);
         foreach (var w in s.Visitors.ToArray())
             if (!Airlift.Fly(s, w, ticks, live)) s.Visitors.Remove(w);
+    }
+
+    /// <summary>A carryall is shot down: it goes, and what it carries goes with it - the units of a job (Airlift) are no more,
+    /// a harvester it holds falls and is destroyed.</summary>
+    static void Lost(WorldState s, Wing w)
+    {
+        s.Wings.Remove(w); s.Visitors.Remove(w);
+        var aboard = w.Trip?.Load.Count ?? 0;
+        if (w.Trip is { Hung: { Alive: true } hung } && hung.W(2) == 0) hung.B[0] = 0;
+        if (w.Job is { } job) (job.Carried, job.Lift) = (false, null);
+        if (w.Held is { Alive: true } held) { held.SetL(6, held.Flags & ~(1 << 21)); held.SetW(0x2A, -1); aboard++; }   // (the game ends it at its next pass)
+        if (w.E is { Alive: true } e && e.W(2) == 0) e.B[0] = 0;
+        Shots.Picture(s, (int)w.X, (int)w.Z, Shots.BigBlast);
+        var line = $"{(w.Owner == 0 ? "Your carryall is lost" : "Their carryall is destroyed")}{(aboard > 0 ? $", {aboard} aboard" : "")}";
+        Refinery.Say(s, line, 0);
+        s.OrderNews.Add((0, line));
+        if (s.OrderNews.Count > 16) s.OrderNews.RemoveAt(0);
     }
 
     /// <summary>A step toward a place; true once over it.</summary>
