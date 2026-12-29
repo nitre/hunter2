@@ -74,7 +74,7 @@ public static class Rival
         var mine = Orders.Units(s, Side);
         var yard = Structures.Of(s, Side).FirstOrDefault(b => b.Kind == Structures.Kind.Yard);
         // IT WAKES when the player first sees one of its ground units (Dune II's isAIActive, unit.c
-        // Unit_HouseUnitCount_Add; ours: within the sight of one of his units or buildings, Shots.Seen). Asleep it
+        // Unit_HouseUnitCount_Add: on ground he has uncovered, Shots.Seen). Asleep it
         // builds, rebuilds and mends nothing; its units, turrets and harvesters go on as they are
         if (!s.RivalAwake && mine.Any(u => Shots.Seen(s, u.X, u.Z, 0))) s.RivalAwake = true;
         // its armed units with no order. Those that stood there when the game began (a scenario's own units): the

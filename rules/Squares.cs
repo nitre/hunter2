@@ -239,7 +239,11 @@ public static class Squares
         b.Done += b.Pace * ticks;
         int fx = Mid(b.From.X), fz = Mid(b.From.Z), x = Mid(b.To.X), z = Mid(b.To.Z);
         if (b.Done < b.Length) (x, z) = (fx + (int)Math.Round((x - fx) * b.Done / b.Length), fz + (int)Math.Round((z - fz) * b.Done / b.Length));
-        else (b.Over, b.Going, b.Fresh) = (b.Done - b.Length, false, true);
+        else
+        {
+            (b.Over, b.Going, b.Fresh) = (b.Done - b.Length, false, true);
+            if (b.Side == 0) Shots.Uncover(s, x, z, Shots.Sight(b.Type));
+        }
         (b.AtX, b.AtZ) = (x, z);
         if (s.Orders.TryGetValue(e, out var o)) (o.LastX, o.LastZ) = (x, z);
         if (Crushes(b.Type) && b.Length - b.Done < CrushWithin && (Now(s).Holds[At(b.To.X, b.To.Z)] & Bit(ExtraKinds.Rifleman, 1 - b.Side)) != 0)

@@ -18,8 +18,9 @@ namespace Hunter.Rules;
 ///   quarter of the distance in sixteenths of a square: all of it inside a quarter square, half, a quarter, an eighth
 ///   beyond. The building on the square it went off on takes all of it. A wall goes with 50 or more, else by chance
 ///   (the hit points x 256 / 50 in 256).
-/// What Dune II's rules do not settle for us: its fog (Seen: within a unit's or building's own sight, the table's
-/// fogUncoverRadius).</summary>
+/// - WHAT THE PLAYER SEES (Uncover, Seen; tile.c Tile_RemoveFogInRadius, unit.c Unit_UpdateMap): ground once uncovered stays
+///   so, and what stands on it is seen. His units and buildings uncover it as far as they see (fogUncoverRadius), and
+///   every shot of either side two squares round whoever fired it.</summary>
 public static class Shots
 {
     public const int Square = 512;
@@ -85,9 +86,32 @@ public static class Shots
         return Math.Max(dx, dz) + Math.Min(dx, dz) / 2;
     }
 
-    /// <summary>The place is within sight of one of this side's units or buildings.</summary>
+    /// <summary>The squares this many round the place are uncovered for the player, for good.</summary>
+    public static void Uncover(WorldState s, int x, int z, int squares)
+    {
+        if (s.Uncovered.Length == 0) return;
+        int cx = x >> 9, cz = z >> 9;
+        for (var qz = Math.Max(0, cz - squares); qz <= Math.Min(Terrain.Size - 1, cz + squares); qz++)
+            for (var qx = Math.Max(0, cx - squares); qx <= Math.Min(Terrain.Size - 1, cx + squares); qx++)
+                if (Far(x, z, Squares.Mid(qx), Squares.Mid(qz)) <= squares * Square) s.Uncovered[qz * Terrain.Size + qx] = true;
+    }
+
+    /// <summary>What the player's units and buildings see from where they stand is uncovered: each building step, and for a
+    /// unit at every square it comes to (Squares.Step) and before it looks for a target (Orders.Best).</summary>
+    public static void Look(WorldState s)
+    {
+        foreach (var u in Orders.Units(s, 0)) Uncover(s, u.X, u.Z, Sight(u.Type));
+        foreach (var b in Structures.Of(s, 0)) Uncover(s, b.X, b.Z, Sight(b.Kind));
+    }
+
+    /// <summary>A building of the computer's is seen: one of its squares is uncovered.</summary>
+    public static bool Seen(WorldState s, Structures.Built b) => Squares.Of(b).Any(q => Seen(s, q.X, q.Z, 0));
+
+    /// <summary>What stands here is seen by this side: by the player on ground he has uncovered, by the computer within sight
+    /// of one of its units or buildings.</summary>
     public static bool Seen(WorldState s, int x, int z, int bySide)
     {
+        if (bySide == 0 && s.Uncovered.Length != 0) return s.Uncovered[(z >> 9 & 127) * Terrain.Size + (x >> 9 & 127)];
         foreach (var u in Orders.Units(s, bySide))
             if (Far(u.X, u.Z, x, z) <= Sight(u.Type) * Square) return true;
         foreach (var b in Structures.Of(s, bySide))
@@ -109,6 +133,7 @@ public static class Shots
     /// <summary>A shot leaves (x, z) for (tx, tz). A trooper's past two squares is a small rocket with a quarter less in it.</summary>
     public static void Fire(WorldState s, int x, int z, int tx, int tz, int damage, Flight flight, int owner, Entity? by, bool fromTurret = false)
     {
+        Uncover(s, x, z, 2);
         var far = Far(x, z, tx, tz);
         if (by is not null && by.W(4) == ExtraKinds.BazookaMan && far > 2 * Square) (flight, damage) = (Flight.MiniRocket, damage - damage / 4);
         double dx = tx, dz = tz;
@@ -164,7 +189,7 @@ public static class Shots
         }
         if (s.Planet?.Worm is { Gone: false } w && Far(w.X, w.Z, x, z) / 2 >> 4 is var wd && wd < 16) w.Hurt(damage >> (wd >> 2));
         if (s.Structures.FirstOrDefault(b => b.Covers(x >> 9, z >> 9)) is not { } hit) return;
-        if (hit.Kind != Structures.Kind.Wall) Structures.Hurt(s, hit, damage);
+        if (hit.Kind != Structures.Kind.Wall) { Structures.UnderAttack(s, hit); Structures.Hurt(s, hit, damage); }
         else if (damage >= 50 || s.ShotDice.Next(256) <= damage * 256 / 50) Structures.Hurt(s, hit, 10000);
     }
 

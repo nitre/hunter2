@@ -378,6 +378,7 @@ public static class Structures
         Unloading.Pass(s, ticks);
         if ((s.StructureClock += ticks) < TickPasses) return;
         s.StructureClock -= TickPasses;
+        Shots.Look(s);
         foreach (var b in s.Structures.ToArray())
         {
             // OURS: not its turrets and rocket turrets - mended, they came back faster than launchers could wear them down
@@ -524,6 +525,14 @@ public static class Structures
         }
     }
 
+    /// <summary>A shot hits a building of the player's: he is told, once in 8 house ticks (structure.c Structure_HouseUnderAttack).</summary>
+    public static void UnderAttack(WorldState s, Built b)
+    {
+        if (b.Side != 0 || s.AttackTold > 0) return;
+        Hunter.Rules.Refinery.Say(s, "Base is under attack", 0);
+        s.AttackTold = 8;
+    }
+
     static void Gone(WorldState s, Built gone)
     {
         var bank = s.PlayerAt(gone.Side);
@@ -579,6 +588,7 @@ public static class Structures
         if (s.HouseClock <= 0)
         {
             s.HouseClock = HouseTick;
+            if (s.AttackTold > 0) s.AttackTold--;
             for (var side = 0; side < s.Sides; side++)
             {
                 var bank = s.PlayerAt(side);

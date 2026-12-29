@@ -418,10 +418,11 @@ public static class Orders
     /// <summary>The best target for the order's unit at (x, z), Dune II's (unit.c Unit_FindBestTargetEncoded): a unit
     /// scores its worth (Shots.Worth) / squares away + 1, a building its worth / squares away, and a building wins a tie.
     /// mode 0: anywhere; 1: within its fire range of the unit; 2: within twice that of its post. The computer's side sees
-    /// everything of the player's; the player's only what is in sight of his own (Shots.Seen). A worm in reach is the
+    /// everything of the player's; the player's only what stands on ground he has uncovered (Shots.Seen). A worm in reach is the
     /// last choice of modes 1 and 2.</summary>
     static Foe? Best(WorldState s, Order o, int x, int z, int mode)
     {
+        if (o.Owner == 0) Shots.Uncover(s, x, z, Shots.Sight(o.Type));       // what it sees from where it stands, before it looks
         var range = Shots.Gun(o.Type).Range * Shots.Square;
         Foe? best = null; var score = 0;
         bool In(int tx, int tz) => mode switch { 1 => Shots.Far(x, z, tx, tz) <= range, 2 => Shots.Far(o.X, o.Z, tx, tz) <= 2 * range, _ => true };
@@ -430,10 +431,10 @@ public static class Orders
         {
             if (!In(f.X, f.Z)) continue;
             if (f.Worm) { if (mode != 0 && score < 1) (best, score) = (f, 1); continue; }
-            if (o.Owner == 0 && !Shots.Seen(s, f.X, f.Z, 0)) continue;
+            if (o.Owner == 0 && !f.Building && !Shots.Seen(s, f.X, f.Z, 0)) continue;
             if (f.Building)
             {
-                if (s.Structures.FirstOrDefault(b => b.Side != o.Owner && Off(b.X, b.Z, f.X, f.Z) < 64) is not { } built || Shots.Worth(built.Kind) is not (> 0 and var worth)) continue;
+                if (s.Structures.FirstOrDefault(b => b.Side != o.Owner && Off(b.X, b.Z, f.X, f.Z) < 64) is not { } built || Shots.Worth(built.Kind) is not (> 0 and var worth) || o.Owner == 0 && !Shots.Seen(s, built)) continue;
                 var sc = Math.Min(32000, worth / Math.Max(1, Away(f.X, f.Z)));
                 if (sc >= score && sc > 0) (best, score) = (f, sc);
             }
