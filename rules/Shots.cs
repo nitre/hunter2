@@ -119,19 +119,40 @@ public static class Shots
         return false;
     }
 
-    /// <summary>The nearest aircraft of the other side within reach of a place takes this much: a carryall of its own or one that
-    /// came for a job (Ferry.Wing.Hp), an ornithopter (Raid). No shot flies. The player's side: only one over ground he has
-    /// uncovered. False: none is there. In Dune II a rocket turret, a trooper and a launcher fire at what flies
-    /// (unitinfo.c targetAir, unit.c Unit_GetTargetUnitPriority).</summary>
+    /// <summary>A rocket turret's shot at what flies: the nearest aircraft of the other side within reach of a place takes this
+    /// much - a carryall of its own or one that came for a job (Ferry.Wing.Hp), an ornithopter (Raid). No shot flies. The
+    /// player's side: only one over ground he has uncovered. False: none is there. (A trooper and a launcher pick an
+    /// aircraft as any target, by its worth: Orders.Best.)</summary>
     public static bool HitAir(WorldState s, int side, int x, int z, int reach, int damage)
     {
-        int Away(double ax, double az) => (int)Math.Max(Math.Abs(ax - x), Math.Abs(az - z));
-        bool Can(int owner, double ax, double az) => owner != side && Away(ax, az) <= reach && (side != 0 || Seen(s, (int)Math.Clamp(ax, 0, 65535), (int)Math.Clamp(az, 0, 65535), 0));
-        var wing = s.Wings.Concat(s.Visitors).Where(w => w.Hp > 0 && Can(w.Owner, w.X, w.Z)).MinBy(w => Away(w.X, w.Z));
-        var flapper = s.Flappers.Where(f => f.Hp > 0 && Can(f.Owner, f.X, f.Z)).MinBy(f => Away(f.X, f.Z));
-        if (wing is null && flapper is null) return false;
-        if (flapper is not null && (wing is null || Away(flapper.X, flapper.Z) <= Away(wing.X, wing.Z))) flapper.Hp -= damage; else wing!.Hp -= damage;
+        int Away((object Craft, int X, int Z, int Worth) a) => Math.Max(Math.Abs(a.X - x), Math.Abs(a.Z - z));
+        var near = Aircraft(s, side).Where(a => Away(a) <= reach && (side != 0 || Seen(s, a.X, a.Z, 0))).OrderBy(Away).ToList();
+        if (near.Count == 0) return false;
+        HurtAir(near[0].Craft, damage);
         return true;
+    }
+
+    /// <summary>The other side's aircraft as targets: each one, where it is, and its worth - the table's priorityTarget +
+    /// priorityBuild, a carryall's 16 + 20 and an ornithopter's 30 + 75.</summary>
+    public static IEnumerable<(object Craft, int X, int Z, int Worth)> Aircraft(WorldState s, int side)
+    {
+        static int On(double v) => (int)Math.Clamp(v, 0, 65535);
+        foreach (var w in s.Wings.Concat(s.Visitors)) if (w.Owner != side && w.Hp > 0) yield return (w, On(w.X), On(w.Z), 16 + 20);
+        foreach (var f in s.Flappers) if (f.Owner != side && f.Hp > 0) yield return (f, On(f.X), On(f.Z), 30 + 75);
+    }
+
+    /// <summary>Where an aircraft is now. Null: it is gone.</summary>
+    public static (int X, int Z)? Where(WorldState s, object craft) => craft switch
+    {
+        Ferry.Wing w when w.Hp > 0 && (s.Wings.Contains(w) || s.Visitors.Contains(w)) => ((int)Math.Clamp(w.X, 0, 65535), (int)Math.Clamp(w.Z, 0, 65535)),
+        Raid.Flapper f when f.Hp > 0 && s.Flappers.Contains(f) => ((int)Math.Clamp(f.X, 0, 65535), (int)Math.Clamp(f.Z, 0, 65535)),
+        _ => null,
+    };
+
+    /// <summary>An aircraft takes this much off its hit points; at none it is lost at its next pass (Ferry.Lost, Raid.Pass).</summary>
+    public static void HurtAir(object craft, int damage)
+    {
+        if (craft is Ferry.Wing w) w.Hp -= damage; else if (craft is Raid.Flapper f) f.Hp -= damage;
     }
 
     public sealed class Shot

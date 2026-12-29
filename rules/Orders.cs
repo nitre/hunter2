@@ -96,8 +96,9 @@ public static class Orders
     }
 
     /// <summary>Something to fire at, last seen here: the worm; the rival himself (Him); a machine on the rival's order (Of);
-    /// a machine of the other side with no order (Theirs, the command game); else the rival's refinery.</summary>
-    public readonly record struct Foe(bool Worm, int Type, int X, int Z, bool Him = false, Order? Of = null, bool Theirs = false, bool Building = false);
+    /// a machine of the other side with no order (Theirs, the command game); an aircraft of the other side (Air: the carryall
+    /// or ornithopter itself, Shots.Aircraft); else the rival's refinery.</summary>
+    public readonly record struct Foe(bool Worm, int Type, int X, int Z, bool Him = false, Order? Of = null, bool Theirs = false, bool Building = false, object? Air = null);
 
     /// <summary>Each armed machine's gun against the worm, from Dune II's table (research/dune2/amiga-tables.md, unitinfo.c) for
     /// the unit it stands for: how far it reaches (squares, a map cell each), what a shot takes off the worm, how often it
@@ -451,6 +452,16 @@ public static class Orders
                 if (sc > score) (best, score) = (f, sc);
             }
         }
+        // what flies is a target as any unit, to those that fire at it - Dune II's trooper and launcher (unitinfo.c
+        // targetAir; Unit_GetTargetUnitPriority)
+        if (o.Type is ExtraKinds.BazookaMan or ExtraKinds.Rocketeer)
+            foreach (var a in Shots.Aircraft(s, o.Owner))
+            {
+                if (!In(a.X, a.Z) || o.Owner == 0 && !Shots.Seen(s, a.X, a.Z, 0)) continue;
+                var d = Away(a.X, a.Z);
+                var sc = d != 0 ? a.Worth / d + 1 : a.Worth;
+                if (sc > score) (best, score) = (new Foe(false, 0, a.X, a.Z, Air: a.Craft), sc);
+            }
         return best;
     }
 
@@ -491,6 +502,7 @@ public static class Orders
         o.Firing = false;
         (int X, int Z)? at = null;                                           // its target, where it is now
         if (o.Foe is { Worm: true }) { if (s.Planet!.Worm is { Gone: false } w) at = (w.X, w.Z); }
+        else if (o.Foe is { Air: { } craft } flying) { if (Shots.Where(s, craft) is { } up) (at, o.Foe) = (up, flying with { X = up.X, Z = up.Z }); }
         else if (o.Foe is { } f && Thing(s, o, f) is { } t)
         {
             o.Foe = f with { X = t.UW(0x4A), Z = t.UW(0x4E) };
@@ -510,8 +522,6 @@ public static class Orders
         }
         if (at is not { } foe)
         {
-            // with nothing on the ground to fire at, a trooper and a launcher fire at an aircraft of the other side in range
-            if (o.Reload <= 0 && o.Type is ExtraKinds.BazookaMan or ExtraKinds.Rocketeer && Shots.HitAir(s, o.Owner, x, z, range, gun.Damage)) (o.Reload, o.Firing) = (gun.Delay * 2, true);
             switch (o.Kind)
             {
                 case Kind.Attack: (o.Kind, o.X, o.Z, o.Spent) = (Kind.Guard, x, z, true); Stop(s, e); return true;
@@ -557,7 +567,8 @@ public static class Orders
         if (Math.Abs((short)(want - heading)) >= 0x800) return true;         // (8 of Dune II's 256 a turn)
         o.Firing = true;
         if (o.Reload > 0) return true;
-        Shots.Fire(s, x, z, aim.X, aim.Z, gun.Damage, gun.Shot, o.Owner, e);
+        if (o.Foe is { Air: { } hit }) Shots.HurtAir(hit, gun.Damage);       // an aircraft: no shot flies, it takes the hit at once
+        else Shots.Fire(s, x, z, aim.X, aim.Z, gun.Damage, gun.Shot, o.Owner, e);
         o.Reload = gun.Delay * 2;
         if (gun.Twice && e.W(0x2A) > Structures.Unit(o.Type).HitPoints / 2) { o.Second = !o.Second; if (o.Second) o.Reload = Shots.TwiceAfter; }
         else o.Second = false;
