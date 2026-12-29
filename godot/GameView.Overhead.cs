@@ -634,6 +634,17 @@ public partial class GameView
             case "cancel": if (overBuilding is { } cb) Structures.Cancel(s, cb); return "cancelled";
             case "repair": return overBuilding is { Side: 0 } rb ? Structures.Repair(s, rb) ?? (rb.Repairing ? "repairing" : "repair stopped") : "no building of yours picked";
             case "place": return OverheadPlace((int)D(2), (int)D(3));
+            case "fly":                                                          // a check's aid: an aircraft of a side put in the air - rts fly ornithopter|carryall SIDE X Z
+            {
+                int side = (int)D(3), fx = (int)D(4), fz = (int)D(5), high = s.Ground.Height((ushort)fx, (ushort)fz);
+                if (a[2] == "ornithopter") s.Flappers.Add(new Raid.Flapper { Owner = side, X = fx, Z = fz, Y = high + Raid.High, Home = (fx, fz) });
+                else if (a[2] == "carryall") s.Wings.Add(new Ferry.Wing { Owner = side, X = fx, Z = fz, Y = high + Ferry.High });
+                else return "ornithopter or carryall";
+                return $"{a[2]} of side {side} at {fx},{fz}; ornithopters {string.Join(" ", s.Flappers.Select(f => $"[side {f.Owner} {f.Doing} hp {f.Hp} at {(int)f.X},{(int)f.Z}]"))}";
+            }
+            case "air":                                                          // every aircraft: whose, what it does, its hit points, where
+                return string.Join("\n", s.Flappers.Select(f => $"ornithopter side {f.Owner} {f.Doing} hp {f.Hp} at {(int)f.X},{(int)f.Z}")
+                    .Concat(s.Wings.Concat(s.Visitors).Select(w => $"carryall side {w.Owner} {w.Doing} hp {w.Hp} at {(int)w.X},{(int)w.Z}")).DefaultIfEmpty("none"));
             case "put":                                                          // a check's aid: a building of his set down whole by his yard, and picked
                 if (!System.Enum.TryParse<Structures.Kind>(a[2], true, out var putKind)) return "no such building";
                 overBuilding = Structures.Grant(s, 0, putKind); overPicks.Clear();
