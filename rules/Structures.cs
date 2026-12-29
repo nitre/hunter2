@@ -86,7 +86,7 @@ public static class Structures
         ExtraKinds.Tripod => (200, 48, 130),
         ExtraKinds.Wing => (800, 64, 100),
         ExtraKinds.Builder => (900, 80, 150),              // Dune II's MCV
-        ExtraKinds.Flapper => (600, 96, Raid.HitPoints),   // Dune II's ornithopter costs 600 and takes 96; its hit points are ours (Raid)
+        ExtraKinds.Flapper => (600, 96, Raid.HitPoints),   // Dune II's ornithopter: 600, 96, 25
         _ => (0, 1, 1),
     };
 

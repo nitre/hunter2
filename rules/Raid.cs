@@ -3,11 +3,12 @@ namespace Hunter.Rules;
 /// <summary>THE FLAPPER IN THE COMMAND GAME: an attack aircraft that flies itself, as Dune II's ornithopter does - the
 /// player builds it at the hi-tech factory and gives it no orders.
 /// - A SORTIE, OURS: from over its factory it goes for the thing of the other side nearest it (an armed or unarmed
-///   unit, a building), stands off Strike from it and fires Shots times, Every passes apart, each taking Hurts off
-///   it; then it flies home and rests Rest passes. Its target gone, it takes the next within Again of where that stood,
+///   unit, a building), stands off Strike from it and fires Shots times, in twos. THE SHOT is Dune II's (unitinfo.c): the
+///   trooper's small rocket with 50 in it, fired twice, a fire delay of 50 - it flies and goes off as any shot (Shots).
+///   Then it flies home and rests Rest passes. Its target gone, it takes the next within Again of where that stood,
 ///   or goes home.
 /// - WHAT STOPS IT: a rocket turret's missile, when the turret has nothing on the ground to fire at (Structures.Turrets,
-///   AirReach). HitPoints of them and it is lost. Nothing else reaches it.
+///   AirReach), and a trooper and a launcher that pick it (Orders.Best). HitPoints of them, the table's 25, and it is lost.
 /// - NO MAP THING, as the wing (Ferry): its record has no kind word, the game does not move it (WorldState.FerryHeld),
 ///   it passes through everything and is made again whenever the map screen, a save or a quit has freed it.
 /// Not saved.</summary>
@@ -16,8 +17,9 @@ public static class Raid
     public const double Pace = 12;                // world units a pass
     public const int High = 700;                  // over the ground
     public const int Strike = 450, Again = 1500;  // it fires from this near; a next target within this of the last
-    public const int Hurts = 25, Shots = 4, Every = 70, Rest = 1200;
-    public const int HitPoints = 60;
+    public const int Hurts = 50, Shots = 4, Rest = 1200;                // a shot's 50 is the table's; four to a sortie and the rest are ours
+    public const int Reload = 250, Second = 13;                         // passes: the table's fire delay of 50, doubled, in movement ticks; the second of two after 5
+    public const int HitPoints = 25;                                    // the table's
     public const int AirReach = 1400;             // a rocket turret's missile reaches a flapper this near it
     const int Over = 40;
 
@@ -87,11 +89,10 @@ public static class Raid
                 if (Nearest(s, f.Owner, f.Aim.X, f.Aim.Z, Again) is not { } at) { f.Doing = Doing.Back; break; }
                 f.Aim = (at.X, at.Z);
                 if (!Toward(at.X, at.Z, Strike)) { moving = true; f.Doing = Doing.Out; break; }
-                if (f.Doing == Doing.Out) (f.Doing, f.Wait) = (Doing.Fire, Every / 2);
+                if (f.Doing == Doing.Out) (f.Doing, f.Wait) = (Doing.Fire, Second);
                 if ((f.Wait -= ticks) > 0) break;
-                if (at.Unit is { } unit) Orders.Hurt(s, unit, Hurts);
-                else if (at.Building is { } building) Structures.Hurt(s, building, Hurts);
-                f.Wait = Every;
+                Hunter.Rules.Shots.Fire(s, (int)f.X, (int)f.Z, at.X, at.Z, Hurts, Hunter.Rules.Shots.Flight.MiniRocket, f.Owner, null);
+                f.Wait = f.Left % 2 == 0 ? Second : Reload;                   // it fires twice: the second close on the first
                 if (--f.Left <= 0) f.Doing = Doing.Back;
                 break;
             case Doing.Back:
