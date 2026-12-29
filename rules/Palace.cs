@@ -117,9 +117,9 @@ public static class Palace
     /// <summary>One pass of a saboteur's order. False: he has blown up.</summary>
     internal static bool Sabotage(WorldState s, Entity e, Orders.Order o, int ticks)
     {
-        if (Squares.UnderWay(s, e)) return true;
         int x = e.UW(0x4A), z = e.UW(0x4E);
-        if (!o.Told && o.Owner != 0 && Shots.Seen(s, x, z, 0)) { o.Told = true; Refinery.Say(s, "Saboteur approaching", 0); }
+        if (!o.Told && o.Owner != 0 && Shots.Seen(s, x, z, 0)) { o.Told = true; Refinery.Say(s, "Saboteur approaching", 0); }   // the pass he is first seen, between two squares too
+        if (Squares.UnderWay(s, e)) return true;
         if (o.Foe is not { } foe)
         {
             if ((o.Wait -= ticks) > 0) return true;
