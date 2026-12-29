@@ -122,14 +122,13 @@ public static class Shots
     /// <summary>The nearest aircraft of the other side within reach of a place takes this much: a carryall of its own or one that
     /// came for a job (Ferry.Wing.Hp), an ornithopter (Raid). No shot flies. The player's side: only one over ground he has
     /// uncovered. False: none is there. In Dune II a rocket turret, a trooper and a launcher fire at what flies
-    /// (unitinfo.c targetAir, unit.c Unit_GetTargetUnitPriority). OURS: ornithopters = false leaves those out - a trooper and
-    /// a launcher fire at carryalls only, an ornithopter is still the rocket turret's alone, as it was.</summary>
-    public static bool HitAir(WorldState s, int side, int x, int z, int reach, int damage, bool ornithopters = true)
+    /// (unitinfo.c targetAir, unit.c Unit_GetTargetUnitPriority).</summary>
+    public static bool HitAir(WorldState s, int side, int x, int z, int reach, int damage)
     {
         int Away(double ax, double az) => (int)Math.Max(Math.Abs(ax - x), Math.Abs(az - z));
         bool Can(int owner, double ax, double az) => owner != side && Away(ax, az) <= reach && (side != 0 || Seen(s, (int)Math.Clamp(ax, 0, 65535), (int)Math.Clamp(az, 0, 65535), 0));
         var wing = s.Wings.Concat(s.Visitors).Where(w => w.Hp > 0 && Can(w.Owner, w.X, w.Z)).MinBy(w => Away(w.X, w.Z));
-        var flapper = ornithopters ? s.Flappers.Where(f => f.Hp > 0 && Can(f.Owner, f.X, f.Z)).MinBy(f => Away(f.X, f.Z)) : null;
+        var flapper = s.Flappers.Where(f => f.Hp > 0 && Can(f.Owner, f.X, f.Z)).MinBy(f => Away(f.X, f.Z));
         if (wing is null && flapper is null) return false;
         if (flapper is not null && (wing is null || Away(flapper.X, flapper.Z) <= Away(wing.X, wing.Z))) flapper.Hp -= damage; else wing!.Hp -= damage;
         return true;
