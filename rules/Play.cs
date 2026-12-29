@@ -937,6 +937,7 @@ public sealed partial class Play
         var s = State;
         if (_interior) { if (!_interiorBegun) InteriorBegin(); }             // $47C8 CopyBackdropToView, $47CE UpdatePanel
         else StartState.SpawnNearCamera(_d, s, _objects.MoreObjects);             // $2580
+        if (s.Commander && s.Briefing) return;                               // the command game: a mission's briefing is up - nothing moves, the picture and the panel go on
         if (s.LivingWorld && ++s.LivingPass % Hunter.Rules.LivingWorld.ReplanEvery == 0) s.Replan = true;   // ENHANCEMENT (LIVING WORLD): choose again now and then
         if (s.Replan) { s.Replan = false; Behaviour.Replan(s); }             // $25BC $A5 bit 4 -> $26C0
         PaceClock(s);
@@ -1085,7 +1086,7 @@ public sealed partial class Play
             return;
         }
         Keys.EndOfPass(State);
-        State.Planet?.Pass();                                        // ENHANCEMENT (PLANET step 3): the player's crossing = the frame switch
+        if (!(State.Commander && State.Briefing)) State.Planet?.Pass();   // ENHANCEMENT (PLANET step 3): the player's crossing = the frame switch (not while a briefing holds the command game)
         if (State.Graves) Hunter.Rules.Graves.RetryPending(State);   // ENHANCEMENT (Play.Graves): a grave whose cell was full enters when a slot frees
         if (State.VultureGraves) Hunter.Rules.VultureGraves.Tick(State);   // ENHANCEMENT (Play.VultureGraves): the visits' pairs keep circling
         if (State.ScreenRoutine == 0) { if (_interior) AfterInteriorPass(); return; }

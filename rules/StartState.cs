@@ -203,6 +203,9 @@ public sealed class WorldState
     public int StructureClock, PalaceClock;
     /// <summary>Harvesters owed the player for refineries he placed while he had all the units he may have (Structures.Harvester).</summary>
     public int HarvestersOwed;
+    /// <summary>The command game: a mission's briefing is on the screen, and the world waits for it to be put away (the view sets it;
+    /// Play.UpdateEntities).</summary>
+    public bool Briefing;
     /// <summary>Passes to the sides' next house tick and next power bill (Structures.House), and the player's credits kept
     /// with no storage for them: the mission's starting credits, till his storage passes them (Dune II's
     /// g_playerCreditsNoSilo).</summary>

@@ -2755,6 +2755,7 @@ public partial class GameView : Node2D
             try
             {
                 var held = SlowmoHold();                                 // HUNTER_SLOWMO: a picture between two blanks, no blank, no pass
+                play.State.Briefing = !scripted && play.State.Commander && !overBriefed && play.State.Sortie is { Brief.Length: > 0 };   // a mission's briefing is up: the world waits (Play.UpdateEntities), the passes that draw go on
                 if (!held) play.VerticalBlank(j, zoomOut, zoomIn, j2, lean);
                 // a screen (map, log book, item table: rules/Screens.cs) waits for its click
                 // (Play.Click); no pass runs meanwhile
