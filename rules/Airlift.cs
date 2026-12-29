@@ -79,17 +79,17 @@ public static class Airlift
     internal static void Fetch(WorldState s, Structures.Built b, Unloading.Cargo c)
     {
         if (Flying(s).Any(w => w.Trip!.From == b)) return;
-        var w = s.Wings[b.Side] is { } own && Idle(own) ? own : Visitor(s, b.Side);
+        var w = s.Wings[b.Side] is { } own && Idle(own) ? own : Visitor(s, b.Side, b.House);
         w.Trip = new Trip { From = b, Due = c };
     }
 
     /// <summary>These units of a side's come to the player's base. False: there is no place for them there.</summary>
-    internal static bool Arrive(WorldState s, int side, IEnumerable<int> types, string news)
+    internal static bool Arrive(WorldState s, int side, IEnumerable<(int Type, int House)> units, string news)
     {
         if (Place(s, 0) is not { } to) return false;
         var trip = new Trip { Step = Step.Carry, To = to, News = news };
-        foreach (var type in types.Reverse()) trip.Load.Add(New(side, type));
-        Visitor(s, side).Trip = trip;
+        foreach (var (type, house) in units.Reverse()) trip.Load.Add(New(side, type, house));
+        Visitor(s, side, trip.Load[0].House).Trip = trip;
         return true;
     }
 
@@ -97,15 +97,15 @@ public static class Airlift
     /// unit.c Unit_CreateWrapper).</summary>
     internal static void Bring(WorldState s, Structures.Built refinery)
     {
-        var c = New(refinery.Side, ExtraKinds.Harvester);
+        var c = New(refinery.Side, ExtraKinds.Harvester, refinery.House);
         (c.Order.X, c.Order.Z, c.Order.Kind, c.Order.Still, c.Order.Fuel) = (refinery.X, refinery.Z, Orders.Kind.Harvest, -1, 0x40);
         var trip = new Trip { Step = Step.Carry, Into = refinery, To = (refinery.X, refinery.Z) };
         trip.Load.Add(c);
-        Visitor(s, refinery.Side).Trip = trip;
+        Visitor(s, refinery.Side, refinery.House).Trip = trip;
     }
 
-    static Unloading.Cargo New(int side, int type) =>
-        new() { Order = new Orders.Order { Owner = side, Type = type }, HitPoints = Structures.Unit(type).HitPoints, Fuel = 0x40, Rounds = Refinery.VehicleRounds };
+    static Unloading.Cargo New(int side, int type, int house) =>
+        new() { Order = new Orders.Order { Owner = side, Type = type }, HitPoints = Structures.Unit(type).HitPoints, Fuel = 0x40, Rounds = Refinery.VehicleRounds, House = house };
 
     /// <summary>A free square by a side's first building, or with none by its first unit (map.c Map_FindLocationTile).</summary>
     static (int X, int Z)? Place(WorldState s, int side)
@@ -129,13 +129,13 @@ public static class Airlift
     static (int From, int To) Played(WorldState s) => s.Sortie?.Level is { } level ? level.Bounds : (Desert.First, Desert.First + Desert.Side - 1);
 
     /// <summary>A carryall that comes for a job, over a random square of a random edge of the map.</summary>
-    static Ferry.Wing Visitor(WorldState s, int side)
+    static Ferry.Wing Visitor(WorldState s, int side, int house)
     {
         var (from, to) = Played(s);
         var edge = s.FlightDice.Next(4);
         var along = Squares.Mid(s.FlightDice.Next(from, to + 1));
         var (x, z) = edge switch { 0 => (along, Squares.Mid(to)), 1 => (Squares.Mid(to), along), 2 => (along, Squares.Mid(from)), _ => (Squares.Mid(from), along) };
-        var w = new Ferry.Wing { Owner = side, X = x, Z = z, Y = Ferry.Ground(s, x, z) + Ferry.High };
+        var w = new Ferry.Wing { Owner = side, House = house, X = x, Z = z, Y = Ferry.Ground(s, x, z) + Ferry.High };
         s.Visitors.Add(w);
         return w;
     }
@@ -256,7 +256,7 @@ public static class Airlift
                 return false;
         }
         Ferry.Show(s, w, moving);
-        if (w.Trip is { Load: [var top, ..] } now) Hang(s, w, now, top.Order.Type);
+        if (w.Trip is { Load: [var top, ..] } now) Hang(s, w, now, top);
         return true;
     }
 
@@ -266,8 +266,9 @@ public static class Airlift
         : c.Order.Field ?? (b.Side != 0 ? Spice.Search(s, b.Cx, b.Cz + b.Info.H - 1, SpiceWithin) : null) ?? (b.X, b.Z);
 
     /// <summary>The picture of what it carries, made again whenever it is gone (the map screen, a save and a quit free it).</summary>
-    static void Hang(WorldState s, Ferry.Wing w, Trip t, int type)
+    static void Hang(WorldState s, Ferry.Wing w, Trip t, Unloading.Cargo c)
     {
+        var type = c.Order.Type;
         if (t.Hung is not { Alive: true } had || had.W(4) != type || had.W(2) != 0)
         {
             Unhang(t);
@@ -275,7 +276,7 @@ public static class Airlift
                 : StartState.SpawnInFreeSlot(s, (int)w.X, (int)w.Y, (int)w.Z, type, 0, 0);
         }
         if (t.Hung is not { } e) return;
-        e.Side = w.Owner;
+        (e.Side, e.House) = (w.Owner, c.House);
         Ferry.Hold(s, e, w.X, w.Y - Ferry.Hook(s), w.Z, w.Heading, 0);
     }
 }

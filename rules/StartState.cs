@@ -221,6 +221,8 @@ public sealed class WorldState
     public int RivalClock;
     public readonly Random RivalDice = new(1);
     public readonly List<(Structures.Kind Kind, int Cx, int Cz)> RivalLost = [];
+    /// <summary>The house each of the computer's buildings standing there was of (Houses).</summary>
+    public readonly Dictionary<(Structures.Kind Kind, int Cx, int Cz), int> LostHouse = [];
     /// <summary>STUNTIN': a driver for the player's own car (the demo); null = his stick.</summary>
     public ScrBrain? ScrAutopilot;
     /// <summary>moving along a heading
@@ -1040,6 +1042,7 @@ public static class StartState
             e.SetW(0x32, (sbyte)rec[at + 0x0E]);
             if (type == ExtraKinds.Harvester) e.Load = rec[at + 0x0F];      // ENHANCEMENT (Refinery): its load, in the byte the original never uses
             if (s.Commander) (e.Load, e.Side) = (type == ExtraKinds.Harvester ? rec[at + 0x0F] & 0x7F : 0, rec[at + 0x0F] >> 7);   // the command game: its side in that byte's top bit
+            if (s.Commander) e.House = Houses.Of(rec, at, type);
             if (s.Commander && ExtraKinds.IsOnFoot(type) && e.Side == 1) e.B[0x25] = 2;   // the other side's man: the enemy soldier's model
             if (s.Commander && ExtraKinds.LightShot(type) is var shot and > 0) { e.SetW(0x26, shot); e.B[0x2F] = ExtraKinds.LightReload; }   // the command game: the runner's and the tripod's gun
             return e;
@@ -1088,7 +1091,7 @@ public static class StartState
             Array.Clear(e.B);
             e.HeldFar = false;
             e.Load = 0;                                                      // (Refinery) a new thing carries nothing; Spawn puts a harvester's back
-            e.Side = 0;
+            e.Side = e.House = 0;
             e.HurtBy = LivingWorld.Side.None;
             e.BlastHit = false;
             e.PaceY = int.MinValue;

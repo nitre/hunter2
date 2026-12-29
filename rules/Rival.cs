@@ -33,7 +33,7 @@ public static class Rival
     public static void NewGame(WorldState s)
     {
         foreach (var kind in s.Sortie?.RivalBase ?? Prebuilt) Structures.PutNear(s, Side, kind);
-        s.RivalLost.Clear();
+        s.RivalLost.Clear(); s.LostHouse.Clear();
         (s.RivalClock, s.RivalAge, s.RivalAwake, s.RivalPosted) = (0, 0, false, false);
         s.Shots.Clear(); s.Reinforced.Clear();
         // no flapper by the bases: nobody is there to fly one, and parked (its box is 296 across) it shut a way between buildings
@@ -98,7 +98,7 @@ public static class Rival
             for (var side = 0; side < 2; side++)
             {
                 var due = Enumerable.Range(0, sent.Length).Where(i => sent[i].Side == side && !s.Reinforced.Contains(i) && s.RivalAge >= sent[i].At * 600 * Structures.TickPasses / 30).ToList();
-                if (due.Count > 0 && Airlift.Arrive(s, side, due.Select(i => sent[i].Type), side == 0 ? "Reinforcements have arrived" : "Enemy unit approaching")) s.Reinforced.UnionWith(due);
+                if (due.Count > 0 && Airlift.Arrive(s, side, due.Select(i => (sent[i].Type, s.Sortie.Sent?.GetValueOrDefault(i) ?? 0)), side == 0 ? "Reinforcements have arrived" : "Enemy unit approaching")) s.Reinforced.UnionWith(due);
             }
         if (!s.RivalAwake) return;
         // the yard: what was destroyed, again where it stood

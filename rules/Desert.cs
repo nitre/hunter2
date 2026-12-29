@@ -173,6 +173,8 @@ public sealed class Desert
 ///   2000 / 1000. GOALS: 1000 and 2700. The player starts with a construction yard only (Structures.NewGame).
 /// - ARRIVALS (Reinforce: side, unit, At in house reinforcement ticks, 600 game ticks, 500 passes each): from mission
 ///   three. The computer's come down by the PLAYER's base, where they hunt; the player's by his own yard.
+/// - WHOSE THE COMPUTER'S ARE (House; Houses): the file's one enemy; 020 has two, Harkonnen and Ordos, and ours has one base,
+///   Harkonnen. Sent: the arrivals of another house than that, by their place in Reinforce, each its number + 1.
 /// - RivalHunts: how many of the computer's units hunt from the start - 3 of 12 in file 001 (ours: 1 of 4), none in
 ///   any later one, where they stand in ambush or on area guard (Rival.Pass).
 /// TUNED AWAY FROM THE FILES, ours: RivalUnits (the files' MaxUnit is 15 to 25), and what stands in each base.
@@ -180,7 +182,7 @@ public sealed class Desert
 /// panel's readout, shown as the mission starts.</summary>
 public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C, int R) Theirs, int Money, int RivalMoney,
     Structures.Kind[] RivalBase, int[] RivalBuilds, Structures.Kind[] Builds, int[] Units, int Worms, int RivalUnits, int Quota, string[] Brief, int[]? Force = null, int[]? RivalForce = null, int RivalWaits = 0,
-    int RivalHunts = 0, (int Side, int Type, int At)[]? Reinforce = null, Level? Level = null)
+    int RivalHunts = 0, (int Side, int Type, int At)[]? Reinforce = null, Level? Level = null, int House = Houses.Harkonnen, IReadOnlyDictionary<int, int>? Sent = null)
 {
     public static readonly Mission[] All =
     [
@@ -190,7 +192,7 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             [Structures.Kind.Slab, Structures.Kind.Slab4, Structures.Kind.Windtrap, Structures.Kind.Refinery, Structures.Kind.Silo, Structures.Kind.Outpost, Structures.Kind.Barracks],
             [ExtraKinds.Rifleman],
             Worms: 0, RivalUnits: 4, Quota: 1000,
-            RivalHunts: 1, Brief: ["THE SALT PAN", "Hold 1000 credits. Build a windtrap, then a", "refinery: a harvester comes with it.",
+            RivalHunts: 1, House: Houses.Ordos, Brief: ["THE SALT PAN", "Hold 1000 credits. Build a windtrap, then a", "refinery: a harvester comes with it.",
                 "Their soldiers will come for your base. Train", "your own at a barracks. Any key to begin."]),
         new("The Narrows", 0x2B0E, (12, 14), (51, 48), 1200, 0,
             [Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory],
@@ -201,7 +203,7 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             Worms: 0, RivalUnits: 4, Quota: 2700, RivalWaits: 12000,
             Force: [ExtraKinds.Runner, ExtraKinds.Runner, ExtraKinds.Tripod, ExtraKinds.Rifleman, ExtraKinds.Rifleman],
             RivalForce: [ExtraKinds.Runner, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
-            Brief: ["THE NARROWS", "They have machines now, trikes and quads,", "and troopers. Build a light factory,",
+            House: Houses.Ordos, Brief: ["THE NARROWS", "They have machines now, trikes and quads,", "and troopers. Build a light factory,",
                 "and turrets to hold your base. Bring in 2700", "credits or break their base. Any key to begin."]),
         new("The Iron Shelf", 0x71C3, (10, 33), (53, 30), 1500, 300,
             [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory, Structures.Kind.HeavyFactory],
@@ -226,7 +228,7 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             Force: [ExtraKinds.Bruiser, ExtraKinds.Bruiser, ExtraKinds.Rocketeer, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             RivalForce: [ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             Reinforce: [(1, ExtraKinds.BazookaMan, 11), (1, ExtraKinds.BazookaMan, 11), (1, ExtraKinds.BazookaMan, 20), (1, ExtraKinds.BazookaMan, 20), (1, ExtraKinds.BazookaMan, 20), (1, ExtraKinds.BazookaMan, 20), (0, ExtraKinds.Bruiser, 12), (0, ExtraKinds.Tripod, 12), (0, ExtraKinds.Bruiser, 21), (0, ExtraKinds.Bruiser, 21)],
-            Brief: ["THE ROCKET LINE", "Their base stands behind rocket turrets that", "reach further than your tanks. Gather your",
+            Sent: new Dictionary<int, int> { [2] = Houses.Sardaukar + 1, [3] = Houses.Sardaukar + 1, [4] = Houses.Sardaukar + 1, [5] = Houses.Sardaukar + 1 }, Brief: ["THE ROCKET LINE", "Their base stands behind rocket turrets that", "reach further than your tanks. Gather your",
                 "force first, break the turrets together, then", "take the base. Any key to begin."]),
         new("Wormsign", 0x64A9, (9, 10), (54, 54), 1500, 700,
             [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory, Structures.Kind.HeavyFactory,
@@ -239,7 +241,7 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             Force: [ExtraKinds.Bruiser, ExtraKinds.Bruiser, ExtraKinds.Lobber, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             RivalForce: [ExtraKinds.Bruiser, ExtraKinds.Lobber, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             Reinforce: [(1, ExtraKinds.BazookaMan, 11), (1, ExtraKinds.BazookaMan, 11), (1, ExtraKinds.BazookaMan, 11), (1, ExtraKinds.Tripod, 20), (1, ExtraKinds.Bruiser, 20), (0, ExtraKinds.Bruiser, 12), (0, ExtraKinds.Tripod, 12), (0, ExtraKinds.Bruiser, 21), (0, ExtraKinds.Bruiser, 21)],
-            Brief: ["WORMSIGN", "A worm hunts this sand. It takes what moves", "on open sand; only rock is safe. It will cost",
+            House: Houses.Ordos, Brief: ["WORMSIGN", "A worm hunts this sand. It takes what moves", "on open sand; only rock is safe. It will cost",
                 "you harvesters; a new one is always sent.", "Both sides bring siege tanks now. Any key."]),
         new("The Deep Desert", 0x1F6B, (54, 32), (9, 31), 1700, 825,
             [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory, Structures.Kind.HeavyFactory,
@@ -269,7 +271,7 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             Force: [ExtraKinds.Mauler, ExtraKinds.Bruiser, ExtraKinds.Bruiser, ExtraKinds.Lobber, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             RivalForce: [ExtraKinds.Mauler, ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             Reinforce: [(1, ExtraKinds.BazookaMan, 12), (1, ExtraKinds.Tripod, 12), (1, ExtraKinds.BazookaMan, 12), (1, ExtraKinds.Lobber, 20), (1, ExtraKinds.Bruiser, 20), (0, ExtraKinds.Bruiser, 13), (0, ExtraKinds.Rocketeer, 13), (0, ExtraKinds.Lobber, 21)],
-            Brief: ["THE OPEN SKY", "Ornithopters fly on their own and strike what", "is nearest. Only rocket turrets down one.",
+            House: Houses.Ordos, Brief: ["THE OPEN SKY", "Ornithopters fly on their own and strike what", "is nearest. Only rocket turrets down one.",
                 "Walls shut a gap; nothing drives through one.", "Break their base. Any key to begin."]),
         new("The Second Base", 0x51D8, (10, 12), (53, 51), 2000, 1000,
             [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost, Structures.Kind.Barracks, Structures.Kind.LightFactory,
@@ -285,7 +287,7 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             Force: [ExtraKinds.Mauler, ExtraKinds.Bruiser, ExtraKinds.Bruiser, ExtraKinds.Lobber, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan, ExtraKinds.Builder],
             RivalForce: [ExtraKinds.Mauler, ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             Reinforce: [(1, ExtraKinds.BazookaMan, 12), (1, ExtraKinds.Lobber, 12), (1, ExtraKinds.BazookaMan, 14), (1, ExtraKinds.Mauler, 14), (1, ExtraKinds.Rocketeer, 21), (1, ExtraKinds.BazookaMan, 30), (1, ExtraKinds.BazookaMan, 30), (1, ExtraKinds.BazookaMan, 30), (1, ExtraKinds.BazookaMan, 30), (0, ExtraKinds.Lobber, 13), (0, ExtraKinds.Rocketeer, 13), (0, ExtraKinds.Rifleman, 22), (0, ExtraKinds.Lobber, 22)],
-            Brief: ["THE SECOND BASE", "An MCV is a yard on tracks: send it to open", "rock and it sets up where it stops. A repair",
+            Sent: new Dictionary<int, int> { [1] = Houses.Ordos + 1, [4] = Houses.Ordos + 1, [5] = Houses.Sardaukar + 1, [6] = Houses.Sardaukar + 1, [7] = Houses.Sardaukar + 1, [8] = Houses.Sardaukar + 1 }, Brief: ["THE SECOND BASE", "An MCV is a yard on tracks: send it to open", "rock and it sets up where it stops. A repair",
                 "bay mends one vehicle at a time: send it in.", "Break their base. Any key."]),
     ];
 

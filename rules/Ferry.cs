@@ -34,6 +34,7 @@ public static class Ferry
     public sealed class Wing
     {
         public int Owner;
+        public int House;                         // the command game: whose colours it wears (Houses)
         public double X, Y, Z;
         public ushort Heading;
         public Doing Doing;
@@ -194,7 +195,9 @@ public static class Ferry
         if (w.E is not { Alive: true } || w.E.W(4) != ExtraKinds.Wing || w.E.W(2) != 0)
             w.E = s.Players == 1 && !s.Entities.All[0].Alive ? null
                 : StartState.SpawnInFreeSlot(s, (int)w.X, (int)w.Y, (int)w.Z, ExtraKinds.Wing, 0, 0);
-        if (w.E is { } e) Hold(s, e, w.X, w.Y, w.Z, w.Heading, moving ? (int)Pace : 1);   // never 0: a machine with no speed holds its parts still
+        if (w.E is not { } e) return;
+        e.House = Houses.Look(s, w.Owner, w.House);                          // (its record has no side of its own)
+        Hold(s, e, w.X, w.Y, w.Z, w.Heading, moving ? (int)Pace : 1);        // never 0: a machine with no speed holds its parts still
     }
 
     /// <summary>A record in the air, held out of the game's own movement this pass.</summary>

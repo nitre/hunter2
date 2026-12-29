@@ -26,6 +26,7 @@ public static class Unloading
     {
         public required Orders.Order Order;
         public int Load, Brought, HitPoints, Fuel, Rounds;
+        public int House;                                                    // whose colours it wears (Houses)
         public double Clock;                                                 // passes to the next step
         public int CountDown, Whole;                                         // a repair bay: how much is still to do, and was (Mending)
         public (int X, int Z)? Back;                                         // where a carryall fetched it from (Airlift)
@@ -66,7 +67,7 @@ public static class Unloading
     /// <summary>A unit off the map, its order with it, into a building or a carryall.</summary>
     internal static Cargo Take(WorldState s, Entity e, Orders.Order o)
     {
-        var c = new Cargo { Order = o, Load = e.Load, HitPoints = e.W(0x2A), Fuel = e.B[0x34], Rounds = e.B[0x33] };
+        var c = new Cargo { Order = o, Load = e.Load, HitPoints = e.W(0x2A), Fuel = e.B[0x34], Rounds = e.B[0x33], House = e.House };
         if (e.Flag(2)) s.Channels.Set(1, e.W(0x98), 0);                      // its sound stops, as when a record goes back to the map (Objects.WriteBack)
         e.B[0] = 0;
         s.Orders.Remove(e);
@@ -127,6 +128,7 @@ public static class Unloading
         var rec = Spice.Record(c.Order.Type, x, s.Ground.Height((ushort)x, (ushort)z), z, c.HitPoints, c.Fuel, facing);
         rec[0x0E] = (byte)c.Rounds;
         rec[0x0F] = (byte)(c.Load | side << 7);
+        Houses.Put(rec, 0, c.Order.Type, c.House);
         if (StartState.SpawnRecord(s, rec, 0) is not { } e) return null;
         Squares.Changed(s);
         return e;

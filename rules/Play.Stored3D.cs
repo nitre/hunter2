@@ -24,10 +24,16 @@ public sealed partial class Play
         _looksSum = sum;
         var looks = new List<byte[]>();
         for (var at = 0; at < s.Grid.Length; at += 16)
-            if (StartState.Appearance(_d, s, s.Grid, at, _look)) looks.Add((byte[])_look.B.Clone());
+            if (StartState.Appearance(_d, s, s.Grid, at, _look)) looks.Add(Look(s.Grid, at));
         foreach (var list in s.Overflow.Values)
             foreach (var rec in list)
-                if (StartState.Appearance(_d, s, rec, 0, _look)) looks.Add((byte[])_look.B.Clone());
+                if (StartState.Appearance(_d, s, rec, 0, _look)) looks.Add(Look(rec, 0));
         return looks;
+        byte[] Look(byte[] rec, int at)
+        {
+            var b = (byte[])_look.B.Clone();
+            b[0x0F] = (byte)Houses.Look(s, rec, at, _look.W(4));             // whose colours it wears: the picture reads it there
+            return b;
+        }
     }
 }

@@ -29,6 +29,8 @@ public sealed class Entity
     /// <summary>ENHANCEMENT (Wormie as a command game): whose it is, 0 the player's, 1 the computer's. Rides the top bit of
     /// the map record's byte $0F beside the load (Objects.WriteBack, Builder.Spawn). 0 in every other game.</summary>
     public int Side;
+    /// <summary>The command game: the house whose colours it wears, 0 its side's own (Houses). The picture only.</summary>
+    public int House;
     /// <summary>(LIVING WORLD): who last hurt it (Collisions $454E), for its kill's score
     /// (Vehicles.End). Not saved.</summary>
     public LivingWorld.Side HurtBy;

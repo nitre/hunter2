@@ -29,11 +29,11 @@ public static partial class DuneModels
     }
 
     /// <summary>The chassis the lobber, the rocketeer and the hummer share: the bruiser's tracks under a flat deck, its nose raked.</summary>
-    static Shape Carrier(Colours c)
+    static Shape Carrier(Colours c, int hull)
     {
         var s = new Shape(c.Under);
         Tracks(s, c, 64, 100, 44, -130, 130);
-        s.Taper(-70, 70, -124, 124, 22, -66, 66, -118, 100, 60, c.Top, c.Side, bottom: c.Under, front: c.Deep, back: c.Dark);
+        s.Taper(-70, 70, -124, 124, 22, -66, 66, -118, 100, 60, c.Top, hull, bottom: c.Under, front: c.Deep, back: c.Dark);
         s.Taper(-40, 40, 56, 100, 60, -34, 34, 60, 92, 78, c.Metal, Glass, front: Glass, back: c.Dark);       // the driver's hood at the front
         return s;
     }
@@ -43,10 +43,10 @@ public static partial class DuneModels
     {
         var s = new Shape(c.Under);
         Tracks(s, c, 64, 100, 44, -130, 130);
-        s.Taper(-70, 70, -124, 124, 22, -62, 62, -112, 84, 70, c.Top, c.Side, bottom: c.Under, front: c.Deep, back: c.Dark);   // the hull, its nose raked
+        s.Taper(-70, 70, -124, 124, 22, -62, 62, -112, 84, 70, c.Top, H(c.Side), bottom: c.Under, front: c.Deep, back: c.Dark);   // the hull, its nose raked
         s.Box(-50, 50, 70, 78, -108, -64, c.Metal, c.Dark, back: 0);                                           // the engine deck's grille
         s.BeginPart(Turret, 0, 70, -10);
-        s.Drum(0, -10, [(52, 70), (46, 98)], 8, c.Light, c.Top, bottom: c.Dark);                               // the round turret
+        s.Drum(0, -10, [(52, 70), (46, 98)], 8, c.Light, H(c.Top), bottom: c.Dark);                               // the round turret
         s.Drum(-18, -24, [(12, 98), (12, 106)], 6, c.Metal, c.Dark, bottom: c.Dark);                           // its hatch
         s.Box(-14, 14, 74, 94, 30, 52, c.Deep, c.Dark);                                                        // the gun's mantlet
         s.Box(-6, 6, 79, 89, 52, 170, c.Metal, c.Dark, bottom: c.Dark);                                        // the gun
@@ -76,7 +76,7 @@ public static partial class DuneModels
     /// <summary>THE LOBBER: the carrier with a fat barrel raised about 20 degrees in an open cradle, a spade behind; 178 to its muzzle's top.</summary>
     static Shape LobberShape(Colours c)
     {
-        var s = Carrier(c);
+        var s = Carrier(c, c.Side);
         s.Box(-60, 60, 0, 30, -150, -128, c.Metal, c.Dark, bottom: c.Dark);                                    // the spade
         s.BeginPart(Turret, 0, 60, -30);
         foreach (var sx in new[] { -1, 1 })                                                                    // the cradle's cheeks
@@ -92,11 +92,11 @@ public static partial class DuneModels
     /// <summary>THE ROCKETEER: the carrier with a box of tubes tilted up on a pedestal; 160 high.</summary>
     static Shape RocketeerShape(Colours c)
     {
-        var s = Carrier(c);
+        var s = Carrier(c, H(c.Side));
         s.Box(-26, 26, 60, 86, -50, 0, c.Metal, c.Dark);                                                       // the pedestal
         s.BeginPart(Turret, 0, 86, -25);
         s.Hull([(-58, 86, -96), (58, 86, -96), (58, 112, 50), (-58, 112, 50)], [(-58, 132, -104), (58, 132, -104), (58, 158, 42), (-58, 158, 42)],
-               c.Top, c.Light, bottom: c.Under, front: 0, back: c.Dark);                                       // the pod: its mouth dark
+               H(c.Top), c.Light, bottom: c.Under, front: 0, back: c.Dark);                                       // the pod: its mouth dark
         foreach (var x in new[] { -20, 20 })                                                                   // the bars between its tubes
             s.Hull([(x - 3, 113, 51), (x + 3, 113, 51), (x + 3, 113.4, 53), (x - 3, 113.4, 53)], [(x - 3, 157, 43), (x + 3, 157, 43), (x + 3, 157.4, 45), (x - 3, 157.4, 45)],
                    c.Light, c.Light, bottom: c.Light, front: c.Light);
@@ -108,7 +108,7 @@ public static partial class DuneModels
     /// <summary>THE HUMMER: the carrier with a mast and a horn 140 across its mouth; 190 high.</summary>
     static Shape HummerShape(Colours c)
     {
-        var s = Carrier(c);
+        var s = Carrier(c, H(c.Side));
         s.Box(-18, 18, 60, 104, -66, -30, c.Metal, c.Dark);                                                    // the mast
         s.Box(-40, 40, 60, 76, -110, -70, c.Light, c.Deep, back: 0);                                           // the power pack behind it
         s.BeginPart(Turret, 0, 104, -48);

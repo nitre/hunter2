@@ -82,7 +82,7 @@ public static partial class DuneModels
         foreach (var x in new[] { -520, 520 })
         {
             s.Box(x - 300, x + 300, 40, 280, -820, 820, c.Side, c.Deep, bottom: c.Dark);
-            s.Box(x - 160, x + 160, 280, 360, -820, 820, c.Top, c.Side, bottom: c.Dark);
+            s.Box(x - 160, x + 160, 280, 360, -820, 820, H(c.Top), c.Side, bottom: c.Dark);
         }
         return s;
     }
@@ -94,7 +94,7 @@ public static partial class DuneModels
         s.Box(-900, 900, 0, 40, -900, 900, c.Dark, c.Deep, bottom: c.Dark);
         s.Box(-820, 400, 40, 420, -500, 820, c.Top, c.Side, bottom: c.Dark);
         s.Box(-700, 280, 40, 300, -560, -500, c.Dark, c.Dark, bottom: c.Dark);
-        s.Box(400, 820, 40, 240, -200, 820, c.Deep, c.Side, bottom: c.Dark);
+        s.Box(400, 820, 40, 240, -200, 820, H(c.Deep), c.Side, bottom: c.Dark);
         return s;
     }
 
@@ -104,7 +104,7 @@ public static partial class DuneModels
         var s = new Shape(c.Under);
         s.Box(-1450, 1450, 0, 40, -900, 900, c.Dark, c.Deep, bottom: c.Dark);
         s.Box(-1380, 900, 40, 560, -500, 840, c.Side, c.Deep, bottom: c.Dark);
-        s.Box(-1380, 900, 560, 660, -300, 640, c.Top, c.Side, bottom: c.Dark);
+        s.Box(-1380, 900, 560, 660, -300, 640, H(c.Top), c.Side, bottom: c.Dark);
         s.Box(-1100, 600, 40, 420, -560, -500, c.Dark, c.Dark, bottom: c.Dark);
         foreach (var z in new[] { -200, 400 })
             s.Drum(1180, z, [(170, 40), (150, 860), (170, 900)], 6, c.Metal, c.Dark, bottom: c.Dark);
@@ -128,7 +128,7 @@ public static partial class DuneModels
     {
         var s = new Shape(c.Under);
         s.Drum(0, 0, [(400, 0), (340, 160)], 8, c.Deep, c.Dark, bottom: c.Dark);
-        s.Drum(0, 0, [(240, 160), (220, 300)], 8, c.Side, c.Top, bottom: c.Dark);
+        s.Drum(0, 0, [(240, 160), (220, 300)], 8, c.Side, H(c.Top), bottom: c.Dark);
         s.Box(-40, 40, 210, 270, 100, 620, c.Metal, c.Dark, bottom: c.Dark);
         return s;
     }
@@ -149,7 +149,7 @@ public static partial class DuneModels
         var s = new Shape(c.Under);
         s.Box(-900, 900, 0, 40, -900, 900, c.Dark, c.Deep, bottom: c.Dark);
         s.Box(-560, 560, 40, 360, -560, 560, c.Side, c.Deep, bottom: c.Dark);
-        s.Box(-400, 400, 360, 440, -400, 400, c.Top, c.Side, bottom: c.Dark);
+        s.Box(-400, 400, 360, 440, -400, 400, H(c.Top), c.Side, bottom: c.Dark);
         s.Drum(0, 0, [(50, 440), (40, 900)], 6, c.Metal, c.Dark, bottom: c.Dark);
         s.Box(-420, 420, 860, 940, -40, 40, c.Light, c.Metal, bottom: c.Dark);
         return s;

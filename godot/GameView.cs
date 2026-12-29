@@ -379,6 +379,7 @@ public partial class GameView : Node2D
         }
         AddChild(real3d = new Real3DView(play.State.Terrain.Map, gpuScaleX, gpuScale, new GpuWorld(data.Objfile, data.Sinfile, play.State.Terrain.Map, data.Main, fine, seaBodies: Settings.SeaBodies, worm: Settings.Planet || SandIsland || ScrTrack >= 0, viewPalette: data.PaletteBanks[2])));   // FINER GROUND: the card reads the game's store; SHARKS AND SUBS baked here
         var card = real3d.Gpu;
+        card.HouseOf = e => Hunter.Rules.Houses.Look(play.State, e);
         if (pictureOnly) card.PictureLift = (x, z) => fine!.Height(x, z) - play.State.Ground.Height(x, z);
         Objects.Exploded = (record, from, by) =>                                            // EXPLOSIONS: PIECES - the card throws them itself
         {

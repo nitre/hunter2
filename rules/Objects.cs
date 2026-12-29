@@ -283,6 +283,7 @@ public sealed class Objects
             g[r + 3] = s.Orders.ContainsKey(e) ? (byte)0 : e.B[0x3F];        // Wormie: a machine under orders is kept standing - woken with no order (a load) it must not drive on
             if (e.W(4) == ExtraKinds.Harvester) g[r + 0x0F] = (byte)e.Load;  // ENHANCEMENT (Refinery): its load, in the byte the original never uses
             if (s.Commander) g[r + 0x0F] = (byte)((e.W(4) == ExtraKinds.Harvester ? e.Load & 0x7F : 0) | e.Side << 7);   // the command game: its side too
+            if (s.Commander) Houses.Put(g, r, e.W(4), e.House);
         }
         for (var k = 0; k < 8; k++)
         {
@@ -665,7 +666,9 @@ public sealed class Objects
     /// (+$9C) and, face by face, its faces' colours (cycling). Rewrites the game's own models.</summary>
     public static void StartDebris(WorldState s, Entity victim, int slot)
     {
-        Exploded?.Invoke((byte[])victim.B.Clone(), victim.BlastHit ? (victim.BlastX, victim.BlastY, victim.BlastZ) : null, victim.BlastHit ? victim.BlastType : 0);
+        var was = (byte[])victim.B.Clone();
+        was[0x0F] = (byte)Houses.Look(s, victim);            // the picture's place for a house (Play.StoredLooks)
+        Exploded?.Invoke(was, victim.BlastHit ? (victim.BlastX, victim.BlastY, victim.BlastZ) : null, victim.BlastHit ? victim.BlastType : 0);
         var models = s.Models;
         var b = models.Buf;
         var shift = (byte)victim.W(0x9C);                    // $5A1A: read before the lookup rewrites it

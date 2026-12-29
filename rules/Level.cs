@@ -12,6 +12,7 @@ namespace Hunter.Rules;
 /// - BUILDINGS stand whole (scenario.c Scenario_Load_Structure). UNITS stand on their squares with the file's order.
 /// - THE END (Win, Lose; opendune.c GameLoop_IsLevelFinished, GameLoop_IsLevelWon): see Ends.
 /// - WHAT MAY BE BUILT goes by the mission it is a choice of (Step; the tables' availableCampaign and upgradeCampaign).
+/// - WHOSE COLOURS (Mission.House, Houses): the house most of the computer's buildings are of; what is another's says so itself.
 /// - AT MOST (Most): the units a side may have, all kinds, those still to arrive among them (pool/unit.c Unit_Allocate).
 /// - LEFT OUT is what the file has and this does not take: kinds the game has no thing for, and what stands off the map.</summary>
 public sealed class Level
@@ -28,9 +29,9 @@ public sealed class Level
     public required int[] Harvesters { get; init; }
     /// <summary>The ground, 64 rows of 64, north first: . sand, ~ dunes, # rock, ^ mountain, + spice, * thick spice.</summary>
     public required string[] Ground { get; init; }
-    public readonly List<(int Side, Structures.Kind Kind, int Cx, int Cz)> Buildings = [];
+    public readonly List<(int Side, Structures.Kind Kind, int Cx, int Cz, int House)> Buildings = [];
     public readonly List<(int Side, int Cx, int Cz)> Slabs = [];
-    public readonly List<(int Side, int Type, int Cx, int Cz, int Heading, Orders.Kind Order)> Units = [];
+    public readonly List<(int Side, int Type, int Cx, int Cz, int Heading, Orders.Kind Order, int House)> Units = [];
     public readonly List<(int X, int Z)> Worms = [];
     public readonly List<string> LeftOut = [];
 
@@ -99,21 +100,22 @@ public sealed class Level
         };
         void Out(int side, string what, int tile) => level.LeftOut.Add($"{(side == 0 ? "mine" : "theirs")}: {what} at {tile}");
         bool Fits(int cx, int cz, int w, int h) => level.On(cx - Desert.First, cz - Desert.First) && level.On(cx - Desert.First + w - 1, cz - Desert.First + h - 1);
-        void Build(int side, string name, int tile)
+        int House(JsonElement row, int at) => row.GetArrayLength() > at ? row[at].GetInt32() + 1 : 0;   // the last of a row, only where it is not its side's own
+        void Build(int side, string name, int tile, int house)
         {
             if (!Kinds.TryGetValue(name, out var kind)) { Out(side, name, tile); return; }
             var info = Structures.Table[kind];
             var (cx, top) = Square(tile);
             var cz = top - (info.H - 1);                                     // the file's tile is its north-west one
             if (!Fits(cx, cz, info.W, info.H)) { Out(side, $"{name} (off the map)", tile); return; }
-            level.Buildings.Add((side, kind, cx, cz));
+            level.Buildings.Add((side, kind, cx, cz, house));
         }
-        foreach (var b in j.GetProperty("buildings").EnumerateArray()) Build(b[0].GetInt32(), b[1].GetString()!, b[2].GetInt32());
+        foreach (var b in j.GetProperty("buildings").EnumerateArray()) Build(b[0].GetInt32(), b[1].GetString()!, b[2].GetInt32(), House(b, 3));
         foreach (var b in j.GetProperty("slabs").EnumerateArray())
         {
             var (side, name, tile) = (b[0].GetInt32(), b[1].GetString()!, b[2].GetInt32());
             if (name == "Concrete") { var (cx, cz) = Square(tile); if (Fits(cx, cz, 1, 1)) level.Slabs.Add((side, cx, cz)); else Out(side, $"{name} (off the map)", tile); }
-            else Build(side, name, tile);
+            else Build(side, name, tile, House(b, 3));
         }
         foreach (var u in j.GetProperty("units").EnumerateArray())
         {
@@ -121,12 +123,17 @@ public sealed class Level
             var (cx, cz) = Square(tile);
             if (!Types.TryGetValue(name, out var type)) Out(side, name, tile);
             else if (!Fits(cx, cz, 1, 1)) Out(side, $"{name} (off the map)", tile);
-            else level.Units.Add((side, type, cx, cz, u[3].GetInt32(), Does.GetValueOrDefault(u[4].GetString()!, Orders.Kind.Guard)));
+            else level.Units.Add((side, type, cx, cz, u[3].GetInt32(), Does.GetValueOrDefault(u[4].GetString()!, Orders.Kind.Guard), House(u, 5)));
         }
         foreach (var w in Pair("worms")) { var (cx, cz) = Square(w); level.Worms.Add((Squares.Mid(cx), Squares.Mid(cz))); }
         var sent = new List<(int Side, int Type, int At)>();
+        var others = new Dictionary<int, int>();
         foreach (var a in j.GetProperty("arrivals").EnumerateArray())
-            if (Types.TryGetValue(a[1].GetString()!, out var type)) sent.Add((a[0].GetInt32(), type, a[3].GetInt32()));
+            if (Types.TryGetValue(a[1].GetString()!, out var type))
+            {
+                if (House(a, 4) is > 0 and var house) others[sent.Count] = house;
+                sent.Add((a[0].GetInt32(), type, a[3].GetInt32()));
+            }
             else level.LeftOut.Add($"{(a[0].GetInt32() == 0 ? "mine" : "theirs")}: {a[1].GetString()} to arrive at {a[3].GetInt32()}");
         var money = Pair("credits");
         var ix = j.GetProperty("buildings").EnumerateArray().Any(b => b[0].GetInt32() != 0 && b[1].GetString() == "IX");
@@ -138,7 +145,7 @@ public sealed class Level
         return new Mission(j.GetProperty("name").GetString()!, level.Seed, Base(0), Base(1), money[0], money[1], [],
             [.. TheirsFrom.Where(t => t.From <= level.Step && (ix || !t.Ix)).Select(t => t.Type)],
             [.. BuildsFrom.Where(t => t.From <= level.Step).Select(t => t.Kind)], [.. UnitsFrom.Where(t => t.From <= level.Step).Select(t => t.Type)],
-            Worms: level.Worms.Count, RivalUnits: level.Most[1], Quota: (level.Win & 4) != 0 ? level.Quota : 0, Brief: Words("brief"), Reinforce: [.. sent], Level: level);
+            Worms: level.Worms.Count, RivalUnits: level.Most[1], Quota: (level.Win & 4) != 0 ? level.Quota : 0, Brief: Words("brief"), Reinforce: [.. sent], Level: level, House: N("house"), Sent: others);
     }
 
     /// <summary>The spice on its squares (WorldState.SpiceOn).</summary>
@@ -153,20 +160,21 @@ public sealed class Level
     internal void Build(WorldState s)
     {
         foreach (var (side, cx, cz) in Slabs) { s.Slabs.Add((cx, cz)); s.SlabSide[(cx, cz)] = side; }
-        foreach (var (side, kind, cx, cz) in Buildings)
-            if (!s.Structures.Any(b => b.Covers(cx, cz + Structures.Table[kind].H - 1))) Structures.Put(s, side, kind, cx, cz, Structures.Table[kind].HitPoints);
+        foreach (var (side, kind, cx, cz, house) in Buildings)
+            if (!s.Structures.Any(b => b.Covers(cx, cz + Structures.Table[kind].H - 1))) Structures.Put(s, side, kind, cx, cz, Structures.Table[kind].HitPoints, house);
         Squares.Changed(s);
     }
 
     /// <summary>The units on their squares.</summary>
     internal void Stand(WorldState s)
     {
-        foreach (var (side, type, cx, cz, heading, _) in Units)
+        foreach (var (side, type, cx, cz, heading, _, house) in Units)
         {
             int x = Squares.Mid(cx), z = Squares.Mid(cz);
             var rec = Spice.Record(type, x, s.Ground.Height((ushort)x, (ushort)z), z, Structures.Unit(type).HitPoints, fuel: 0x40, heading);
             rec[0x0E] = Refinery.VehicleRounds;
             rec[0x0F] = (byte)(side << 7);
+            Houses.Put(rec, 0, type, house);
             StartState.StoreRecord(s.Grid, s.Overflow, rec);
         }
         Squares.Changed(s);
@@ -177,7 +185,7 @@ public sealed class Level
     internal void Post(WorldState s)
     {
         var idle = Orders.Units(s).Where(u => u.Order is null).Select(u => (u.Side, u.Type, u.X, u.Z)).ToHashSet();
-        foreach (var (side, type, cx, cz, _, order) in Units)
+        foreach (var (side, type, cx, cz, _, order, _) in Units)
         {
             int x = Squares.Mid(cx), z = Squares.Mid(cz);
             if (Orders.Armed(type) && idle.Contains((side, type, x, z)) && Orders.Give(s, type, x, z, side, order, x, z) is null

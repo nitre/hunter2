@@ -26,6 +26,7 @@ public static class Raid
     public sealed class Flapper
     {
         public int Owner;
+        public int House;                         // whose colours it wears (Houses)
         public double X, Y, Z;
         public ushort Heading;
         public int Hp = HitPoints;
@@ -109,6 +110,7 @@ public static class Raid
         if (f.E is not { Alive: true } || f.E.W(4) != ExtraKinds.Flapper || f.E.W(2) != 0)
             f.E = s.Players == 1 && !s.Entities.All[0].Alive ? null : StartState.SpawnInFreeSlot(s, (int)f.X, (int)f.Y, (int)f.Z, ExtraKinds.Flapper, 0, 0);
         if (f.E is not { } e) return;
+        e.House = Houses.Look(s, f.Owner, f.House);                          // (its record has no side of its own)
         e.SetW(0x50, e.W(0x4A)); e.SetW(0x52, e.W(0x4C)); e.SetW(0x54, e.W(0x4E));   // where it was first: the in-between pictures read the step
         e.SetW(0x4A, (int)Math.Round(f.X)); e.SetW(0x4C, (int)Math.Round(f.Y)); e.SetW(0x4E, (int)Math.Round(f.Z));
         e.SetW(0x76, 0);                                                     // no fall

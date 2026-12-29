@@ -29,6 +29,7 @@ const float PIECE_SIDE = 0.7;                     // a side's light: this much o
 varying flat float tag;
 varying float depth_;                             // HAZE: how far ahead of the eye (POSITION.w)
 varying flat float own_light;                     // past the ramp's lightest paint (SunShade.Over), else 1; tinted: the sun's light
+varying flat float house_;                        // the house whose colour it had, its number + 1; 0 = none (own_colours house_face)
 varying flat vec3 own_tint;                       // MODEL COLOURS: the blown-up model's tint, as its faces had it; 0 = none
 
 void vertex() {
@@ -53,6 +54,7 @@ void vertex() {
         tag = 0.0;
         own_light = 1.0;
         own_tint = vec3(0.0);
+        house_ = 0.0;
         POSITION = vec4(2.0, 2.0, 2.0, 1.0);
     } else {
         p += vec3(n.x * 0.5, n.y, n.z * 0.5) * (out_ * PIECE_HALF);          // off the piece's own plane (n is in the picture's units)
@@ -63,7 +65,8 @@ void vertex() {
         int model = _eb(blast_tex, row, 0x25);
         int meta = int(texelFetch(tri_tex, tri_texel(int(texelFetch(model_tex, ivec2(model, 0), 0).g + 0.5) + slot, 0), 0).a + 0.5);
         own_tint = own_tint_of(model, colour, (meta & 0x200) != 0);       // as gpumodels.gdshader: a machine's parts keep their paint
-        if (own_tint != vec3(0.0)) {
+        house_ = house_face(meta) ? float(_eb(blast_tex, row, 0x0F)) : 0.0;
+        if (own_tint != vec3(0.0) || house_ > 0.5) {
             tag = float(colour);
             own_light = lit ? float(sun_light64(k)) / 64.0 : 1.0;
         } else {
@@ -77,7 +80,9 @@ void vertex() {
 
 void fragment() {
     float d = cam_interior ? 0.0 : depth_;
-    if (own_tint != vec3(0.0))
+    if (house_ > 0.5)
+        ALBEDO = to_linear(floor(mix(min(house_rgb8(int(house_ + 0.5)) * own_light, vec3(255.0)), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);
+    else if (own_tint != vec3(0.0))
         ALBEDO = to_linear(floor(mix(tinted_rgb8(int(round(tag)), FRAGCOORD, own_tint, own_light), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);   // lit and hazed as world_lit_hazed
     else ALBEDO = own_light != 1.0 ? world_lit_hazed(int(round(tag)), FRAGCOORD, d, own_light) : world_hazed(int(round(tag)), FRAGCOORD, d);
 }

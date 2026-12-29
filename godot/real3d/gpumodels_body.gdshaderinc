@@ -34,6 +34,7 @@ varying flat float shadow_bias;                   // ...the face's bias (shadow_
 varying vec3 shadow_p;                            // ...the pixel's world point, as the corners were placed (contact and walls down)
 varying flat float even_;                         // 1: the face painted one even colour, no dither (a thin pipe's edges stay clean)
 varying flat float kit_;                          // ...and with it one of the kit's own colours (kit_colours, 1-7), 0 = the palette's
+varying flat float house_;                        // the house whose colour the face takes, its number + 1; 0 = none (own_colours house_face)
 uniform int kit_colours[8];                       // the kit's own colours past the view's 16, 12-bit (GpuWorld.KitColours)
 vec3 kit_nib(int c) {                             // faded as the view's colours (world_colour view_nib)
     int f = view_faded(c, fade_level);
@@ -99,6 +100,7 @@ void vertex() {
     shadow_bias = -1.0;
     own_light_shade = 1.0;
     shadow_p = vec3(0.0);
+    house_ = 0.0;
     if (!ok) {
         tag = 0.0;
         POSITION = vec4(2.0, 2.0, 2.0, 1.0);                   // outside the clip volume: nothing is drawn
@@ -112,6 +114,9 @@ void vertex() {
         bool fire = type >= 0x61 && type <= 0x67;                        // a shot's blast ($61-$67) is fire: never the sun's shades
         if (fire) col += 64;                                             // ...and not darkened by the night
         own_tint = own_tint_of(_eb(ent_tex, row, 0x25), col, on_part(first));   // MODEL COLOURS: a machine's parts keep their paint
+        int face_meta = int(tri_row(first).a + 0.5), house = house_face(face_meta) ? _eb(ent_tex, row, 0x0F) : 0;
+        house_ = float(house);
+        if (house > 0) own_tint = vec3(0.0);
         bool tinted = own_tint != vec3(0.0);
         // a tinted machine (MODEL COLOURS a = 1: helicopters, tanks): every green face one paint, the helicopter's tail green (14) -
         // its several greens are the original's painted shading, which under the tint and the sun's own shading made patches
@@ -126,8 +131,8 @@ void vertex() {
             glass_see = col == 0 ? 0.45 : 0.12;
         }
         own_light = 1.0;
-        even_ = ((int(tri_row(first).a + 0.5) >> 17) & 3) == 2 ? 1.0 : 0.0;   // bit 18 without 17 (GpuWorld.EvenPaint: the kit's pipes):
-        kit_ = even_ > 0.5 ? float((int(tri_row(first).a + 0.5) >> 19) & 7) : 0.0;   // bits 19-21: one of the kit's own colours
+        even_ = ((face_meta >> 17) & 3) == 2 && !house_face(face_meta) ? 1.0 : 0.0;   // bit 18 without 17 (GpuWorld.EvenPaint: the kit's pipes):
+        kit_ = even_ > 0.5 ? float((face_meta >> 19) & 7) : 0.0;   // bits 19-21: one of the kit's own colours
                                                                     // shaded by the sun, but each face painted one even colour (fragment)
         if (!fire && sun_shading && sun_up && !inside_view && row != shell_row) {
             // the sun on this face (rules/SunShade.cs Pick): its direction from its own three corners, outward = away
@@ -201,7 +206,9 @@ void vertex() {
 void fragment() {
     float d = cam_interior ? 0.0 : depth_;
     float light = shadow_bias >= 0.0 && in_sun_shadow(shadow_p, shadow_bias) ? own_light_shade : own_light;   // SHADOWS: REAL
-    if (even_ > 0.5)                                                  // its palette colour times the sun's light, even, then hazed
+    if (house_ > 0.5)
+        ALBEDO = to_linear(floor(mix(min(house_rgb8(int(house_ + 0.5)) * light, vec3(255.0)), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);   // lit and hazed as world_lit_hazed
+    else if (even_ > 0.5)                                             // its palette colour times the sun's light, even, then hazed
         ALBEDO = to_linear(floor(mix(min((kit_ > 0.5 ? kit_nib(kit_colours[int(kit_ + 0.5)]) : view_nib(int(round(tag)))) * 17.0 * light, vec3(255.0)), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);
     else if (own_tint != vec3(0.0))
         ALBEDO = to_linear(floor(mix(tinted_rgb8(int(round(tag)), FRAGCOORD, own_tint, light), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);   // lit and hazed as world_lit_hazed

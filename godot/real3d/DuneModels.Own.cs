@@ -20,6 +20,8 @@ public static partial class DuneModels
 {
     /// <summary>Our own machines' paint: sand colours, not Hunter's greens: they live on the desert island.</summary>
     static readonly Colours OwnPaint = new(Top: 8, Side: 11, Deep: 10, Dark: 9, Light: 7, Track: 9, TrackDark: 0, Under: 9, Metal: 8);
+    /// <summary>The house paint over this one (GpuWorld.HousePaint).</summary>
+    static int H(int paint) => GpuWorld.HousePaint(paint);
     /// <summary>Glass (the palette's dark blue) and tyres (black).</summary>
     const int Glass = 15, Tyre = 0;
 
@@ -54,7 +56,7 @@ public static partial class DuneModels
     /// <summary>The runner, the wing and the flapper appended to the store (the caller lays it out); returns the first one's number.</summary>
     public static int PutOwn(CardModels store, Dictionary<int, int[]>? origins = null, List<string>? notes = null)
     {
-        var c = OwnPaint;
+        var c = OwnPaint with { Light = H(OwnPaint.Light) };
         var first = store.Models.Length;
         foreach (var (name, from) in Own)
         {
@@ -62,7 +64,7 @@ public static partial class DuneModels
             {
                 "runner" => RunnerShape(c), "wing" => WingShape(c), "flapper" => FlapperShape(c),
                 "bruiser" => BruiserShape(c), "mauler" => MaulerShape(c), "lobber" => LobberShape(c), "rocketeer" => RocketeerShape(c),
-                "hummer" => HummerShape(c), "builder" => BuilderShape(c), "tripod" => TripodShape(c), "knocker" => KnockerShape(c), _ => LanderShape(c),
+                "hummer" => HummerShape(c), "builder" => BuilderShape(c), "tripod" => TripodShape(c), "knocker" => KnockerShape(OwnPaint), _ => LanderShape(c),
             };
             var model = store.AppendCopy(from);
             s.Into(store.Models[model], true);
@@ -84,10 +86,10 @@ public static partial class DuneModels
         s.Taper(-88, 88, 56, 144, 64, -58, 58, 60, 116, 118, c.Top, c.Side, front: c.Deep, back: c.Dark);      // the front shell, low
         s.Taper(-98, 98, -52, 60, 64, -72, 72, -48, 56, 148, c.Top, c.Side, front: c.Deep, back: c.Dark);      // the middle shell
         s.Taper(-104, 104, -186, -48, 64, -78, 78, -172, -56, 172, c.Light, c.Side, front: c.Deep, back: c.Dark);   // the hopper, highest
-        s.Box(-10, 10, 172, 182, -168, -60, c.Top, c.Deep);                                    // its ridge
+        s.Box(-10, 10, 172, 182, -168, -60, H(c.Top), H(c.Deep));                              // its ridge
         s.Drum(-30, 88, [(30, 118), (30, 134), (20, 148)], 8, Glass, c.Metal, bottom: c.Dark);     // the bubble cab, off to the left
         foreach (var sx in new[] { -1, 1 })                                                    // the scoop's arms
-            s.Box(Math.Min(sx * 66, sx * 82), Math.Max(sx * 66, sx * 82), 34, 52, 140, 172, c.Metal, c.Dark, bottom: c.Dark);
+            s.Box(Math.Min(sx * 66, sx * 82), Math.Max(sx * 66, sx * 82), 34, 52, 140, 172, H(c.Metal), c.Dark, bottom: c.Dark);
         s.Taper(-110, 110, 160, 204, 6, -110, 110, 160, 184, 50, c.Metal, c.Dark, bottom: c.Metal, front: 0);   // the scoop, its mouth dark
         foreach (var z in new[] { -150, -112 })                                                // two vent pipes on the hopper's right
             s.Drum(52, z, [(11, 172), (11, 214)], 6, c.Metal, 0, bottom: c.Metal);

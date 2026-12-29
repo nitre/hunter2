@@ -94,6 +94,7 @@ public static class Structures
     {
         public Kind Kind;
         public int Side;
+        public int House;                         // whose colours it wears, 0 its side's own (Houses)
         public int Cx, Cz;                        // its west and south squares (map cells)
         public bool Building;                     // it is building something
         public bool Structure;                    // ... a building (the yard's), else a unit of type Item
@@ -217,13 +218,14 @@ public static class Structures
     }
 
     /// <summary>A building set on the map: its list entry and its map record, with these hit points.</summary>
-    internal static Built Put(WorldState s, int side, Kind kind, int cx, int cz, int hitPoints)
+    internal static Built Put(WorldState s, int side, Kind kind, int cx, int cz, int hitPoints, int house = 0)
     {
-        var b = new Built { Kind = kind, Side = side, Cx = cx, Cz = cz };
+        var b = new Built { Kind = kind, Side = side, House = house, Cx = cx, Cz = cz };
         s.Structures.Add(b);
         Squares.Changed(s);
         var rec = Spice.Record(b.Info.Type, b.X, s.Ground.Height((ushort)b.X, (ushort)b.Z), b.Z, hitPoints, fuel: 0, heading: 0, s.Data.Main);
         rec[0x0F] = (byte)(side << 7);
+        Houses.Put(rec, 0, b.Info.Type, house);
         StartState.StoreRecord(s.Grid, s.Overflow, rec);
         return b;
     }
@@ -238,7 +240,7 @@ public static class Structures
         {
             if (Valid(s, side, Kind.Yard, cx, cz, (ux, uz)) == 0) continue;
             e.B[0] = 0;                                                      // the machine is the yard now
-            Put(s, side, Kind.Yard, cx, cz, Table[Kind.Yard].HitPoints);
+            Put(s, side, Kind.Yard, cx, cz, Table[Kind.Yard].HitPoints, e.House);
             return null;
         }
         return "The MCV needs open rock to set up";
@@ -347,7 +349,7 @@ public static class Structures
         else
         {
             var hp = info.HitPoints - (valid < 0 ? info.HitPoints / 2 * -valid / (info.W * info.H) : 0);
-            Put(s, yard.Side, kind, cx, cz, hp);
+            Put(s, yard.Side, kind, cx, cz, hp, yard.Again is { } lost ? s.LostHouse.GetValueOrDefault(lost, yard.House) : yard.House);
         }
         (yard.Building, yard.Ready, yard.Paid) = (false, false, 0);
         return null;
@@ -461,18 +463,19 @@ public static class Structures
     {
         if (type == ExtraKinds.Wing)
         {
-            s.Wings[maker.Side] ??= new Ferry.Wing { Owner = maker.Side, X = maker.X, Z = maker.Z, Y = s.Ground.Height((ushort)maker.X, (ushort)maker.Z) + Ferry.High };
+            s.Wings[maker.Side] ??= new Ferry.Wing { Owner = maker.Side, House = maker.House, X = maker.X, Z = maker.Z, Y = s.Ground.Height((ushort)maker.X, (ushort)maker.Z) + Ferry.High };
             return true;
         }
         if (type == ExtraKinds.Flapper)                                      // no map thing either: it flies itself from over its factory (Raid)
         {
-            s.Flappers.Add(new Raid.Flapper { Owner = maker.Side, X = maker.X, Z = maker.Z, Y = s.Ground.Height((ushort)maker.X, (ushort)maker.Z) + Raid.High, Home = (maker.X, maker.Z) });
+            s.Flappers.Add(new Raid.Flapper { Owner = maker.Side, House = maker.House, X = maker.X, Z = maker.Z, Y = s.Ground.Height((ushort)maker.X, (ushort)maker.Z) + Raid.High, Home = (maker.X, maker.Z) });
             return true;
         }
         if (Squares.Beside(s, maker, type == ExtraKinds.Harvester ? Unloading.SpiceBy(s, maker) : null, from, to) is not var (x, z)) return false;
         var rec = Spice.Record(type, x, s.Ground.Height((ushort)x, (ushort)z), z, Unit(type).HitPoints, fuel: 0x40, heading: 0);
         rec[0x0E] = Hunter.Rules.Refinery.VehicleRounds;
         rec[0x0F] = (byte)(maker.Side << 7);
+        Houses.Put(rec, 0, type, maker.House);
         StartState.StoreRecord(s.Grid, s.Overflow, rec);
         Squares.Changed(s);
         // the player's armed unit guards where it is set down, as a Dune II unit's first action is to guard: standing with
@@ -524,6 +527,7 @@ public static class Structures
         Squares.Changed(s);
         Unloading.Lost(s, gone);
         if (gone.Side != 0) bank.SpiceBank += gone.Info.Cost / 2;             // the computer is paid half a lost building's cost: OURS - paid all of it, each building knocked down bought its own replacement and no attack wore it down
+        if (gone.Side == Rival.Side) s.LostHouse[(gone.Kind, gone.Cx, gone.Cz)] = gone.House;
         if (gone.Side == Rival.Side && gone.Kind is not (Kind.Yard or Kind.Wall)) s.RivalLost.Add((gone.Kind, gone.Cx, gone.Cz));   // its yard builds it again
     }
 

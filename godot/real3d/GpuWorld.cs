@@ -107,21 +107,22 @@ public sealed partial class GpuWorld : Node3D
             else if ((int)entFloats[at + 0x25] == CarInside.Jeep) entFloats[at + 0x25] = JeepRacerModel;
             entFloats[at + 6] = (int)entFloats[at + 6] & ~0x10;   // someone at the wheel: the driver drawn (an AI car's record is made as a parked one, empty)
         }
-        if (HarvesterModel < 0) return;
-        var type = (int)entFloats[at + 4] << 8 | (int)entFloats[at + 5];
-        if (type == Hunter.Rules.ExtraKinds.Harvester) entFloats[at + 0x25] = HarvesterModel;
-        else if (Hunter.Rules.ExtraKinds.OwnIndex(type) is >= 0 and var own) entFloats[at + 0x25] = OwnModel + own;   // our own machines (DuneModels.Own's order)
-        else if (type == Hunter.Rules.ExtraKinds.SpiceFlower) entFloats[at + 0x25] = SpiceModel;
+        if (ExtraModel((int)entFloats[at + 4] << 8 | (int)entFloats[at + 5], (int)entFloats[at + 0x0F]) is >= 0 and var own) entFloats[at + 0x25] = own;
     }
+
+    /// <summary>The card's own model for a type, -1 none: our own machines and buildings (DuneModels.Own's order), and in the command
+    /// game (a house) every man the soldier with a coloured shirt.</summary>
+    int ExtraModel(int type, int house) =>
+        HarvesterModel < 0 ? -1
+        : type == Hunter.Rules.ExtraKinds.Harvester ? HarvesterModel
+        : Hunter.Rules.ExtraKinds.OwnIndex(type) is >= 0 and var own ? OwnModel + own
+        : type == Hunter.Rules.ExtraKinds.SpiceFlower ? SpiceModel
+        : house != 0 && Hunter.Rules.ExtraKinds.IsOnFoot(type) ? ShirtModel : -1;
 
     /// <summary>A stored object's card model (its bytes at at): the extra types' own (ExtraKinds), else its +$25.</summary>
     void ExtraModel(byte[] b, int at)
     {
-        if (HarvesterModel < 0) return;
-        var type = b[at + 4] << 8 | b[at + 5];
-        if (type == Hunter.Rules.ExtraKinds.Harvester) b[at + 0x25] = (byte)HarvesterModel;
-        else if (Hunter.Rules.ExtraKinds.OwnIndex(type) is >= 0 and var own) b[at + 0x25] = (byte)(OwnModel + own);
-        else if (type == Hunter.Rules.ExtraKinds.SpiceFlower) b[at + 0x25] = (byte)SpiceModel;
+        if (ExtraModel(b[at + 4] << 8 | b[at + 5], b[at + 0x0F]) is >= 0 and var own) b[at + 0x25] = (byte)own;
     }
 
     /// <summary>STUNTIN': the racer (RacingKit), -1 without the planet; drawn for the live rows in RacerRows that hold the car.</summary>
@@ -465,6 +466,7 @@ public sealed partial class GpuWorld : Node3D
         if (pieceRows is not null) pieceRows.VisibleInstanceCount = blastHigh;
         if (breakRows is not null) breakRows.VisibleInstanceCount = blastHigh;
         for (var o = 0; o < 0xA0; o++) blastFloats[row * 0xA0 + o] = record[o];
+        if (ExtraModel(record[4] << 8 | record[5], record[0x0F]) is >= 0 and var ours) blastFloats[row * 0xA0 + 0x25] = ours;   // it comes apart as what it was drawn as
         if (carry is not null && RacerModel >= 0)                       // STUNTIN's wreck: the racer it was drawn as (as the live rows, Update)
         {
             if (record[0x25] == CarInside.Car) blastFloats[row * 0xA0 + 0x25] = RacerModel;
@@ -582,6 +584,8 @@ public sealed partial class GpuWorld : Node3D
     public bool Ready { get; private set; }
     /// <summary>EXPLOSIONS: LASTING (Settings.PiecesStay): resting pieces stay, not shrinking away after piece_rest.</summary>
     public bool PiecesStay { get; set; }
+    /// <summary>The command game: whose colours a live record wears, the house's number + 1 (rules Houses.Look); null or 0: none.</summary>
+    public Func<Entity, int>? HouseOf { get; set; }
     /// <summary>BIGGER UNITS (the overhead view): the types drawn bigger, 16 at most, and how many times their size
     /// (place.gdshaderinc big_of). Null: all as they are.</summary>
     public (int Type, float Times)[]? Big { get; set; }
@@ -758,6 +762,7 @@ public sealed partial class GpuWorld : Node3D
             m.SetShaderParameter("draw_blocks", blockTex);          // the models' blocks this frame (block_vertex)
             m.SetShaderParameter("anim_tex", animTex);
             m.SetShaderParameter("entprev_tex", entprevTex);      // SMOOTH PARTS: record part bytes one step back
+            m.SetShaderParameter("house_colours", HouseColours);
             m.SetShaderParameter("kit_colours", KitColours);       // the kit's own colours past the view's 16 (KitColour)
             m.SetShaderParameter("rotor_models", new Vector2I(Store.Models[0x17].Offset, Store.Models[0x19].Offset));   // FAST ROTORS: both helicopters
             m.SetShaderParameter("rotor_times", 8);
@@ -1368,7 +1373,7 @@ public sealed partial class GpuWorld : Node3D
                         | (from < 0 && !core && !mast ? Glass.Sunk | CarInside.Bit : 0)
                         | (from <= -2 && !core && !mast ? CarInside.Driver | (-from - 2) << 18 : 0)   // -(2 + red): a driver's face (CarInside.Driver)
                         | (kit ? 0x80 : 0)                                    // the racing kit: its own side (wound outward), not widened
-                        | (from == RacingKit.SolidOrigin ? EvenPaint | ((face.Colour >> 8) & 7) << 19 : 0), ordinal));   // ...and its pipes one solid colour (EvenPaint), maybe one of the kit's own (KitColour)
+                        | (from == RacingKit.SolidOrigin ? EvenPaint | ((face.Colour >> 8) & 7) << 19 : HouseFace(model, from, face.Colour) ? EvenPaint | 2 << 19 : 0), ordinal));   // ...and its pipes one solid colour (EvenPaint), maybe one of the kit's own (KitColour)
                     FilledFaces[model] = filled;
                     if (glass && from >= 0) { GlassFaces[model]++; glassNumber[(model, ordinal)] = number[from]; }   // the file's windows (the kit's panes are not sunk)
                 }
@@ -2226,6 +2231,17 @@ public sealed partial class GpuWorld : Node3D
     /// the 16, is what everything else draws it as (the flat picture, the pieces, the result screens) and sets how the sun lights it.</summary>
     public static readonly int[] KitColours = [0, 0x444, 0, 0, 0, 0, 0, 0];
     public static int KitColour(int n, int standIn) => standIn | n << 8;
+    /// <summary>THE HOUSE PAINT, the kit's colour 2 on any model: a face that takes the colour of the house its record has
+    /// (own_colours.gdshaderinc house_face), and this paint of the 16 where there is none.</summary>
+    public static int HousePaint(int paint) => KitColour(2, paint);
+    /// <summary>The houses' colours by their numbers (rules Houses): Harkonnen, Atreides, Ordos, Fremen, Sardaukar.</summary>
+    public static readonly int[] HouseColours = [0xC11, 0x25D, 0x2A2, 0xD90, 0x94C, 0, 0, 0];
+    /// <summary>The soldier whose shirt is red ($0A00 and $0800, paints 5 and 6): the shirt is house paint.</summary>
+    const int ShirtModel = 2;
+    /// <summary>Hunter's stores, the refinery's model: its front wall (face 0) is house paint.</summary>
+    const int StoresModel = 0x95;
+    static bool HouseFace(int model, int ordinal, int colour) =>
+        colour >> 8 == 2 || model == ShirtModel && colour is 5 or 6 || model == StoresModel && ordinal == 0;
 
     // BACK TO BACK: the original draws a face from its front only, so a model can hold two faces in one place looking
     // opposite ways - a panel's outside and inside in two colours, a body's side and the back of the part behind it - and
@@ -2659,6 +2675,7 @@ public sealed partial class GpuWorld : Node3D
             TrackStar(r, entities.All[r], cardPieces, clock);            // step 7: a star gone since the last frame leaves smoke
             TrackTrail(r, entities.All[r], cardPieces, clock);           // step 9: a missile in flight leaves its trail
             for (var o = 0; o < 0xA0; o++) entFloats[r * 0xA0 + o] = b[o];
+            entFloats[r * 0xA0 + 0x0F] = HouseOf?.Invoke(entities.All[r]) ?? 0;   // the picture's place for a house
             Fine(entFloats, r * 0xA0, FineAngles ? entities.All[r] : null);
             ExtraModel(r * 0xA0);
             if (!insideView) Lift(entFloats, r * 0xA0);

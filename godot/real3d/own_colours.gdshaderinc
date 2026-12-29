@@ -25,6 +25,15 @@ vec3 own_tint_of(int model, int c, bool part) {
     return tint.a > 0.25 && own_green(c) && (tint.a < 0.75 || !part) ? tint.rgb : vec3(0.0);
 }
 
+// THE HOUSES (GpuWorld.HousePaint; rules Houses): a face marked with the house paint takes the colour of the house its record
+// has at +$0F (0 none: its own paint, as in every other game), faded as the view's colours and lit by the sun.
+uniform int house_colours[8];    // 12-bit, by the house's number (GpuWorld.HouseColours)
+bool house_face(int meta) { return ((meta >> 17) & 31) == 10; }     // bit 18 without 17, colour 2 in bits 19-21
+vec3 house_rgb8(int house) {
+    int c = view_faded(house_colours[house - 1], fade_level);
+    return nibbles(death_step > 0 ? death_faded(c, death_step) : c) * 17.0;
+}
+
 // The palette paint (faded as the palette is) with its brightness kept and its hue the tint's, times the sun's light.
 vec3 tinted_rgb8(int idx, vec4 fragcoord, vec3 tint, float light) {
     float luma = dot(world_rgb8(idx, fragcoord), vec3(0.299, 0.587, 0.114));
