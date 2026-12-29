@@ -250,7 +250,7 @@ public sealed class Panel
 
     public void Hour(WorldState s)
     {
-        s.DaylightLevel = _main[0xC4A4 - 0x800 + s.Hour];                   // $C462-$C466: the table's byte, no wrap (a save at hour 24/25 reads bytes 24/25)
+        s.DaylightLevel = s.Commander ? (byte)15 : _main[0xC4A4 - 0x800 + s.Hour];   // $C462-$C466: the table's byte, no wrap (a save at hour 24/25 reads bytes 24/25). The command game: full light at every hour
         ClockField(s, 9, 8, s.Hour);
         Minute(s);
     }
