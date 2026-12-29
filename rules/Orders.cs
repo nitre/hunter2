@@ -427,7 +427,7 @@ public static class Orders
     /// mode 0: anywhere; 1: within its fire range of the unit; 2: within twice that of its post. The computer's side sees
     /// everything of the player's; the player's only what stands on ground he has uncovered (Shots.Seen). A worm in reach is the
     /// last choice of modes 1 and 2.</summary>
-    static Foe? Best(WorldState s, Order o, int x, int z, int mode)
+    internal static Foe? Best(WorldState s, Order o, int x, int z, int mode)
     {
         if (o.Owner == 0) Shots.Uncover(s, x, z, Shots.Sight(o.Type));       // what it sees from where it stands, before it looks
         var range = Shots.Gun(o.Type).Range * Shots.Square;

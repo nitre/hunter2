@@ -1,29 +1,37 @@
 namespace Hunter.Rules;
 
 /// <summary>THE FLAPPER IN THE COMMAND GAME: an attack aircraft that flies itself, as Dune II's ornithopter does - the
-/// player builds it at the hi-tech factory and gives it no orders.
-/// - A SORTIE, OURS: from over its factory it goes for the thing of the other side nearest it (an armed or unarmed
-///   unit, a building), stands off Strike from it and fires Shots times, in twos. THE SHOT is Dune II's (unitinfo.c): the
-///   trooper's small rocket with 50 in it, fired twice, a fire delay of 50 - it flies and goes off as any shot (Shots).
-///   Then it flies home and rests Rest passes. Its target gone, it takes the next within Again of where that stood,
-///   or goes home.
+/// player builds it at the hi-tech factory and gives it no orders. Its flying is that game's own (the ornithopter's part of
+/// UNIT.EMC; the numbers from table/unitinfo.c):
+/// - IT NEVER STANDS STILL and has no home: it flies the way it faces, and turns toward the way it wants.
+/// - A TARGET is the best anywhere, chosen as any hunting unit chooses (Orders.Best, mode 0), kept till it is gone.
+/// - AT IT at full speed. Within Near of it, it fires as soon as its shot is ready - and till then flies on as it faces, over
+///   and past. Having fired, it flies straight AWAY from it, looking every AwayLook passes, till it is more than Far off;
+///   then at it again.
+/// - WITH NO TARGET it flies a slow curve - a tenth of a quarter turn more, three times, Curve passes each - and looks for
+///   one again; finding none, it waits Idle passes more.
+/// - THE SHOT: the trooper's small rocket with 50 in it, fired twice - the second ready Second passes after the first, the
+///   next pair after Reload - while it has over half its hit points. It flies and goes off as any shot (Shots).
+/// - SPEED, as the units' is worked out (Orders.Pace): speed factor 150 at 255 of 256 toward a target, at 200 else.
 /// - WHAT STOPS IT: a rocket turret's missile, when the turret has nothing on the ground to fire at (Structures.Turrets,
 ///   AirReach), and a trooper and a launcher that pick it (Orders.Best). HitPoints of them, the table's 25, and it is lost.
 /// - NO MAP THING, as the wing (Ferry): its record has no kind word, the game does not move it (WorldState.FerryHeld),
 ///   it passes through everything and is made again whenever the map screen, a save or a quit has freed it.
+/// OURS: how fast it turns (Turn), and that it turns back at the map's edge.
 /// Not saved.</summary>
 public static class Raid
 {
-    public const double Pace = 12;                // world units a pass
+    public const double Fast = 144 * 2 / Shots.PassesAMtick, Slow = 112 * 2 / Shots.PassesAMtick;   // world units a pass: at a target, and else
     public const int High = 700;                  // over the ground
-    public const int Strike = 450, Again = 1500;  // it fires from this near; a next target within this of the last
-    public const int Hurts = 50, Shots = 4, Rest = 1200;                // a shot's 50 is the table's; four to a sortie and the rest are ours
+    public const int Near = 6 * 512, Far = 7 * 512;                     // it fires within Near of its target; flying away, it turns back beyond Far
+    public const int AwayLook = 25, Curve = 21, Idle = 50;              // passes: the script's waits of 30, 25 and 60 game ticks
+    public const int Hurts = 50;                                        // a shot's, the table's
     public const int Reload = 250, Second = 13;                         // passes: the table's fire delay of 50, doubled, in movement ticks; the second of two after 5
     public const int HitPoints = 25;                                    // the table's
     public const int AirReach = 1400;             // a rocket turret's missile reaches a flapper this near it
-    const int Over = 40;
+    public const int Turn = 0x400;                // its heading's step a pass (65536 a turn)
 
-    public enum Doing { Rest, Out, Fire, Back }
+    public enum Doing { Rest, Out, Fire, Back }   // no target; at its target; within Near, its shot not ready; away from it
 
     public sealed class Flapper
     {
@@ -33,22 +41,15 @@ public static class Raid
         public ushort Heading;
         public int Hp = HitPoints;
         public Doing Doing;
-        public int Wait, Left;
-        public (int X, int Z) Home, Aim;
+        public int Wait;                          // passes till it looks again: for a target, or how far off it has got
+        public int Curves;                        // the bends of its curve still to fly before it looks for a target
+        public int Ready;                         // passes till its shot is ready
+        public bool Twice;                        // its next shot is the second of two
+        public ushort Want;                       // the way it wants to face
+        public Orders.Foe? Foe;                   // its target
+        public Orders.Order? As;                  // the order it chooses its target by (its side, its type)
+        public (int X, int Z) Home, Aim;          // where it was made; where its target was last
         public Entity? E;                         // its own record this pass (made again whenever it is gone)
-    }
-
-    static int Off(double x, double z, double tx, double tz) => (int)Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
-
-    /// <summary>The thing of the other side nearest (x, z), within reach of it: a unit, else a building.</summary>
-    static (Orders.Unit? Unit, Structures.Built? Building, int X, int Z)? Nearest(WorldState s, int owner, double x, double z, int reach)
-    {
-        (Orders.Unit? Unit, Structures.Built? Building, int X, int Z)? best = null; var bd = reach + 1;
-        foreach (var u in Orders.Units(s, 1 - owner))
-            if (Off(u.X, u.Z, x, z) is var d && d < bd) (best, bd) = ((u, null, u.X, u.Z), d);
-        foreach (var b in Structures.Of(s, 1 - owner))
-            if (Off(b.X, b.Z, x, z) is var d && d < bd) (best, bd) = ((null, b, b.X, b.Z), d);
-        return best;
     }
 
     /// <summary>Once a pass in the command game, after the orders: every flapper flown.</summary>
@@ -65,44 +66,71 @@ public static class Raid
         }
     }
 
+    static ushort Way(double dx, double dz) => (ushort)((int)Math.Round(Math.Atan2(dx, dz) * 32768 / Math.PI) & 0xFFFF);
+
+    /// <summary>Where its target is now. Null: it is gone.</summary>
+    static (int X, int Z)? Target(WorldState s, Flapper f)
+    {
+        if (f.Foe is not { } foe) return null;
+        if (foe.Worm) return s.Planet?.Worm is { Gone: false } w ? (w.X, w.Z) : null;
+        if (foe.Building) return s.Structures.Any(b => b.Side != f.Owner && Math.Max(Math.Abs(b.X - foe.X), Math.Abs(b.Z - foe.Z)) < 64) ? (foe.X, foe.Z) : null;
+        if (Orders.Thing(s, f.As!, foe) is not { } t) return null;
+        f.Foe = foe with { X = t.UW(0x4A), Z = t.UW(0x4E) };
+        s.OrderKeep.Add(t);
+        return (t.UW(0x4A), t.UW(0x4E));
+    }
+
     static void Fly(WorldState s, Flapper f, int ticks)
     {
-        bool Toward(double tx, double tz, int within)                         // a step that way; true once that near
+        f.As ??= new Orders.Order { Owner = f.Owner, Type = ExtraKinds.Flapper };
+        if (f.Ready > 0) f.Ready -= ticks;
+        var speed = Slow;
+        if (Target(s, f) is var (tx, tz))
         {
-            double dx = tx - f.X, dz = tz - f.Z, far = Math.Sqrt(dx * dx + dz * dz);
-            if (far > 1) f.Heading = (ushort)((int)Math.Round(Math.Atan2(dx, dz) * 32768 / Math.PI) & 0xFFFF);
-            if (far <= within) return true;
-            var step = Math.Min(Pace * ticks, far - within + 1);
-            (f.X, f.Z) = (f.X + dx / far * step, f.Z + dz / far * step);
-            return false;
+            f.Aim = (tx, tz);
+            var far = Shots.Far((int)f.X, (int)f.Z, tx, tz);
+            if (f.Doing == Doing.Back)                                       // away from it, till far enough off
+            {
+                f.Want = Way(f.X - tx, f.Z - tz);
+                if ((f.Wait -= ticks) <= 0) { f.Wait = AwayLook; if (far > Far) f.Doing = Doing.Out; }
+            }
+            else
+            {
+                speed = Fast;
+                if (far > Near) (f.Want, f.Doing) = (Way(tx - f.X, tz - f.Z), Doing.Out);
+                else if (f.Ready > 0) f.Doing = Doing.Fire;                  // over it, its shot not ready: on as it faces
+                else
+                {
+                    Shots.Fire(s, (int)f.X, (int)f.Z, tx, tz, Hurts, Shots.Flight.MiniRocket, f.Owner, null);
+                    f.Twice = f.Hp > HitPoints / 2 && !f.Twice;
+                    (f.Ready, f.Doing, f.Wait) = (f.Twice ? Second : Reload, Doing.Back, AwayLook);
+                }
+            }
         }
-        var moving = false;
-        switch (f.Doing)
+        else                                                                 // none: a slow curve, then a look for one
         {
-            case Doing.Rest:
-                if ((f.Wait -= ticks) > 0) break;
-                if (Nearest(s, f.Owner, f.X, f.Z, int.MaxValue - 1) is { } first) (f.Aim, f.Left, f.Doing) = ((first.X, first.Z), Shots, Doing.Out);
-                else f.Wait = Rest;
-                break;
-            case Doing.Out:
-            case Doing.Fire:
-                if (Nearest(s, f.Owner, f.Aim.X, f.Aim.Z, Again) is not { } at) { f.Doing = Doing.Back; break; }
-                f.Aim = (at.X, at.Z);
-                if (!Toward(at.X, at.Z, Strike)) { moving = true; f.Doing = Doing.Out; break; }
-                if (f.Doing == Doing.Out) (f.Doing, f.Wait) = (Doing.Fire, Second);
-                if ((f.Wait -= ticks) > 0) break;
-                Hunter.Rules.Shots.Fire(s, (int)f.X, (int)f.Z, at.X, at.Z, Hurts, Hunter.Rules.Shots.Flight.MiniRocket, f.Owner, null);
-                f.Wait = f.Left % 2 == 0 ? Second : Reload;                   // it fires twice: the second close on the first
-                if (--f.Left <= 0) f.Doing = Doing.Back;
-                break;
-            case Doing.Back:
-                moving = true;
-                if (Toward(f.Home.X, f.Home.Z, Over)) (f.Doing, f.Wait) = (Doing.Rest, Rest);
-                break;
+            (f.Foe, f.Doing) = (null, Doing.Rest);
+            if ((f.Wait -= ticks) <= 0)
+            {
+                if (f.Curves > 0) { f.Curves--; f.Want = (ushort)(f.Heading + 10 * 256); f.Wait = Curve; }
+                else
+                {
+                    f.Foe = Orders.Best(s, f.As, (int)f.X, (int)f.Z, 0);
+                    (f.Curves, f.Wait) = (3, f.Foe is null ? Idle : 0);
+                }
+            }
         }
-        var cruise = s.Ground.Height((ushort)Math.Clamp(f.X, 0, 65535), (ushort)Math.Clamp(f.Z, 0, 65535)) + High;
+        // OURS: at the edge of the map that is played it turns back toward its middle
+        var (from, to) = s.Sortie?.Level is { } level ? level.Bounds : (Desert.First, Desert.First + Desert.Side - 1);
+        double lo = from * 512.0, hi = (to + 1) * 512.0;
+        if (f.X < lo || f.X > hi || f.Z < lo || f.Z > hi) f.Want = Way((lo + hi) / 2 - f.X, (lo + hi) / 2 - f.Z);
+        f.Heading = (ushort)(f.Heading + Math.Clamp((int)(short)(f.Want - f.Heading), -Turn * ticks, Turn * ticks));
+        var way = f.Heading * Math.PI / 32768;
+        f.X = Math.Clamp(f.X + Math.Sin(way) * speed * ticks, 0, 65535);
+        f.Z = Math.Clamp(f.Z + Math.Cos(way) * speed * ticks, 0, 65535);
+        var cruise = s.Ground.Height((ushort)f.X, (ushort)f.Z) + High;
         f.Y = f.Y < cruise ? Math.Min(cruise, f.Y + 10 * ticks) : Math.Max(cruise, f.Y - 10 * ticks);
-        Show(s, f, moving);
+        Show(s, f, moving: true);
     }
 
     /// <summary>Its own record put where it is: made again whenever it is gone.</summary>
@@ -120,7 +148,7 @@ public static class Raid
         e.B[0x7C] = 0;
         e.B[1] = (byte)f.Owner;                                              // the other side's in its red look
         e.SetW(0x74, s.Ground.Height((ushort)Math.Clamp(f.X, 0, 65535), (ushort)Math.Clamp(f.Z, 0, 65535)));
-        e.SetW(0x3E, moving ? (int)Pace : 1);                                // never 0: a machine with no speed holds its parts still
+        e.SetW(0x3E, moving ? 12 : 1);                                       // never 0: a machine with no speed holds its parts still
         e.SetL(6, e.Flags | 1 << 21);
         s.FerryHeld.Add(e);
     }

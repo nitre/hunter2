@@ -70,7 +70,7 @@ public static class Shots
     public static int Sight(int type) => type switch
     {
         ExtraKinds.Rifleman or ExtraKinds.BazookaMan or ExtraKinds.Saboteur => 1, ExtraKinds.Runner or ExtraKinds.Tripod or ExtraKinds.Harvester or ExtraKinds.Builder => 2,
-        ExtraKinds.Lobber or ExtraKinds.Mauler => 4, ExtraKinds.Rocketeer => 5, _ => 3,
+        ExtraKinds.Lobber or ExtraKinds.Mauler => 4, ExtraKinds.Rocketeer or ExtraKinds.Flapper => 5, _ => 3,
     };
 
     public static int Sight(Structures.Kind kind) => kind switch
