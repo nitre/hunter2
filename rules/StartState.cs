@@ -201,6 +201,8 @@ public sealed class WorldState
     /// <summary>The command game's ground the player has uncovered, by square as SpiceOn (Shots.Uncover). Empty in every other game.</summary>
     public bool[] Uncovered = [];
     public int StructureClock, PalaceClock;
+    /// <summary>Harvesters owed the player for refineries he placed while he had all the units he may have (Structures.Harvester).</summary>
+    public int HarvestersOwed;
     /// <summary>Passes to the sides' next house tick and next power bill (Structures.House), and the player's credits kept
     /// with no storage for them: the mission's starting credits, till his storage passes them (Dune II's
     /// g_playerCreditsNoSilo).</summary>

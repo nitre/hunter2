@@ -16,6 +16,7 @@ namespace Hunter.Rules;
 /// - POWER AND STORAGE (Power, Storage; House_CalculatePowerAndCredit): a hurt windtrap makes its hit points' share, never
 ///   under half. Money over the storage, a side short of power and the power bill: House (GameLoop_House).
 /// - A SIDE WITH A REFINERY AND NO HARVESTER is sent one by carryall (House_EnsureHarvesterAvailable; Airlift.Bring).
+/// - EACH REFINERY THE PLAYER PLACES is sent one too (Harvester).
 /// - A BUILDING DESTROYED (Destroyed; Structure_Destroy) takes its share of the storage's money with it. The game's
 ///   end: End (opendune.c GameLoop_IsLevelFinished).
 /// The buildings are map records of their own types (ExtraKinds, the stores' record: a box to hit, hit points) with the
@@ -354,10 +355,22 @@ public static class Structures
         else
         {
             var hp = info.HitPoints - (valid < 0 ? info.HitPoints / 2 * -valid / (info.W * info.H) : 0);
-            Put(s, yard.Side, kind, cx, cz, hp, yard.Again is { } lost ? s.LostHouse.GetValueOrDefault(lost, yard.House) : yard.House);
+            var put = Put(s, yard.Side, kind, cx, cz, hp, yard.Again is { } lost ? s.LostHouse.GetValueOrDefault(lost, yard.House) : yard.House);
+            if (kind == Kind.Refinery && yard.Side == 0 && !Harvester(s, put)) s.HarvestersOwed++;
         }
         (yard.Building, yard.Ready, yard.Paid) = (false, false, 0);
         return null;
+    }
+
+    /// <summary>A refinery the player places is sent a harvester of its own by carryall (viewport.c GUI_Widget_Viewport_Click,
+    /// unit.c Unit_CreateWrapper). False: he has all the units he may have - it is owed him, and comes at a house tick once he
+    /// has fewer (house.c GameLoop_House, harvestersIncoming).</summary>
+    static bool Harvester(WorldState s, Built refinery)
+    {
+        if (s.Sortie?.Level is { } level && level.Count(s, 0) >= level.Most[0]) return false;
+        Airlift.Bring(s, refinery);
+        Hunter.Rules.Refinery.Say(s, "A harvester is heading to the refinery", 0);
+        return true;
     }
 
     /// <summary>Once a pass in the command game: every TickPasses the builds go on and a side without a harvester is sent one.</summary>
@@ -452,6 +465,7 @@ public static class Structures
         if (Of(s, side).Any(b => b.Building && !b.Structure && b.Item == ExtraKinds.Harvester)) return;
         if (Unloading.HasHarvester(s, side)) return;
         Airlift.Bring(s, refinery);
+        if (side == 0 && s.HarvestersOwed > 0) s.HarvestersOwed--;           // (the one owed him for that refinery: not sent twice)
         Hunter.Rules.Refinery.Say(s, "A harvester is heading to the refinery", side);
     }
 
@@ -581,6 +595,7 @@ public static class Structures
         {
             s.HouseClock = HouseTick;
             if (s.AttackTold > 0) s.AttackTold--;
+            if (s.HarvestersOwed > 0 && Of(s, 0).FirstOrDefault(b => b.Kind == Kind.Refinery) is { } first && Harvester(s, first)) s.HarvestersOwed--;
             for (var side = 0; side < s.Sides; side++)
             {
                 var bank = s.PlayerAt(side);
