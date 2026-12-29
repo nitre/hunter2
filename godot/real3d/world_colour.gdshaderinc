@@ -308,7 +308,7 @@ uniform float shore_far = 2048.0;     // ShoreDistance.Far
 uniform float sea_clock = 0.0;        // (3) the game's own seconds (Play.Blanks / 50): stops while paused, as everything else
 
 vec3 sea_rgb8(vec4 fragcoord, vec2 at, float depth) {
-    float sea_row = floor(fragcoord.y);
+    float sea_row = floor(sky_frag(fragcoord).y);                                                   // the pixel's row in the sky's own picture: a free camera's horizon is not on the game camera's row
     float sea_eye = sky_line(5);                                                                    // the sea's edge, viewport rows
     vec2 sea_uv = vec2(at.x, -at.y) / 65536.0;                                                      // the map's 128 cells of 512
     float sea_shore = all(greaterThanEqual(sea_uv, vec2(0.0))) && all(lessThanEqual(sea_uv, vec2(1.0))) ? texture(shore_tex, sea_uv).r * shore_far : shore_far;
