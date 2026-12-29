@@ -44,8 +44,11 @@ public static class ExtraKinds
     public const int Builder = 0xC6, RepairBay = 0xC7;
     /// <summary>The palace, and the Ordos palace's saboteur (Palace): a man on foot with no gun.</summary>
     public const int Palace = 0xC8, Saboteur = 0xC9;
+    /// <summary>The Death Hand in the air (Shots): Hunter's air to surface missile ($58) as a type of its own, so the picture can
+    /// draw it big (UnitSize). A shot, no vehicle.</summary>
+    public const int DeathHand = 0xCA;
     /// <summary>One past the last type.</summary>
-    public const int End = 0xCA;
+    public const int End = 0xCB;
     public static bool IsBuilding(int type) => type >= Yard && type <= Outpost || type is Wall or RepairBay or Palace;
     public static bool IsOnFoot(int type) => type is Rifleman or BazookaMan or Saboteur;
     /// <summary>It fires bullets (or a man's shell) from close by, not a tank's shell from 500: the men, the runner, the tripod.</summary>
@@ -64,10 +67,10 @@ public static class ExtraKinds
     /// <summary>A record of this type is a vehicle a driver sits in - the original's test (type below $1E: "not in a vehicle"
     /// at $2FE8, "boarded a X" at $2EA0, a fall at $2C92) and the harvester. The original's tests that read "past the
     /// people and items: an end" ($2EC4 type >= $35) skip it the same way (IsEnd).</summary>
-    public static bool IsVehicle(int type) => type < 0x1E || (Is(type) && type != SpiceFlower && !IsBuilding(type) && !IsOnFoot(type));
+    public static bool IsVehicle(int type) => type < 0x1E || (Is(type) && type != SpiceFlower && type != DeathHand && !IsBuilding(type) && !IsOnFoot(type));
 
     /// <summary>The player's record became an end - an explosion, a grave ($2EC4: type $35 or more) - not the harvester.</summary>
-    public static bool IsEnd(int type) => type >= 0x35 && !(Is(type) && type != SpiceFlower && !IsBuilding(type));
+    public static bool IsEnd(int type) => type >= 0x35 && !(Is(type) && type != SpiceFlower && type != DeathHand && !IsBuilding(type));
 
     /// <summary>The kind word of an extra type (KindForType's carry-on): index &lt;&lt; 8 | class.</summary>
     public static int KindWord(int type) { var (i, c) = RecordKind(type); return i << 8 | c; }
@@ -88,7 +91,7 @@ public static class ExtraKinds
         Tripod => "quad", Bruiser => "tank", Mauler => "devastator", Lobber => "siege tank", Rocketeer => "launcher", Wing => "carryall",
         Yard => "construction yard", Windtrap => "windtrap", Silo => "spice silo", Barracks => "barracks", LightFactory => "light factory",
         HeavyFactory => "heavy factory", HiTech => "hi-tech factory", Turret => "turret", RocketTurret => "rocket turret", Outpost => "outpost",
-        Rifleman => "soldier", BazookaMan => "trooper", Wall => "wall", Builder => "MCV", RepairBay => "repair bay", Palace => "palace", Saboteur => "saboteur", _ => null };
+        Rifleman => "soldier", BazookaMan => "trooper", Wall => "wall", Builder => "MCV", RepairBay => "repair bay", Palace => "palace", Saboteur => "saboteur", DeathHand => "Death Hand", _ => null };
 
     /// <summary>OUR OWN machines' place in the card's list of them (godot DuneModels.Own, the order PutOwn appends them: runner,
     /// wing, flapper, bruiser, mauler, lobber, rocketeer, hummer, builder, tripod, lander, knocker), -1 for any other type: the
@@ -130,6 +133,7 @@ public static class ExtraKinds
         Make(t, RepairBay, from: 0x95, _ => { });
         Make(t, Palace, from: 0x95, _ => { });
         Make(t, Saboteur, from: 0x1F, OnOrders);
+        Make(t, DeathHand, from: 0x58, _ => { });
         Make(t, Builder, from: 0x00, r => Word(r, 0x12, 3));   // the truck's, at half its speed: a yard on tracks
         return t;
     }

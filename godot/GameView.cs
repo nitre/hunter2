@@ -3016,6 +3016,7 @@ public partial class GameView : Node2D
     void TrackMouse()
     {
         if (PlayMouse()) return;
+        if (!scripted && !GetWindow().HasFocus()) return;                 // another window has the mouse: the pointer stays where it was
         if (MenuUp && Input.GetConnectedJoypads().Count > 0)
         {
             float ax = Input.GetJoyAxis(0, JoyAxis.LeftX) + Input.GetJoyAxis(0, JoyAxis.RightX),

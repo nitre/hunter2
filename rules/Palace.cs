@@ -140,7 +140,7 @@ public static class Palace
             if (Shots.Far(x, z, tx, tz) <= Beside)
             {
                 End(s, e);
-                Shots.Explode(s, tx, tz, Bomb, o.Owner, null);
+                Shots.Explode(s, tx, tz, Bomb, o.Owner, null, blast: Shots.BigBlast);
                 return false;
             }
             went = Squares.Go(s, e, o, ticks, Squares.Goal.Range, (tx, tz), Beside);
@@ -176,14 +176,15 @@ public static class Palace
     {
         if (s.Structures.FirstOrDefault(b => b.Side != side && b.Covers(cx, cz)) is not { } b) return false;
         End(s, e);
-        if (b.Kind == Structures.Kind.Wall) { Shots.Explode(s, Squares.Mid(cx), Squares.Mid(cz), Bomb, side, null); return true; }
+        if (b.Kind == Structures.Kind.Wall) { Shots.Explode(s, Squares.Mid(cx), Squares.Mid(cz), Bomb, side, null, blast: Shots.BigBlast); return true; }
         Structures.UnderAttack(s, b);
         Structures.Hurt(s, b, Bomb);
+        Shots.Picture(s, Squares.Mid(cx), Squares.Mid(cz), Shots.BigBlast);
         return true;
     }
 
     /// <summary>A saboteur was killed here.</summary>
-    internal static void Killed(WorldState s, Orders.Order o) => Shots.Explode(s, o.LastX, o.LastZ, Dying, o.Owner, null);
+    internal static void Killed(WorldState s, Orders.Order o) => Shots.Explode(s, o.LastX, o.LastZ, Dying, o.Owner, null, blast: Shots.ShellBlast);
 
     static void End(WorldState s, Entity e)
     {

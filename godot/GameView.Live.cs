@@ -804,6 +804,8 @@ public partial class GameView
                     return $"{n}{(n == lb.Selected ? " (selected)" : "")} {lb.Name(n).Trim()}: about x {x} z {z} - {Math.Abs(dx)} {(dx < 0 ? "west" : "east")}, {Math.Abs(dz)} {(dz < 0 ? "south" : "north")} of you";
                 }));
             }
+            case "focus":                                                                   // whether the game takes its window for the selected one, and the pointer it holds
+                return $"window {GetWindow().HasFocus()} system {DisplayServer.WindowIsFocused()} pointer {mouseX},{mouseY}";
             case "status":                                                                  // the play checks in one: place, screen, vehicle, last message
             {
                 Ui.Drawn.Flush();

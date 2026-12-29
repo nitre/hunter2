@@ -160,7 +160,7 @@ public static class Shots
     static void DeathHand(WorldState s, int x, int z, Shot q)
     {
         foreach (var (dx, dz) in Hand)
-            if ((uint)(x + 2 * dx) <= 0xFFFF && (uint)(z + 2 * dz) <= 0xFFFF) Explode(s, x + 2 * dx, z + 2 * dz, q.Damage, q.Owner, null, reach: 32);
+            if ((uint)(x + 2 * dx) <= 0xFFFF && (uint)(z + 2 * dz) <= 0xFFFF) Explode(s, x + 2 * dx, z + 2 * dz, q.Damage, q.Owner, null, reach: 32, blast: BigBlast);
     }
 
     /// <summary>Once a pass in the command game: every shot flown, and gone off where it ends.</summary>
@@ -185,14 +185,27 @@ public static class Shots
             if (q.E is { Alive: true } e) { s.FerryHeld.Remove(e); e.B[0] = 0; }
             s.Shots.RemoveAt(i);
             if (q.Flight == Flight.DeathHand) DeathHand(s, (int)q.X, (int)q.Z, q);
-            else Explode(s, (int)q.X, (int)q.Z, q.Damage, q.Owner, q.By);
+            else Explode(s, (int)q.X, (int)q.Z, q.Damage, q.Owner, q.By, blast: q.Flight switch { Flight.Rocket or Flight.TurretRocket => 0x62, Flight.MiniRocket => 0x61, _ => q.Damage < 20 ? 0 : ShellBlast });
         }
     }
 
-    /// <summary>A shot goes off at (x, z) (Map_MakeExplosion). reach: the units it reaches, in sixteenths of a square.</summary>
-    public static void Explode(WorldState s, int x, int z, int damage, int owner, Entity? by, int reach = 16)
+    /// <summary>Hunter's own blasts, as pictures: a tank shell's ($65) and the big ground blast ($66).</summary>
+    public const int ShellBlast = 0x65, BigBlast = 0x66;
+
+    /// <summary>A blast's picture at a place: one of Hunter's own blast records ($61 to $66), which ends by itself, with the bit
+    /// that lets nothing touch it (21) - Hunter's blasts hurt what they touch, and the hurt here is Explode's alone.</summary>
+    internal static void Picture(WorldState s, int x, int z, int type)
+    {
+        if (type == 0 || s.Players == 1 && !s.Entities.All[0].Alive) return;
+        if (StartState.SpawnInFreeSlot(s, x, s.Ground.Height((ushort)x, (ushort)z) + 20, z, type, 0, 0) is { } e) e.SetL(6, e.Flags | 1 << 21);
+    }
+
+    /// <summary>A shot goes off at (x, z) (Map_MakeExplosion). reach: the units it reaches, in sixteenths of a square. blast: the
+    /// blast drawn there, 0 none.</summary>
+    public static void Explode(WorldState s, int x, int z, int damage, int owner, Entity? by, int reach = 16, int blast = 0)
     {
         if (damage <= 0) return;
+        Picture(s, x, z, blast);
         foreach (var u in Orders.Units(s))
         {
             var d = Far(u.X, u.Z, x, z) / 2 >> 4;                            // sixteenths of a Dune II square
@@ -213,10 +226,11 @@ public static class Shots
     /// <summary>The shot's picture, as the flapper's (Raid.Show): a record of one of Hunter's own shot types with no kind
     /// word, put where the shot is each pass and held out of the game's own movement (WorldState.FerryHeld), so nothing of
     /// Hunter's flies it or lands it - a tracer for the small guns, the 80mm shell for the tanks' and the turret's, the
-    /// bazooka shell for a trooper's rocket, the air to surface missile for a launcher's and a rocket turret's.</summary>
+    /// bazooka shell for a trooper's rocket, the air to surface missile for a launcher's and a rocket turret's, and the same
+    /// missile drawn big for a Death Hand (ExtraKinds.DeathHand).</summary>
     static void Show(WorldState s, Shot q)
     {
-        var type = q.Flight switch { Flight.Rocket or Flight.TurretRocket or Flight.DeathHand => 0x58, Flight.MiniRocket => 0x53, _ => q.Damage < 20 ? 0x5F : 0x59 };
+        var type = q.Flight switch { Flight.DeathHand => ExtraKinds.DeathHand, Flight.Rocket or Flight.TurretRocket => 0x58, Flight.MiniRocket => 0x53, _ => q.Damage < 20 ? 0x5F : 0x59 };
         int x = (int)Math.Round(q.X), z = (int)Math.Round(q.Z), ground = s.Ground.Height((ushort)x, (ushort)z), y = ground + High;
         if (q.E is not { Alive: true } || q.E.W(4) != type || q.E.W(2) != 0)
             q.E = s.Players == 1 && !s.Entities.All[0].Alive ? null : StartState.SpawnInFreeSlot(s, x, y, z, type, 0, 0);
