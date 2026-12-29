@@ -263,6 +263,9 @@ public static class Structures
         return null;
     }
 
+    /// <summary>A check's aid (the live tool): a building of this side set down whole by its yard. Null: no room there.</summary>
+    public static Built? Grant(WorldState s, int side, Kind kind) => PutNear(s, side, kind);
+
     /// <summary>A building set down whole by the side's yard, where it first fits (a scenario's given base).</summary>
     internal static Built? PutNear(WorldState s, int side, Kind kind) =>
         Near(s, side, kind) is var (cx, cz) ? Put(s, side, kind, cx, cz, Table[kind].HitPoints) : null;

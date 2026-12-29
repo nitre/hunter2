@@ -634,6 +634,10 @@ public partial class GameView
             case "cancel": if (overBuilding is { } cb) Structures.Cancel(s, cb); return "cancelled";
             case "repair": return overBuilding is { Side: 0 } rb ? Structures.Repair(s, rb) ?? (rb.Repairing ? "repairing" : "repair stopped") : "no building of yours picked";
             case "place": return OverheadPlace((int)D(2), (int)D(3));
+            case "put":                                                          // a check's aid: a building of his set down whole by his yard, and picked
+                if (!System.Enum.TryParse<Structures.Kind>(a[2], true, out var putKind)) return "no such building";
+                overBuilding = Structures.Grant(s, 0, putKind); overPicks.Clear();
+                return overBuilding is { } put ? $"{put.Info.Name} at squares {put.Cx},{put.Cz}" : "no room by the yard";
             case "faults": return Squares.Faults(s) is { Count: > 0 } faults ? string.Join("\n", faults) : "each on a square of its own";   // a check
             case "squares": return OverheadSquares(D(2), D(3)) is var (qx, qz, qv) ? $"{qx},{qz} valid {qv}" : "none";
             case "building": overBuilding = OverheadBuildingAt(D(2), D(3)); return overBuilding?.Info.Name ?? "none";
