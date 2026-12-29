@@ -49,6 +49,18 @@ public partial class GameView
             (overX, overZ) = (me.UW(0x4A), me.UW(0x4E));
             overView = Overhead.Over(play.State.Ground, overX, overZ, overHigh);
             if (overOverlay is null) AddChild(overOverlay = new OverheadOverlay());
+            // the command game starts with the pointer in the middle of the view: at an edge, where the window happened to
+            // come up under the mouse, the view slid off at once
+            if (play.State.Commander && !scripted)
+            {
+                (mouseX, mouseY) = (160, Play.PanelTop / 2);
+                if (GetWindow().HasFocus())
+                {
+                    var o = Display.I.ToGame(Vector2.Zero);
+                    var s = Display.I.ToGame(Vector2.One) - o;               // game pixels per window pixel
+                    Input.WarpMouse(new Vector2((mouseX - o.X) / s.X, (mouseY - o.Y) / s.Y));
+                }
+            }
         }
         else if (real3d is not null) real3d.Free = null;
         if (overOverlay is not null) overOverlay.Visible = on;
