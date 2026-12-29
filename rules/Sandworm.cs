@@ -64,7 +64,7 @@ public sealed class Sandworm
         ExtraKinds.Harvester => 1000,
         0x00 or 0x01 or 0x02 or 0x0B or 0x0D or 0x0F or 0x12 or ExtraKinds.Runner or ExtraKinds.Tripod => 5000,
         0x11 => 100,
-        >= 0x1E and <= 0x2F or ExtraKinds.Rifleman or ExtraKinds.BazookaMan => 100,
+        >= 0x1E and <= 0x2F or ExtraKinds.Rifleman or ExtraKinds.BazookaMan or ExtraKinds.Saboteur => 100,
         0x1A or 0x1B or 0x15 or 0x1D => 100,
         _ => 0,
     };

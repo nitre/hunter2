@@ -42,10 +42,12 @@ public static class ExtraKinds
     public const int Wall = 0xC5;
     /// <summary>The builder, a construction yard on tracks (Structures.Deploy): the truck's record, slower; and the repair bay.</summary>
     public const int Builder = 0xC6, RepairBay = 0xC7;
+    /// <summary>The palace, and the Ordos palace's saboteur (Palace): a man on foot with no gun.</summary>
+    public const int Palace = 0xC8, Saboteur = 0xC9;
     /// <summary>One past the last type.</summary>
-    public const int End = 0xC8;
-    public static bool IsBuilding(int type) => type >= Yard && type <= Outpost || type is Wall or RepairBay;
-    public static bool IsOnFoot(int type) => type is Rifleman or BazookaMan;
+    public const int End = 0xCA;
+    public static bool IsBuilding(int type) => type >= Yard && type <= Outpost || type is Wall or RepairBay or Palace;
+    public static bool IsOnFoot(int type) => type is Rifleman or BazookaMan or Saboteur;
     /// <summary>It fires bullets (or a man's shell) from close by, not a tank's shell from 500: the men, the runner, the tripod.</summary>
     public static bool FiresClose(int type) => IsOnFoot(type) || type is Runner or Tripod;
     /// <summary>THE COMMAND GAME'S GUN ON A LIGHT MACHINE (Dune II's trike and quad): the shot the runner fires (bullets, 2 a
@@ -86,14 +88,14 @@ public static class ExtraKinds
         Tripod => "quad", Bruiser => "tank", Mauler => "devastator", Lobber => "siege tank", Rocketeer => "launcher", Wing => "carryall",
         Yard => "construction yard", Windtrap => "windtrap", Silo => "spice silo", Barracks => "barracks", LightFactory => "light factory",
         HeavyFactory => "heavy factory", HiTech => "hi-tech factory", Turret => "turret", RocketTurret => "rocket turret", Outpost => "outpost",
-        Rifleman => "soldier", BazookaMan => "trooper", Wall => "wall", Builder => "MCV", RepairBay => "repair bay", _ => null };
+        Rifleman => "soldier", BazookaMan => "trooper", Wall => "wall", Builder => "MCV", RepairBay => "repair bay", Palace => "palace", Saboteur => "saboteur", _ => null };
 
     /// <summary>OUR OWN machines' place in the card's list of them (godot DuneModels.Own, the order PutOwn appends them: runner,
     /// wing, flapper, bruiser, mauler, lobber, rocketeer, hummer, builder, tripod, lander, knocker), -1 for any other type: the
     /// card draws a record of the type as that model (GpuWorld.ExtraModel).</summary>
     public static int OwnIndex(int type) => type switch { Runner => 0, Wing => 1, Flapper => 2, Bruiser => 3, Mauler => 4, Lobber => 5, Rocketeer => 6, Tripod => 9,
         Yard => 12, Windtrap => 13, Silo => 14, Barracks => 15, LightFactory => 16, HeavyFactory => 17, HiTech => 18, Turret => 19, RocketTurret => 20, Outpost => 21,
-        Wall => 22, Builder => 8, RepairBay => 23, _ => -1 };
+        Wall => 22, Builder => 8, RepairBay => 23, Palace => 24, _ => -1 };
     /// <summary>The knocker's place in that list (Refinery: the planted lure, no record of its own).</summary>
     public const int KnockerIndex = 11;
 
@@ -126,6 +128,8 @@ public static class ExtraKinds
         Make(t, BazookaMan, from: 0x2E, OnOrders);
         Make(t, Wall, from: 0x95, _ => { });     // the stores', as the other buildings
         Make(t, RepairBay, from: 0x95, _ => { });
+        Make(t, Palace, from: 0x95, _ => { });
+        Make(t, Saboteur, from: 0x1F, OnOrders);
         Make(t, Builder, from: 0x00, r => Word(r, 0x12, 3));   // the truck's, at half its speed: a yard on tracks
         return t;
     }

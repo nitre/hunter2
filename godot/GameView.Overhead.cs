@@ -134,10 +134,13 @@ public partial class GameView
         overView = Overhead.Over(play.State.Ground, overX, overZ, overHigh);
     }
 
+    /// <summary>The units that take the player's orders: his own, and no Fremen (Palace.Wild).</summary>
+    List<Orders.Unit> OverheadMine() => [.. Orders.Units(play.State, 0).Where(u => !Palace.Wild(u))];
+
     /// <summary>Tab: the next machine that takes orders is picked alone and the view put over it.</summary>
     string OverheadNext()
     {
-        var units = Orders.Units(play.State, 0).OrderBy(u => u.Type).ThenBy(u => u.X).ThenBy(u => u.Z).ToList();
+        var units = OverheadMine().OrderBy(u => u.Type).ThenBy(u => u.X).ThenBy(u => u.Z).ToList();
         if (units.Count == 0) return overSaid = "no machines";
         var unit = units[overNext++ % units.Count];
         overPicks.Clear();
@@ -159,7 +162,7 @@ public partial class GameView
     string OverheadKind(double gx, double gy, bool more)
     {
         Orders.Unit? best = null; var bd = OverheadReach(gx, gy);
-        var all = Orders.Units(play.State, 0);
+        var all = OverheadMine();
         foreach (var u in all)
             if (OverheadPixel(u) is { } p && p.DistanceTo(new Vector2((float)gx, (float)gy)) is var d && d < bd) (best, bd) = (u, d);
         if (best is not { } unit) return OverheadPick(gx, gy, more);
@@ -191,7 +194,7 @@ public partial class GameView
         OverheadPicked();
         if (!more) overPicks.Clear();
         Orders.Unit? best = null; var bd = OverheadReach(gx, gy);
-        foreach (var u in Orders.Units(play.State, 0))
+        foreach (var u in OverheadMine())
             if (OverheadPixel(u) is { } p && p.DistanceTo(new Vector2((float)gx, (float)gy)) is var d && d < bd) (best, bd) = (u, d);
         if (best is { } unit) OverheadAdd(unit, more);
         else if (play.State.Commander) { if (!more) overBuilding = OverheadBuildingAt(gx, gy); if (overBuilding is { } b) return overSaid = b.Info.Name; }
@@ -246,7 +249,8 @@ public partial class GameView
         var s = play.State;
         var list = new List<(string, int, bool)>();
         if (overBuilding is not { } b) return list;
-        if (b.Kind == Structures.Kind.Yard)
+        if (b.Kind == Structures.Kind.Palace) { if (b.Charge == 0) list.Add((Palace.Name(Palace.Of(s, b).Weapon), -1, true)); }   // its weapon, once it is ready
+        else if (b.Kind == Structures.Kind.Yard)
             foreach (var k in Structures.Offered(s, 0)) list.Add((Structures.Table[k].Name, Structures.Table[k].Cost, Structures.Needs(s, 0, k)));
         else
             foreach (var t in Structures.Offered(s, b)) list.Add((ExtraKinds.Name(t) ?? "machine", Structures.Unit(t).Cost, true));
@@ -259,6 +263,7 @@ public partial class GameView
         var s = play.State;
         if (overBuilding is not { } b) return overSaid = "pick a building first (B: the construction yard)";
         if (!s.Structures.Contains(b)) { overBuilding = null; return overSaid = "it is gone"; }
+        if (b.Kind == Structures.Kind.Palace) return overSaid = index != 0 ? "nothing on that key" : Palace.Use(s, b) ?? $"{Palace.Name(Palace.Of(s, b).Weapon)} on the way";
         var (kinds, units) = (Structures.Offered(s, 0), Structures.Offered(s, b));
         if (b.Kind == Structures.Kind.Yard)
             return overSaid = index < kinds.Length ? Structures.Start(s, b, kinds[index]) ?? $"building: {Structures.Table[kinds[index]].Name}" : "nothing on that key";
@@ -289,7 +294,7 @@ public partial class GameView
     {
         OverheadPicked();
         if (!more) overPicks.Clear();
-        foreach (var u in Orders.Units(play.State, 0))
+        foreach (var u in OverheadMine())
             if (OverheadPixel(u) is { } p && box.HasPoint(p)) OverheadAdd(u, false);
         return overSaid = OverheadCount();
     }
@@ -506,6 +511,8 @@ public partial class GameView
                 for (var i = 0; i < list.Count && i < keys.Length; i++) o.Bar.Add(($"{keys[i]} {list[i].Name} {list[i].Cost}", list[i].Can));
                 if (shown is { Kind: Structures.Kind.Repair, Inside: { } inside })
                     making = $"Repairing the {ExtraKinds.Name(inside.Order.Type)}: {100 - 100 * inside.CountDown / inside.Whole}%";
+                if (shown.Kind == Structures.Kind.Palace)
+                    making = $"{Palace.Name(Palace.Of(s, shown).Weapon)}: {(shown.Charge == 0 ? "READY" : $"{shown.Charge / 60}:{shown.Charge % 60:00}")}";
                 if (shown.Building)
                 {
                     var (name, time) = shown.Structure ? (Structures.Table[shown.Next].Name, Structures.Table[shown.Next].Time) : (ExtraKinds.Name(shown.Item) ?? "machine", Structures.Unit(shown.Item).Time);

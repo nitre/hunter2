@@ -37,7 +37,7 @@ public static partial class DuneModels
         // THE COMMAND GAME'S BUILDINGS (DuneModels.Base.cs; rules Structures, ExtraKinds.OwnIndex from 12)
         ("yard", Harvester), ("windtrap", Harvester), ("silo", Harvester), ("barracks", Harvester), ("lightfactory", Harvester),
         ("heavyfactory", Harvester), ("hitech", Harvester), ("turret", Harvester), ("rocketturret", Harvester), ("outpost", Harvester),
-        ("wall", Harvester), ("repair", Harvester),
+        ("wall", Harvester), ("repair", Harvester), ("palace", Harvester),
     ];
 
     /// <summary>The knocker's height: its model is centred, so the picture stands it half this above the sand.</summary>

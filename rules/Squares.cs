@@ -49,6 +49,7 @@ public static class Squares
         internal SandZone? Of;
         internal int Stamp;                                                  // of the buildings Area was made for
         internal readonly byte[] Holds = new byte[Size * Size], On = new byte[Size * Size], Dir = new byte[Size * Size];
+        internal readonly byte[] Walls = new byte[Size * Size];              // whose wall is there, its side + 1
         internal readonly bool[] Shut = new bool[Size * Size];               // ground nothing goes onto
         internal readonly sbyte[] Dry = new sbyte[Size * Size * 8];          // the island: the line to the next square keeps to the land (0: not looked at yet)
         internal readonly int[] Area = new int[Size * Size], Room = new int[Size * Size + 1], Prev = new int[Size * Size];   // the piece of open ground a square is of, buildings left out, and its number of squares
@@ -88,9 +89,11 @@ public static class Squares
         sand.Kind.CopyTo(b.On, 0);
         for (var i = 0; i < h.Length; i++) h[i] = b.Shut[i] ? Closed : (byte)0;
         foreach (var (cx, cz) in s.Slabs) if (In(cx, cz)) b.On[At(cx, cz)] = Slab;
+        Array.Clear(b.Walls);
         var stamp = 17;
         foreach (var q in s.Structures)
         {
+            if (q.Kind == Structures.Kind.Wall && In(q.Cx, q.Cz)) b.Walls[At(q.Cx, q.Cz)] = (byte)(q.Side + 1);
             stamp = unchecked(stamp * 31 + At(q.Cx, q.Cz) * 32 + (int)q.Kind);
             for (var dz = 0; dz < q.Info.H; dz++)
                 for (var dx = 0; dx < q.Info.W; dx++)
@@ -202,6 +205,7 @@ public static class Squares
             }
             if (!b.Fresh) { s.Bodies.Remove(e); continue; }
             b.Fresh = false; e.SetW(0x3E, 0);
+            if (b.Type == ExtraKinds.Saboteur && Palace.Arrived(s, e, b.Side, b.To.X, b.To.Z)) { s.Bodies.Remove(e); continue; }
             if (b.Into is not { } home || !Takes(s, home, b.To.X, b.To.Z)) continue;
             s.Bodies.Remove(e);
             Unloading.Enter(s, home, e, s.Orders.GetValueOrDefault(e)
@@ -253,12 +257,13 @@ public static class Squares
         return ((short)(x - e.UW(0x4A)), (short)(s.Ground.Height((ushort)x, (ushort)z) - e.W(0x4C)), (short)(z - e.UW(0x4E)));
     }
 
-    /// <summary>A unit of this type and side may go onto the square now. into: the building it is sent into.</summary>
+    /// <summary>A unit of this type and side may go onto the square now. into: the building it is sent into. A saboteur also
+    /// goes onto the other side's walls.</summary>
     static bool Opens(Board b, int i, int type, int side, Structures.Built? into)
     {
         var h = b.Holds[i];
         if ((h & Closed) != 0) return false;
-        if ((h & Building) != 0) return into is not null && into.Covers(i % Size, i / Size);
+        if ((h & Building) != 0) return into is not null && into.Covers(i % Size, i / Size) || type == ExtraKinds.Saboteur && b.Walls[i] == 2 - side;
         return (h & Units) == 0 || Crushes(type) && (h & Units) == Bit(ExtraKinds.Rifleman, 1 - side);
     }
 

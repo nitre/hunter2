@@ -27,7 +27,7 @@ public static class Shots
     public const double PassesAMtick = 3 * Structures.TickPasses / 30.0;
     public const int TwiceAfter = 5;                                          // movement ticks to the second shot of two
 
-    public enum Flight { Bullet, Rocket, MiniRocket, TurretRocket }
+    public enum Flight { Bullet, Rocket, MiniRocket, TurretRocket, DeathHand }
 
     /// <summary>A unit's gun. Range in squares, Delay the table's fireDelay.</summary>
     public readonly record struct GunInfo(int Range, int Damage, int Delay, bool Twice, Flight Shot);
@@ -45,16 +45,16 @@ public static class Shots
     };
 
     /// <summary>World units a pass.</summary>
-    static double Speed(Flight f) => (f switch { Flight.Bullet => 240, Flight.Rocket => 192, Flight.MiniRocket => 176, _ => 144 }) * 2 / PassesAMtick;
+    static double Speed(Flight f) => (f switch { Flight.Bullet or Flight.DeathHand => 240, Flight.Rocket => 192, Flight.MiniRocket => 176, _ => 144 }) * 2 / PassesAMtick;
     /// <summary>Movement ticks a rocket flies before it may go off.</summary>
-    static int Fuse(Flight f) => f switch { Flight.Rocket => 8, Flight.MiniRocket => 3, _ => 0 };
+    static int Fuse(Flight f) => f switch { Flight.Rocket => 8, Flight.MiniRocket => 3, Flight.DeathHand => 15, _ => 0 };
 
     /// <summary>What a unit is worth as a target: the table's priorityTarget + priorityBuild.</summary>
     public static int Worth(int type) => type switch
     {
         ExtraKinds.Rifleman => 10 + 10, ExtraKinds.BazookaMan => 30 + 20, ExtraKinds.Runner => 50 + 50, ExtraKinds.Tripod => 60 + 60,
         ExtraKinds.Lobber => 150 + 130, ExtraKinds.Mauler => 180 + 175, ExtraKinds.Rocketeer => 150 + 100,
-        ExtraKinds.Harvester or ExtraKinds.Builder => 150 + 10, _ => 100 + 80,
+        ExtraKinds.Harvester or ExtraKinds.Builder => 150 + 10, ExtraKinds.Saboteur => 700, _ => 100 + 80,
     };
 
     /// <summary>A building's: priorityTarget, with the turrets' priorityBuild (75 and 100). A wall is no target.</summary>
@@ -62,20 +62,20 @@ public static class Shots
     {
         Structures.Kind.Yard or Structures.Kind.Windtrap or Structures.Kind.Refinery => 300,
         Structures.Kind.HeavyFactory or Structures.Kind.Repair => 600, Structures.Kind.LightFactory or Structures.Kind.HiTech => 200,
-        Structures.Kind.Outpost => 275, Structures.Kind.Silo => 150, Structures.Kind.Barracks => 100,
+        Structures.Kind.Outpost => 275, Structures.Kind.Palace => 400, Structures.Kind.Silo => 150, Structures.Kind.Barracks => 100,
         Structures.Kind.Turret => 150 + 75, Structures.Kind.RocketTurret => 75 + 100, _ => 0,
     };
 
     /// <summary>How far a unit sees, squares (fogUncoverRadius).</summary>
     public static int Sight(int type) => type switch
     {
-        ExtraKinds.Rifleman or ExtraKinds.BazookaMan => 1, ExtraKinds.Runner or ExtraKinds.Tripod or ExtraKinds.Harvester or ExtraKinds.Builder => 2,
+        ExtraKinds.Rifleman or ExtraKinds.BazookaMan or ExtraKinds.Saboteur => 1, ExtraKinds.Runner or ExtraKinds.Tripod or ExtraKinds.Harvester or ExtraKinds.Builder => 2,
         ExtraKinds.Lobber or ExtraKinds.Mauler => 4, ExtraKinds.Rocketeer => 5, _ => 3,
     };
 
     public static int Sight(Structures.Kind kind) => kind switch
     {
-        Structures.Kind.Outpost => 10, Structures.Kind.RocketTurret => 5, Structures.Kind.Refinery => 4, Structures.Kind.Wall => 1,
+        Structures.Kind.Outpost => 10, Structures.Kind.RocketTurret or Structures.Kind.Palace => 5, Structures.Kind.Refinery => 4, Structures.Kind.Wall => 1,
         Structures.Kind.Windtrap or Structures.Kind.Barracks or Structures.Kind.Turret or Structures.Kind.Silo => 2, _ => 3,
     };
 
@@ -149,6 +149,20 @@ public static class Shots
             Damage = damage, Owner = owner, Flight = flight, By = by, FromTurret = fromTurret, Was = (x >> 9, z >> 9) });
     }
 
+    /// <summary>A Death Hand leaves a palace (Palace). It uncovers nothing.</summary>
+    internal static void Launch(WorldState s, int x, int z, int tx, int tz, int owner) =>
+        s.Shots.Add(new Shot { X = x, Z = z, DestX = tx, DestZ = tz, Speed = Speed(Flight.DeathHand), Fuse = Fuse(Flight.DeathHand) * PassesAMtick, Damage = 200, Owner = owner, Flight = Flight.DeathHand, Was = (x >> 9, z >> 9) });
+
+    /// <summary>Where a Death Hand's 17 blasts are, from where it lands, in Dune II's units (unit.c Unit_Move): the middle, eight
+    /// a square off and eight two squares off.</summary>
+    static readonly (int X, int Z)[] Hand = [(0, 0), (0, -256), (200, -200), (256, 0), (200, 200), (0, 256), (-200, 200), (-256, 0), (-200, -200),
+        (0, -512), (400, -400), (512, 0), (400, 400), (0, 512), (-400, 400), (-512, 0), (-400, -400)];
+    static void DeathHand(WorldState s, int x, int z, Shot q)
+    {
+        foreach (var (dx, dz) in Hand)
+            if ((uint)(x + 2 * dx) <= 0xFFFF && (uint)(z + 2 * dz) <= 0xFFFF) Explode(s, x + 2 * dx, z + 2 * dz, q.Damage, q.Owner, null, reach: 32);
+    }
+
     /// <summary>Once a pass in the command game: every shot flown, and gone off where it ends.</summary>
     public static void Pass(WorldState s, int ticks)
     {
@@ -170,24 +184,25 @@ public static class Shots
             if (!burst) { Show(s, q); continue; }
             if (q.E is { Alive: true } e) { s.FerryHeld.Remove(e); e.B[0] = 0; }
             s.Shots.RemoveAt(i);
-            Explode(s, (int)q.X, (int)q.Z, q.Damage, q.Owner, q.By);
+            if (q.Flight == Flight.DeathHand) DeathHand(s, (int)q.X, (int)q.Z, q);
+            else Explode(s, (int)q.X, (int)q.Z, q.Damage, q.Owner, q.By);
         }
     }
 
-    /// <summary>A shot goes off at (x, z) (Map_MakeExplosion).</summary>
-    public static void Explode(WorldState s, int x, int z, int damage, int owner, Entity? by)
+    /// <summary>A shot goes off at (x, z) (Map_MakeExplosion). reach: the units it reaches, in sixteenths of a square.</summary>
+    public static void Explode(WorldState s, int x, int z, int damage, int owner, Entity? by, int reach = 16)
     {
         if (damage <= 0) return;
         foreach (var u in Orders.Units(s))
         {
             var d = Far(u.X, u.Z, x, z) / 2 >> 4;                            // sixteenths of a Dune II square
-            if (d >= 16) continue;
+            if (d >= reach) continue;
             var takes = damage >> (d >> 2);
             if (takes <= 0) continue;
             Orders.Hurt(s, u, takes);
             Orders.Struck(s, u, by);
         }
-        if (s.Planet?.Worm is { Gone: false } w && Far(w.X, w.Z, x, z) / 2 >> 4 is var wd && wd < 16) w.Hurt(damage >> (wd >> 2));
+        if (s.Planet?.Worm is { Gone: false } w && Far(w.X, w.Z, x, z) / 2 >> 4 is var wd && wd < reach) w.Hurt(damage >> (wd >> 2));
         if (s.Structures.FirstOrDefault(b => b.Covers(x >> 9, z >> 9)) is not { } hit) return;
         if (hit.Kind != Structures.Kind.Wall) { Structures.UnderAttack(s, hit); Structures.Hurt(s, hit, damage); }
         else if (damage >= 50 || s.ShotDice.Next(256) <= damage * 256 / 50) Structures.Hurt(s, hit, 10000);
@@ -201,7 +216,7 @@ public static class Shots
     /// bazooka shell for a trooper's rocket, the air to surface missile for a launcher's and a rocket turret's.</summary>
     static void Show(WorldState s, Shot q)
     {
-        var type = q.Flight switch { Flight.Rocket or Flight.TurretRocket => 0x58, Flight.MiniRocket => 0x53, _ => q.Damage < 20 ? 0x5F : 0x59 };
+        var type = q.Flight switch { Flight.Rocket or Flight.TurretRocket or Flight.DeathHand => 0x58, Flight.MiniRocket => 0x53, _ => q.Damage < 20 ? 0x5F : 0x59 };
         int x = (int)Math.Round(q.X), z = (int)Math.Round(q.Z), ground = s.Ground.Height((ushort)x, (ushort)z), y = ground + High;
         if (q.E is not { Alive: true } || q.E.W(4) != type || q.E.W(2) != 0)
             q.E = s.Players == 1 && !s.Entities.All[0].Alive ? null : StartState.SpawnInFreeSlot(s, x, y, z, type, 0, 0);

@@ -32,7 +32,7 @@ namespace Hunter.Rules;
 /// Not saved: after a load the machines stand where they were.</summary>
 public static class Orders
 {
-    public enum Kind { Move, Harvest, Home, Guard, Attack, AreaGuard, Hunt, Ambush }
+    public enum Kind { Move, Harvest, Home, Guard, Attack, AreaGuard, Hunt, Ambush, Sabotage }
     public enum Doing { Going, Home, Waiting }
 
     public const int FieldReach = 2500;        // a field's specimens: this far from where it was sent
@@ -117,7 +117,7 @@ public static class Orders
     };
 
     /// <summary>The machines with a gun that fires from the ground: the tanks, and ours with their records.</summary>
-    public static bool Armed(int type) => type is 0x03 or 0x04 or ExtraKinds.Bruiser or ExtraKinds.Mauler or ExtraKinds.Lobber or ExtraKinds.Rocketeer or ExtraKinds.Runner or ExtraKinds.Tripod || ExtraKinds.IsOnFoot(type);
+    public static bool Armed(int type) => type is 0x03 or 0x04 or ExtraKinds.Bruiser or ExtraKinds.Mauler or ExtraKinds.Lobber or ExtraKinds.Rocketeer or ExtraKinds.Runner or ExtraKinds.Tripod || ExtraKinds.IsOnFoot(type) && type != ExtraKinds.Saboteur;
 
     /// <summary>How near a thing's box it fires from. A machine: FireRange from the thing's middle. A man on foot: his
     /// Hunter soldier's own range (the kind's +$1E: the rifle 200, the bazooka 700) from the side of the thing's box he
@@ -153,7 +153,7 @@ public static class Orders
     }
 
     /// <summary>One machine that can take orders: live, or kept on the map.</summary>
-    public readonly record struct Unit(int Type, int X, int Z, int Load, Order? Order, int Y, int Side);
+    public readonly record struct Unit(int Type, int X, int Z, int Load, Order? Order, int Y, int Side, int House = 0);
 
     static int Off(int x, int z, int tx, int tz) => Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
     internal static int TypeOf(WorldState s, byte[] rec, int at) => rec[at] + ExtraKinds.TypeBase(s.Data.Main, rec[at + 1]);
@@ -181,7 +181,7 @@ public static class Orders
         if (!Refinery.Here(s)) return units;
         if (!s.Commander) side = -1;
         foreach (var e in s.Entities.All)
-            if (Free(s, e) && (side < 0 || e.Side == side)) units.Add(new(e.W(4), e.UW(0x4A), e.UW(0x4E), e.Load, s.Orders.GetValueOrDefault(e), e.W(0x4C), e.Side));
+            if (Free(s, e) && (side < 0 || e.Side == side)) units.Add(new(e.W(4), e.UW(0x4A), e.UW(0x4E), e.Load, s.Orders.GetValueOrDefault(e), e.W(0x4C), e.Side, e.House));
         foreach (var (rec, at, _) in Stored(s))
         {
             var type = TypeOf(s, rec, at);
@@ -189,7 +189,7 @@ public static class Orders
             var (x, z) = PlaceOf(rec, at);
             var theirs = s.Commander ? rec[at + 0x0F] >> 7 : 0;
             if (side >= 0 && theirs != side) continue;
-            units.Add(new(type, x, z, type == ExtraKinds.Harvester ? rec[at + 0x0F] & (s.Commander ? 0x7F : 0xFF) : 0, null, (short)(rec[at + 8] << 8 | rec[at + 9]), theirs));
+            units.Add(new(type, x, z, type == ExtraKinds.Harvester ? rec[at + 0x0F] & (s.Commander ? 0x7F : 0xFF) : 0, null, (short)(rec[at + 8] << 8 | rec[at + 9]), theirs, s.Commander ? Houses.Of(rec, at, type) : 0));
         }
         return units;
     }
@@ -231,7 +231,7 @@ public static class Orders
         if (kind == Kind.Attack && foe is null) return "Nothing to fire at";
         if (s.Commander) (gx, gz) = (Squares.Mid(gx >> 9 & 127), Squares.Mid(gz >> 9 & 127));   // a square's middle
         if (had is { Aimed: true } && ExtraKinds.IsOnFoot(type)) e.B[0x7C] = 0;   // a man's pitch byte held his gun's aim: level again (nothing else rewrites a person's)
-        s.Orders[e] = new Order { Owner = owner, Type = type, Kind = kind, X = gx & 0xFFFF, Z = gz & 0xFFFF, LastX = e.UW(0x4A), LastZ = e.UW(0x4E), Fuel = e.W(0x34), Still = -1, Foe = foe, Rounds = e.W(0x32),
+        s.Orders[e] = new Order { Owner = owner, Type = type, Kind = kind, X = gx & 0xFFFF, Z = gz & 0xFFFF, LastX = e.UW(0x4A), LastZ = e.UW(0x4E), Fuel = e.W(0x34), Still = -1, Foe = foe, Rounds = e.W(0x32), Wait = kind == Kind.Sabotage ? Palace.Again : 0,
             Doing = kind == Kind.Home ? Doing.Home : Doing.Going };
         return null;
     }
@@ -267,6 +267,7 @@ public static class Orders
                 if (found is null || s.Orders.ContainsKey(found))
                 {
                     var boarded = Enumerable.Range(0, s.Players).Any(n => s.Entities.All[n] is { Alive: true } p && p.W(4) == o.Type && Off(p.UW(0x4A), p.UW(0x4E), o.LastX, o.LastZ) <= 2 * Near);
+                    if (o.Type == ExtraKinds.Saboteur) { Palace.Killed(s, o); continue; }
                     if (!boarded) Tell(s, o, $"Your {ExtraKinds.Name(o.Type) ?? "machine"} is lost");
                     continue;
                 }
@@ -290,6 +291,7 @@ public static class Orders
         if (o.Carried) return true;                                          // in the air under the wing
         if (e.Flag(26) && e.W(0x34) <= 0) { Tell(s, o, $"Your {name} is out of fuel"); return false; }
         o.Still = -1;
+        if (o.Kind == Kind.Sabotage) return Palace.Sabotage(s, e, o, ticks);
         if (s.Commander) return o.Kind is Kind.Move or Kind.Harvest or Kind.Home ? Work(s, e, o, ticks, name) : Battle(s, e, o, ticks, name);
         if (o.Kind is Kind.Guard or Kind.Attack) return Fight(s, e, o, ticks, name);
         if (o.Kind == Kind.Move)
@@ -666,7 +668,7 @@ public static class Orders
     /// <summary>The foe as a live record. The rival himself: his own slot while he lives. A machine on the rival's order: that
     /// order's machine while the order stands. The rival's refinery: the building within 600 of where it stands, the map's
     /// woken when it is kept there. Null: gone. Never anything of the shooter's own side.</summary>
-    static Entity? Thing(WorldState s, Order o, Foe f)
+    internal static Entity? Thing(WorldState s, Order o, Foe f)
     {
         if (f.Him) return s.Players > 1 && s.Entities.All[1 - o.Owner] is { Alive: true } him && !ExtraKinds.IsEnd(him.W(4)) ? him : null;
         if (f.Of is { } theirs) return s.Orders.FirstOrDefault(kv => kv.Value == theirs).Key;
@@ -813,7 +815,7 @@ public static class Orders
     {
         var (factor, move) = type switch
         {
-            ExtraKinds.Rifleman => (8, 0), ExtraKinds.BazookaMan => (15, 0), ExtraKinds.Runner => (45, 3), ExtraKinds.Tripod => (40, 3),
+            ExtraKinds.Rifleman => (8, 0), ExtraKinds.BazookaMan => (15, 0), ExtraKinds.Saboteur => (40, 0), ExtraKinds.Runner => (45, 3), ExtraKinds.Tripod => (40, 3),
             ExtraKinds.Lobber => (20, 1), ExtraKinds.Mauler => (10, 1), ExtraKinds.Rocketeer => (30, 1), ExtraKinds.Harvester => (20, 2),
             ExtraKinds.Builder => (20, 1), _ => (25, 1),
         };

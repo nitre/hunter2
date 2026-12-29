@@ -50,7 +50,7 @@ public sealed class Level
         ["Const Yard"] = Structures.Kind.Yard, ["Windtrap"] = Structures.Kind.Windtrap, ["Refinery"] = Structures.Kind.Refinery, ["Spice Silo"] = Structures.Kind.Silo,
         ["Outpost"] = Structures.Kind.Outpost, ["Barracks"] = Structures.Kind.Barracks, ["WOR"] = Structures.Kind.Barracks, ["Light Fctry"] = Structures.Kind.LightFactory,
         ["Heavy Fctry"] = Structures.Kind.HeavyFactory, ["Hi-Tech"] = Structures.Kind.HiTech, ["Repair"] = Structures.Kind.Repair, ["Turret"] = Structures.Kind.Turret,
-        ["R-Turret"] = Structures.Kind.RocketTurret, ["Wall"] = Structures.Kind.Wall,
+        ["R-Turret"] = Structures.Kind.RocketTurret, ["Wall"] = Structures.Kind.Wall, ["Palace"] = Structures.Kind.Palace,
     };
     static readonly Dictionary<string, int> Types = new()
     {
@@ -66,7 +66,7 @@ public sealed class Level
     [
         (Structures.Kind.Slab, 1), (Structures.Kind.Slab4, 4), (Structures.Kind.Windtrap, 1), (Structures.Kind.Refinery, 1), (Structures.Kind.Silo, 2), (Structures.Kind.Outpost, 2),
         (Structures.Kind.Barracks, 2), (Structures.Kind.LightFactory, 2), (Structures.Kind.HeavyFactory, 4), (Structures.Kind.HiTech, 5), (Structures.Kind.Turret, 5),
-        (Structures.Kind.RocketTurret, 6), (Structures.Kind.Wall, 4), (Structures.Kind.Repair, 5),
+        (Structures.Kind.RocketTurret, 6), (Structures.Kind.Wall, 4), (Structures.Kind.Repair, 5), (Structures.Kind.Palace, 8),
     ];
     static readonly (int Type, int From)[] UnitsFrom =
     [
@@ -195,7 +195,7 @@ public sealed class Level
 
     /// <summary>The units a side has, of every kind: standing, in a refinery, in the making, in the air and still to arrive.</summary>
     public int Count(WorldState s, int side) =>
-        Orders.Units(s, side).Count + Structures.Of(s, side).Count(b => b.Inside is not null) + Structures.Of(s, side).Count(b => b.Building && !b.Structure)
+        Orders.Units(s, side).Count(u => !Palace.Wild(u)) + Structures.Of(s, side).Count(b => b.Inside is not null) + Structures.Of(s, side).Count(b => b.Building && !b.Structure)
         + (s.Wings[side] is null ? 0 : 1) + s.Visitors.Count(w => w.Owner == side) + Airlift.Aloft(s, side).Count() + s.Flappers.Count(f => f.Owner == side)
         + (s.Sortie?.Reinforce is { } sent ? Enumerable.Range(0, sent.Length).Count(i => sent[i].Side == side && !s.Reinforced.Contains(i)) : 0);
 

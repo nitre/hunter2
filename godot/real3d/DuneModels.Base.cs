@@ -3,17 +3,17 @@ namespace Hunter;
 /// <summary>ENHANCEMENT, NOT THE ORIGINAL - THE COMMAND GAME'S BUILDINGS (rules Structures). Ours, in Hunter's boxy style, not
 /// measured from Dune II's pictures: each is made to be told from the others from above. A model's x and z are twice the
 /// world's, so a building of 2 x 2 squares (1024 a side) is drawn 1840 across, a little inside its squares; 3 x 2 is 2900
-/// by 1840; the turrets, one square, 800. The rules keep the stores' box for all of them.</summary>
+/// by 1840, 3 x 3 2900 each way; the turrets, one square, 800. The rules keep the stores' box for all of them.</summary>
 public static partial class DuneModels
 {
     /// <summary>The buildings, in the order they follow the knocker in Own (rules ExtraKinds.OwnIndex).</summary>
-    static readonly string[] BaseNames = ["yard", "windtrap", "silo", "barracks", "lightfactory", "heavyfactory", "hitech", "turret", "rocketturret", "outpost", "wall", "repair"];
+    static readonly string[] BaseNames = ["yard", "windtrap", "silo", "barracks", "lightfactory", "heavyfactory", "hitech", "turret", "rocketturret", "outpost", "wall", "repair", "palace"];
 
     static Shape? BaseShape(string name, Colours c) => name switch
     {
         "yard" => YardShape(c), "windtrap" => WindtrapShape(c), "silo" => SiloShape(c), "barracks" => BarracksShape(c),
         "lightfactory" => LightFactoryShape(c), "heavyfactory" => HeavyFactoryShape(c), "hitech" => HiTechShape(c),
-        "turret" => TurretShape(c), "rocketturret" => RocketTurretShape(c), "outpost" => OutpostShape(c), "wall" => WallShape(c), "repair" => RepairShape(c), _ => null,
+        "turret" => TurretShape(c), "rocketturret" => RocketTurretShape(c), "outpost" => OutpostShape(c), "wall" => WallShape(c), "repair" => RepairShape(c), "palace" => PalaceShape(c), _ => null,
     };
 
     /// <summary>THE REPAIR BAY: a long apron with an open bay in its middle - two side walls and a roof beam across them - a
@@ -29,6 +29,22 @@ public static partial class DuneModels
         s.Box(-1260, -700, 340, 400, -560, 560, c.Light, c.Side, bottom: c.Dark);
         s.Drum(980, 420, [(60, 40), (50, 620)], 6, c.Metal, c.Dark, bottom: c.Dark);
         s.Box(120, 1020, 580, 640, 380, 460, c.Light, c.Metal, bottom: c.Dark);
+        return s;
+    }
+
+    /// <summary>THE PALACE: a high square keep stepped up to a dome, a round tower at each corner and a gate to the front.</summary>
+    static Shape PalaceShape(Colours c)
+    {
+        var s = new Shape(c.Under);
+        s.Box(-1450, 1450, 0, 60, -1450, 1450, c.Dark, c.Deep, bottom: c.Dark);
+        s.Box(-1040, 1040, 60, 480, -1040, 1040, c.Side, c.Deep, bottom: c.Dark);
+        s.Box(-760, 760, 480, 760, -760, 760, H(c.Top), c.Side, bottom: c.Dark);
+        s.Drum(0, 0, [(560, 760), (520, 900), (380, 1040), (160, 1120)], 8, c.Light, c.Top, bottom: c.Dark);
+        foreach (var x in new[] { -1100, 1100 })
+            foreach (var z in new[] { -1100, 1100 })
+                s.Drum(x, z, [(260, 60), (230, 760), (280, 800), (60, 980)], 8, c.Metal, H(c.Top), bottom: c.Dark);
+        s.Box(-260, 260, 60, 400, -1260, -1040, c.Light, c.Side, bottom: c.Dark);
+        s.Box(-150, 150, 60, 300, -1280, -1260, c.Dark, c.Dark, bottom: c.Dark);
         return s;
     }
 

@@ -200,7 +200,7 @@ public sealed class WorldState
     public byte[] SpiceOn = [];
     /// <summary>The command game's ground the player has uncovered, by square as SpiceOn (Shots.Uncover). Empty in every other game.</summary>
     public bool[] Uncovered = [];
-    public int StructureClock;
+    public int StructureClock, PalaceClock;
     /// <summary>Passes to the sides' next house tick and next power bill (Structures.House), and the player's credits kept
     /// with no storage for them: the mission's starting credits, till his storage passes them (Dune II's
     /// g_playerCreditsNoSilo).</summary>

@@ -16,6 +16,6 @@ public static class UnitSize
     [
         (ExtraKinds.Bruiser, 3.04f), (ExtraKinds.Lobber, 3.39f), (ExtraKinds.Mauler, 2.61f), (ExtraKinds.Rocketeer, 3.20f),
         (ExtraKinds.Tripod, 3.76f), (ExtraKinds.Runner, 3.58f), (ExtraKinds.Harvester, 3.45f), (ExtraKinds.Builder, 3.49f),
-        (ExtraKinds.Rifleman, 3.4f), (ExtraKinds.BazookaMan, 3.4f), (ExtraKinds.Wing, 2.39f), (ExtraKinds.Flapper, 2.86f),
+        (ExtraKinds.Rifleman, 3.4f), (ExtraKinds.BazookaMan, 3.4f), (ExtraKinds.Saboteur, 3.4f), (ExtraKinds.Wing, 2.39f), (ExtraKinds.Flapper, 2.86f),
     ];
 }

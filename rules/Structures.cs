@@ -22,7 +22,7 @@ namespace Hunter.Rules;
 /// list here (WorldState.Structures) beside them, matched by type and place. Not saved yet.</summary>
 public static class Structures
 {
-    public enum Kind { Slab, Slab4, Yard, Windtrap, Refinery, Silo, Barracks, LightFactory, HeavyFactory, HiTech, Turret, RocketTurret, Outpost, Wall, Repair }
+    public enum Kind { Slab, Slab4, Yard, Windtrap, Refinery, Silo, Barracks, LightFactory, HeavyFactory, HiTech, Turret, RocketTurret, Outpost, Wall, Repair, Palace }
 
     /// <summary>One building's row of the table. Power: what it uses (a windtrap: -100). Builds: the unit types it makes.</summary>
     public readonly record struct Info(string Name, int Type, int HitPoints, int Cost, int Time, int Power, int Storage, int W, int H, Kind[] Needs, int[] Builds);
@@ -47,13 +47,16 @@ public static class Structures
         // the repair bay, Dune II's repair facility (cost 700, hit points 200, power 20, by an outpost and a light factory;
         // 3 x 2 squares): the side's vehicles are mended in it (Mending)
         [Kind.Repair] = new("Repair Bay", ExtraKinds.RepairBay, 200, 700, 80, 20, 0, 3, 2, [Kind.Outpost, Kind.LightFactory], []),
+        // the palace, Dune II's (cost 999, hit points 1000, power 80; 3 x 3 squares), its weapon in Palace. OURS: there it needs
+        // a starport, which is not here: it needs what the starport does
+        [Kind.Palace] = new("Palace", ExtraKinds.Palace, 1000, 999, 130, 80, 0, 3, 3, [Kind.Refinery, Kind.Windtrap], []),
         [Kind.Turret] = new("Turret", ExtraKinds.Turret, 200, 125, 64, 10, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
         [Kind.RocketTurret] = new("Rocket Turret", ExtraKinds.RocketTurret, 200, 250, 96, 25, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
     };
 
     /// <summary>What the construction yard can be asked for, in the bar's order.</summary>
     public static readonly Kind[] Buildable = [Kind.Slab, Kind.Slab4, Kind.Windtrap, Kind.Refinery, Kind.Silo, Kind.Outpost, Kind.Barracks, Kind.LightFactory,
-        Kind.HeavyFactory, Kind.HiTech, Kind.Turret, Kind.RocketTurret, Kind.Wall, Kind.Repair];
+        Kind.HeavyFactory, Kind.HiTech, Kind.Turret, Kind.RocketTurret, Kind.Wall, Kind.Repair, Kind.Palace];
 
     /// <summary>What this side's yard can be asked for: Buildable, in a mission the player's only what the mission allows.</summary>
     public static Kind[] Offered(WorldState s, int side) =>
@@ -72,6 +75,7 @@ public static class Structures
     {
         ExtraKinds.Rifleman => (60, 32, 20),
         ExtraKinds.BazookaMan => (100, 56, 45),
+        ExtraKinds.Saboteur => (120, 48, 10),
         ExtraKinds.Harvester => (300, 64, 150),
         ExtraKinds.Bruiser => (300, 64, 200),
         ExtraKinds.Lobber => (600, 96, 300),
@@ -106,6 +110,7 @@ public static class Structures
         public bool Repairing;                    // it is being repaired: it builds nothing meanwhile (Mend)
         public Unloading.Cargo? Inside;           // a refinery: the harvester in it, and the one it is kept for (Unloading); a repair bay: the unit in it (Mending)
         public Orders.Order? Coming;
+        public int Charge;                        // a palace: seconds till its weapon is ready (Palace)
         public (Kind Kind, int Cx, int Cz)? Again;   // the computer's yard: the lost building it is making (Rival)
 
         public Info Info => Table[Kind];
@@ -362,6 +367,7 @@ public static class Structures
         if ((s.StructureClock += ticks) < TickPasses) return;
         s.StructureClock -= TickPasses;
         Shots.Look(s);
+        Palace.Pass(s);
         foreach (var b in s.Structures.ToArray())
         {
             // OURS: not its turrets and rocket turrets - mended, they came back faster than launchers could wear them down
