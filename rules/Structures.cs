@@ -45,7 +45,7 @@ public static class Structures
         // It is not counted at the game's end (End), and the computer never sends a wave at one while anything else stands.
         [Kind.Wall] = new("Wall", ExtraKinds.Wall, 50, 50, 40, 0, 0, 1, 1, [Kind.Outpost], []),
         // the repair bay, Dune II's repair facility (cost 700, hit points 200, power 20, by an outpost and a light factory;
-        // 3 x 2 squares): the side's machines standing by it are mended (Repairs)
+        // 3 x 2 squares): the side's vehicles are mended in it (Mending)
         [Kind.Repair] = new("Repair Bay", ExtraKinds.RepairBay, 200, 700, 80, 20, 0, 3, 2, [Kind.Outpost, Kind.LightFactory], []),
         [Kind.Turret] = new("Turret", ExtraKinds.Turret, 200, 125, 64, 10, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
         [Kind.RocketTurret] = new("Rocket Turret", ExtraKinds.RocketTurret, 200, 250, 96, 25, 0, 1, 1, [Kind.Outpost, Kind.Windtrap], []),
@@ -103,7 +103,7 @@ public static class Structures
         public bool Ready;                        // the yard's building is done and waits to be placed
         public int Cool;                          // a turret: passes till it may fire again
         public bool Repairing;                    // it is being repaired: it builds nothing meanwhile (Mend)
-        public Unloading.Cargo? Inside;           // a refinery: the harvester in it, and the one it is kept for (Unloading)
+        public Unloading.Cargo? Inside;           // a refinery: the harvester in it, and the one it is kept for (Unloading); a repair bay: the unit in it (Mending)
         public Orders.Order? Coming;
         public (Kind Kind, int Cx, int Cz)? Again;   // the computer's yard: the lost building it is making (Rival)
 
@@ -244,25 +244,6 @@ public static class Structures
         return "The MCV needs open rock to set up";
     }
 
-    public const int RepairStep = 4;                                         // a machine by a repair bay gains this a building step, a credit each
-
-    /// <summary>The repair bays, each building step (OURS; Dune II's units drive in and are held): every machine of the
-    /// side's on a square next to a bay, under its unit's own hit points, gains RepairStep for one credit.
-    /// No credit, no repair. Men are not mended.</summary>
-    static void Repairs(WorldState s)
-    {
-        foreach (var bay in s.Structures.Where(b => b.Kind == Kind.Repair))
-            foreach (var u in Orders.Units(s, bay.Side))
-            {
-                if (ExtraKinds.IsOnFoot(u.Type) || !Squares.By(bay, u.X >> 9, u.Z >> 9)) continue;
-                var bank = s.PlayerAt(bay.Side);
-                int full = Unit(u.Type).HitPoints, now = Orders.HitPointsOf(s, u);
-                if (now <= 0 || now >= full || bank.SpiceBank < 1) continue;
-                bank.SpiceBank--;
-                Orders.Hurt(s, u, -Math.Min(RepairStep, full - now));
-            }
-    }
-
     /// <summary>The valid squares for this kind nearest the side's yard, in rings.</summary>
     static (int Cx, int Cz)? Near(WorldState s, int side, Kind kind)
     {
@@ -385,6 +366,7 @@ public static class Structures
             // the computer mends what is under half its hit points, while it has any credits (structure.c GameLoop_Structure)
             if (b.Side != 0 && s.RivalAwake && !b.Repairing && b.Kind is not (Kind.Wall or Kind.Turret or Kind.RocketTurret) && s.PlayerAt(b.Side).SpiceBank != 0 && HitPoints(s, b) < b.Info.HitPoints / 2) b.Repairing = true;
             if (b.Repairing) { Mend(s, b); continue; }
+            if (b.Kind == Kind.Repair) { Mending.Step(s, b); continue; }
             if (!b.Building || b.Ready) continue;
             if (!b.Structure && b.CountDown == 0) { Out(s, b); continue; }   // the unit is done and waits for a square to come out on
             var (cost, time) = b.Structure ? (Table[b.Next].Cost, Table[b.Next].Time) : (Unit(b.Item).Cost, Unit(b.Item).Time);
@@ -412,7 +394,6 @@ public static class Structures
             else Out(s, b);
         }
         for (var side = 0; side < s.Sides; side++) EnsureHarvester(s, side);
-        Repairs(s);
         House(s);
         End(s);
         Turrets(s);

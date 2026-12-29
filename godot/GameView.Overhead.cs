@@ -310,7 +310,8 @@ public partial class GameView
     }
 
     /// <summary>A right click on the view: the picked machines are sent. On a foe: the armed ones attack it. Else to the
-    /// ground there - a harvester to work the specimens there, home when it is by its refinery; an armed one to guard there;
+    /// ground there - a vehicle into the repair bay there (Mending); a harvester to work the specimens there, home when it is
+    /// by its refinery; an armed one to guard there;
     /// anything else just to go there; each but the harvesters to its own place round the point - in the command game a
     /// square each (Squares.Places).</summary>
     string OverheadOrder(double gx, double gy)
@@ -328,7 +329,8 @@ public partial class GameView
             ? Structures.Of(s, 0).Any(b => b.Kind == Structures.Kind.Refinery && OverOff(x, z, b.X, b.Z) <= Refinery.Radius)
             : OverOff(x, z, rx, rz) <= Refinery.Radius;
         var field = !home && Orders.SpecimenNear(s, x, z, 1500);
-        bool There(int type) => foe is null && !(type == ExtraKinds.Harvester && (home || field));   // sent to the ground itself
+        bool Bay(int type) => s.Commander && foe is null && Mending.At(s, 0, type, x >> 9, z >> 9) is not null;   // sent into the repair bay
+        bool There(int type) => foe is null && !Bay(type) && !(type == ExtraKinds.Harvester && (home || field));   // sent to the ground itself
         var squares = s.Commander ? Squares.Places(s, x, z, [.. picked.Where(sel => There(sel.Type)).Select(sel => (sel.X, sel.Z))]) : null;
         foreach (var sel in picked)
         {
@@ -338,6 +340,7 @@ public partial class GameView
                 if (!Orders.Armed(sel.Type)) continue;                       // the others stay as they are
                 kind = Orders.Kind.Attack;
             }
+            else if (Bay(sel.Type)) kind = Orders.Kind.Move;
             else if (!There(sel.Type)) kind = home ? Orders.Kind.Home : Orders.Kind.Harvest;
             else
             {
@@ -350,7 +353,7 @@ public partial class GameView
                 }
             }
             if (Orders.Give(s, sel.Type, sel.X, sel.Z, 0, kind, tx, tz, foe) is { } why) { said.Add(why); continue; }
-            said.Add(kind switch { Orders.Kind.Harvest => "harvest there", Orders.Kind.Home => "home", Orders.Kind.Guard => "guard there", Orders.Kind.Attack => "attack", _ => "go there" });
+            said.Add(Bay(sel.Type) ? "to the repair bay" : kind switch { Orders.Kind.Harvest => "harvest there", Orders.Kind.Home => "home", Orders.Kind.Guard => "guard there", Orders.Kind.Attack => "attack", _ => "go there" });
         }
         return overSaid = said.Count == 0 ? "none of them has a gun" : string.Join(", ", said.Distinct());
     }
@@ -501,6 +504,8 @@ public partial class GameView
                 string[] keys = ["1", "2", "3", "4", "5", "6", "7", "8", "9", "0", "-", "="];
                 if (!s.Commander) o.Bar.Add((shown.Info.Name.ToUpperInvariant(), true));
                 for (var i = 0; i < list.Count && i < keys.Length; i++) o.Bar.Add(($"{keys[i]} {list[i].Name} {list[i].Cost}", list[i].Can));
+                if (shown is { Kind: Structures.Kind.Repair, Inside: { } inside })
+                    making = $"Repairing the {ExtraKinds.Name(inside.Order.Type)}: {100 - 100 * inside.CountDown / inside.Whole}%";
                 if (shown.Building)
                 {
                     var (name, time) = shown.Structure ? (Structures.Table[shown.Next].Name, Structures.Table[shown.Next].Time) : (ExtraKinds.Name(shown.Item) ?? "machine", Structures.Unit(shown.Item).Time);

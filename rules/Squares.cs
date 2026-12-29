@@ -9,11 +9,11 @@ namespace Hunter.Rules;
 ///   going onto. It turns to a new way standing.
 /// - WHERE IT MAY GO: onto any square without a unit, a building or a mountain, across a corner too. A tracked unit or a
 ///   harvester also goes onto the square of the other side's man, and kills him on getting there. The step onto any square
-///   of the refinery it was sent to takes a harvester into it.
+///   of the refinery it was sent to takes a harvester into it, and of its repair bay a vehicle.
 /// - ITS WAY is asked for Steps squares at a time. A square of it taken meanwhile: it asks again a little later, longer
 ///   each time. No way over the ground at all: what it was going for is dropped.
 /// - SENT TO A PLACE it ends on the free square nearest there. Several sent together: a square each (Places).
-/// - SET DOWN - a new unit by its factory, a harvester out of its refinery, what the wing carries, an arrival - it is
+/// - SET DOWN - a new unit by its factory, a unit out of its refinery or repair bay, what the wing carries, an arrival - it is
 ///   always on the middle of a free square (Beside, Nearest).
 /// - THE BOARD is which squares are held: filled once a pass from the units, the steps under way and the buildings. A step
 ///   that begins is marked on it at once, so no two units take one square in the same pass.
@@ -39,7 +39,7 @@ public static class Squares
         public (int X, int Z) From, To;                                      // squares
         public double Done, Length, Over;                                    // Over: how much further it could have gone in the pass it got there
         public bool Going, Fresh;                                            // under way; got there in the last pass
-        public Structures.Built? Into;                                       // the refinery it drives into
+        public Structures.Built? Into;                                       // the refinery or repair bay it drives into
     }
 
     /// <summary>Which squares are held, and the ground they are of.</summary>
@@ -174,10 +174,10 @@ public static class Squares
         return known > 0;
     }
 
-    /// <summary>This refinery stands, is empty and has a square there.</summary>
+    /// <summary>This refinery or repair bay stands, is empty and has a square there.</summary>
     static bool Takes(WorldState s, Structures.Built r, int cx, int cz) => s.Structures.Contains(r) && r.Inside is null && r.Covers(cx, cz);
 
-    /// <summary>Once a pass, before anything is decided: every step's unit found again, what got to its refinery taken in, and
+    /// <summary>Once a pass, before anything is decided: every step's unit found again, what got to its building taken in, and
     /// the board filled. A unit that does not stand as the rule has it - put on the map off a middle, on another's square, on
     /// a building's or on closed ground - goes to the free square nearest.</summary>
     public static void Pass(WorldState s)
@@ -532,7 +532,7 @@ public static class Squares
             var name = $"{ExtraKinds.Name(u.Type)} of side {u.Side} at {u.X},{u.Z}";
             if (u.X != Mid(cx) || u.Z != Mid(cz)) faults.Add($"{name}: off its middle");
             if ((s.Board.Holds[At(cx, cz)] & Closed) != 0) faults.Add($"{name}: on closed ground");
-            if ((s.Board.Holds[At(cx, cz)] & Building) != 0 && !(u.Order is { Dock: { } dock } && dock.Covers(cx, cz))) faults.Add($"{name}: on a building");
+            if ((s.Board.Holds[At(cx, cz)] & Building) != 0 && !(u.Order is { Dock: { } dock } && dock.Covers(cx, cz)) && !s.Bodies.Values.Any(w => w.Fresh && w.Into is { } home && home.Covers(cx, cz))) faults.Add($"{name}: on a building");
             Hold((cx, cz), u.Type, u.Side, false);
         }
         return faults;

@@ -286,7 +286,7 @@ public sealed record Mission(string Name, int Seed, (int C, int R) Mine, (int C,
             RivalForce: [ExtraKinds.Mauler, ExtraKinds.Bruiser, ExtraKinds.Tripod, ExtraKinds.BazookaMan, ExtraKinds.BazookaMan],
             Reinforce: [(1, ExtraKinds.BazookaMan, 12), (1, ExtraKinds.Lobber, 12), (1, ExtraKinds.BazookaMan, 14), (1, ExtraKinds.Mauler, 14), (1, ExtraKinds.Rocketeer, 21), (1, ExtraKinds.BazookaMan, 30), (1, ExtraKinds.BazookaMan, 30), (1, ExtraKinds.BazookaMan, 30), (1, ExtraKinds.BazookaMan, 30), (0, ExtraKinds.Lobber, 13), (0, ExtraKinds.Rocketeer, 13), (0, ExtraKinds.Rifleman, 22), (0, ExtraKinds.Lobber, 22)],
             Brief: ["THE SECOND BASE", "An MCV is a yard on tracks: send it to open", "rock and it sets up where it stops. A repair",
-                "bay mends the machines parked beside it, a", "credit a step. Break their base. Any key."]),
+                "bay mends one vehicle at a time: send it in.", "Break their base. Any key."]),
     ];
 
     /// <summary>Mission n (1 the first), the levels of the game data numbered on from the last here; null: none, the sand

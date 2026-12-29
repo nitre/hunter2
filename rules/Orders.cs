@@ -338,7 +338,8 @@ public static class Orders
     }
 
     /// <summary>THE COMMAND GAME: one pass of an order to go to a place, to harvest or to go home, from square to square
-    /// (Squares). A harvest is Dune II's script (UNIT.EMC $02EF): to where it was sent; there it takes a level of the spice
+    /// (Squares). One sent onto its side's repair bay goes in, when that is empty (Mending). A harvest is Dune II's script
+    /// (UNIT.EMC $02EF): to where it was sent; there it takes a level of the spice
     /// it stands on, then one of the nearest within 3 squares (Spice.Search), and so on. None that near: a harvester that is
     /// not the player's looks 20 squares round, then 40, then 60; still none, it goes home with what it has or, empty,
     /// stops. Full, into a refinery kept for it (Unloading).</summary>
@@ -348,7 +349,10 @@ public static class Orders
         int x = e.UW(0x4A), z = e.UW(0x4E);
         if (o.Kind == Kind.Move)
         {
-            switch (Squares.Go(s, e, o, ticks, Squares.Goal.Near, (o.X, o.Z)))
+            var bay = Mending.At(s, o.Owner, o.Type, o.X >> 9, o.Z >> 9);
+            var goes = bay is not null && Mending.Open(s, bay);
+            switch (bay is not null && !goes && Squares.By(bay, x >> 9, z >> 9) ? Went.There   // beside a taken bay it stops
+                : Squares.Go(s, e, o, ticks, goes ? Squares.Goal.Into : Squares.Goal.Near, (o.X, o.Z), at: goes ? bay : null))
             {
                 case Went.NoWay: Tell(s, o, $"Your {name} finds no way there"); return false;
                 case Went.Going: return true;

@@ -23,18 +23,19 @@ public static class Unloading
     public const int Again = 60 * Structures.TickPasses / 30;                // 60 game ticks: looked at again
     public const int SpiceWithin = 10;                                       // squares
 
-    /// <summary>A harvester in a refinery: its order, and what its record held.</summary>
+    /// <summary>A harvester in a refinery, or a unit in a repair bay (Mending): its order, and what its record held.</summary>
     public sealed class Cargo
     {
         public required Orders.Order Order;
         public int Load, Brought, HitPoints, Fuel, Rounds;
         public double Clock;                                                 // passes to the next step
+        public int CountDown, Whole;                                         // a repair bay: how much is still to do, and was (Mending)
     }
 
     /// <summary>This side has the harvesters it is always given: one, and in a level one for each of its houses with a refinery
-    /// (Level.Harvesters), as far as it has refineries standing. Those inside a refinery count.</summary>
+    /// (Level.Harvesters), as far as it has refineries standing. Those inside a building count.</summary>
     public static bool HasHarvester(WorldState s, int side) =>
-        Structures.Of(s, side).Count(b => b.Inside is not null) + Orders.Units(s, side).Count(u => u.Type == ExtraKinds.Harvester)
+        Structures.Of(s, side).Count(b => b.Inside?.Order.Type == ExtraKinds.Harvester) + Orders.Units(s, side).Count(u => u.Type == ExtraKinds.Harvester)
             >= (s.Sortie?.Level is { } level ? Math.Max(1, Math.Min(level.Harvesters[side], Structures.Of(s, side).Count(b => b.Kind == Structures.Kind.Refinery))) : 1);
 
     /// <summary>The harvester whose way to this refinery still holds.</summary>
@@ -55,10 +56,11 @@ public static class Unloading
         return o.Dock;
     }
 
-    /// <summary>It drives in: its record leaves the map, its order with it.</summary>
+    /// <summary>It drives in, to a refinery or a repair bay: its record leaves the map, its order with it.</summary>
     public static void Enter(WorldState s, Structures.Built b, Entity e, Orders.Order o)
     {
         b.Inside = new Cargo { Order = o, Load = e.Load, Brought = e.Load, HitPoints = e.W(0x2A), Fuel = e.B[0x34], Rounds = e.B[0x33], Clock = Every };
+        if (b.Kind == Structures.Kind.Repair) Mending.Begin(b.Inside);
         (b.Coming, o.Dock) = (null, null);
         if (e.Flag(2)) s.Channels.Set(1, e.W(0x98), 0);                      // its sound stops, as when a record goes back to the map (Objects.WriteBack)
         e.B[0] = 0;
@@ -70,7 +72,7 @@ public static class Unloading
     {
         foreach (var b in s.Structures)
         {
-            if (b.Inside is not { } c || (c.Clock -= ticks) > 0) continue;
+            if (b.Kind != Structures.Kind.Refinery || b.Inside is not { } c || (c.Clock -= ticks) > 0) continue;
             if (c.Load <= 0)
             {
                 if (PutOut(s, b, c)) b.Inside = null;
@@ -83,38 +85,47 @@ public static class Unloading
             bank.SpiceBank = Math.Min(Refinery.MaxBank, bank.SpiceBank + step * pay);   // (what is over the storage goes at the side's next house tick, Structures.House)
             c.Load -= step;
             c.Clock += Every;
-            if (c.Load == 0) Refinery.Say(s, $"{c.Brought} {Refinery.Stuff} processed: {bank.SpiceBank} credits", b.Side);
+            if (c.Load == 0) Refinery.Say(s, $"{c.Brought} spice processed: {bank.SpiceBank} credits", b.Side);
         }
     }
 
-    /// <summary>The refinery is gone, and what was inside with it.</summary>
+    /// <summary>The building is gone, and what was inside with it.</summary>
     public static void Lost(WorldState s, Structures.Built b)
     {
-        if (b.Inside is null) return;
+        if (b.Inside is not { } c) return;
         b.Inside = null;
-        Refinery.Say(s, "The harvester inside is lost", b.Side);
+        Refinery.Say(s, $"The {ExtraKinds.Name(c.Order.Type)} inside is lost", b.Side);
     }
 
     /// <summary>The spice by a building, looked for SpiceWithin squares round its north-west square.</summary>
     internal static (int X, int Z)? SpiceBy(WorldState s, Structures.Built b) => Spice.Search(s, b.Cx, b.Cz + b.Info.H - 1, SpiceWithin);
 
-    /// <summary>It comes out empty and harvests again: from where it stands - or, flown home from a field with spice still by
+    /// <summary>What was inside, put on a free square by the building: the one nearest toward, or any. Null: no room beside it,
+    /// or no free slot for its record.</summary>
+    internal static Entity? SetDown(WorldState s, Structures.Built b, Cargo c, (int X, int Z)? toward)
+    {
+        if (Squares.Beside(s, b, toward) is not var (x, z)) return null;
+        var facing = (byte)((int)Math.Round(Math.Atan2(x - b.X, z - b.Z) * 128 / Math.PI) & 0xE0);   // one of eight ways, as there
+        var rec = Spice.Record(c.Order.Type, x, s.Ground.Height((ushort)x, (ushort)z), z, c.HitPoints, c.Fuel, facing);
+        rec[0x0E] = (byte)c.Rounds;
+        rec[0x0F] = (byte)(c.Load | b.Side << 7);
+        if (StartState.SpawnRecord(s, rec, 0) is not { } e) return null;
+        Squares.Changed(s);
+        return e;
+    }
+
+    /// <summary>A harvester comes out and harvests again: from where it stands - or, flown home from a field with spice still by
     /// it, with a wing to take it, back at that field. False: no room beside the refinery, or no free slot for its record.</summary>
-    static bool PutOut(WorldState s, Structures.Built b, Cargo c)
+    internal static bool PutOut(WorldState s, Structures.Built b, Cargo c)
     {
         var o = c.Order;
-        if (Squares.Beside(s, b, SpiceBy(s, b) ?? (o.X, o.Z)) is not var (x, z)) return false;
-        var facing = (byte)((int)Math.Round(Math.Atan2(x - b.X, z - b.Z) * 128 / Math.PI) & 0xE0);   // one of eight ways, as there
-        var rec = Spice.Record(ExtraKinds.Harvester, x, s.Ground.Height((ushort)x, (ushort)z), z, c.HitPoints, c.Fuel, facing);
-        rec[0x0E] = (byte)c.Rounds;
-        rec[0x0F] = (byte)(b.Side << 7);
-        if (StartState.SpawnRecord(s, rec, 0) is not { } e) return false;
+        if (SetDown(s, b, c, SpiceBy(s, b) ?? (o.X, o.Z)) is not { } e) return false;
+        int x = e.UW(0x4A), z = e.UW(0x4E);
         (o.X, o.Z) = o.Field is var (fx, fz) && s.Wings[o.Owner] is not null ? (fx, fz) : (x, z);
         (o.Kind, o.Doing, o.There, o.LastX, o.LastZ) = (Orders.Kind.Harvest, Orders.Doing.Going, false, x, z);
         (o.Park, o.Field, o.Flower, o.Lift, o.Way, o.Round, o.Flown, o.Wait) = (null, null, null, null, null, null, false, 0);
         o.Skip.Clear();
         s.Orders[e] = o;
-        Squares.Changed(s);
         return true;
     }
 }
