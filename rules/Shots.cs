@@ -193,11 +193,17 @@ public static class Shots
     public const int ShellBlast = 0x65, BigBlast = 0x66;
 
     /// <summary>A blast's picture at a place: one of Hunter's own blast records ($61 to $66), which ends by itself, with the bit
-    /// that lets nothing touch it (21) - Hunter's blasts hurt what they touch, and the hurt here is Explode's alone.</summary>
+    /// that lets nothing touch it (21) - Hunter's blasts hurt what they touch, and the hurt here is Explode's alone. It takes
+    /// the LAST free slot, not the first: the first would move every later record to another slot, and with the order the
+    /// records are stepped in the game's course (mission eight ended 16000 passes earlier).</summary>
     internal static void Picture(WorldState s, int x, int z, int type)
     {
         if (type == 0 || s.Players == 1 && !s.Entities.All[0].Alive) return;
-        if (StartState.SpawnInFreeSlot(s, x, s.Ground.Height((ushort)x, (ushort)z) + 20, z, type, 0, 0) is { } e) e.SetL(6, e.Flags | 1 << 21);
+        var all = s.Entities.All;
+        var slot = Array.FindLastIndex(all, s.Entities.Spawnable - 1, s.Entities.Spawnable - s.Players, e => !e.Alive);
+        if (slot < 0) return;
+        StartState.Construct(s, slot, x, s.Ground.Height((ushort)x, (ushort)z) + 20, z, type, 0, 0);
+        all[slot].SetL(6, all[slot].Flags | 1 << 21);
     }
 
     /// <summary>A shot goes off at (x, z) (Map_MakeExplosion). reach: the units it reaches, in sixteenths of a square. blast: the
