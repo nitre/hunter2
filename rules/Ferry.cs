@@ -2,12 +2,13 @@ namespace Hunter.Rules;
 
 /// <summary>ENHANCEMENT, NOT THE ORIGINAL (Wormie): THE WING, a flying crane that carries harvesters as Dune II's carryall
 /// does - out to the field and home, so a harvester is on the open sand only while it gathers.
-/// - ONE A PLAYER, OURS: it comes with the first harvester he sends to harvest, by his refinery, and then waits in the
-///   air where it last set one down. (Dune II's is built at the high-tech factory for 800.)
+/// - IN THE GAMES WITH A SOLDIER one a player, OURS: it comes with the first harvester he sends to harvest, by his refinery.
+///   THE COMMAND GAME's are built at the hi-tech factory for 800, as many as a side likes (WorldState.Wings). Each waits in
+///   the air where it last set one down.
 /// - THE LIFT: a harvester on a harvest order whose next leg (to a specimen, or home) is longer than Far stands and asks
 ///   for it (Wanted). The wing flies to it (Pace a blank: Dune II's carryall goes 200 to the harvester's 20, ten times
 ///   ours' 3.03), comes down over it, takes it up, carries it to where it was going and sets it down. Asked by several,
-///   it takes them one at a time. With no wing in the world a harvester drives.
+///   it takes the nearest that no other wing is on its way to, one at a time. With no wing in the world a harvester drives.
 /// - A NEW ORDER, OR NONE, FOR WHAT IT CARRIES: it sets the harvester down where it is (over the sea: where it was
 ///   taking it), and the new order goes on from there.
 /// - IN THE AIR neither is anything's prey or touch: the wing and what it carries are held out of the game's own movement
@@ -56,7 +57,7 @@ public static class Ferry
     public static bool Wanted(WorldState s, Entity e, Orders.Order o, (int X, int Z) dest)
     {
         if (o.Carried) return true;
-        if (s.Wings[o.Owner] is not { E: { Alive: true } } || Off(e.UW(0x4A), e.UW(0x4E), dest.X, dest.Z) <= Far) { o.Lift = null; return false; }
+        if (!s.Wings.Any(w => w.Owner == o.Owner && w.E is { Alive: true }) || Off(e.UW(0x4A), e.UW(0x4E), dest.X, dest.Z) <= Far) { o.Lift = null; return false; }
         o.Lift = s.Commander ? (Squares.Mid(dest.X >> 9), Squares.Mid(dest.Z >> 9)) : dest;
         e.SetW(0x3E, 0); e.B[0x18] = 0;
         return true;
@@ -68,14 +69,14 @@ public static class Ferry
     {
         s.FerryHeld.Clear();
         foreach (var (_, o) in live)
-            if (o.Kind == Orders.Kind.Harvest && s.Wings[o.Owner] is null && !s.Commander)   // (the command game's wing is built at the hi-tech factory)
+            if (o.Kind == Orders.Kind.Harvest && !s.Wings.Any(w => w.Owner == o.Owner) && !s.Commander)   // (the command game's wing is built at the hi-tech factory)
             {
                 var (rx, rz) = Refinery.Spot(s, s.Sides > 1 ? o.Owner : 0);
-                s.Wings[o.Owner] = new Wing { Owner = o.Owner, X = rx + 350, Z = rz + 350, Y = Ground(s, rx + 350, rz + 350) + High };
+                s.Wings.Add(new Wing { Owner = o.Owner, X = rx + 350, Z = rz + 350, Y = Ground(s, rx + 350, rz + 350) + High });
             }
-        foreach (var w in s.Wings)
-            if (w is { Trip: not null }) Airlift.Fly(s, w, ticks, live);
-            else if (w is not null) Fly(s, w, ticks, live);
+        foreach (var w in s.Wings.ToArray())
+            if (w.Trip is not null) Airlift.Fly(s, w, ticks, live);
+            else Fly(s, w, ticks, live);
         foreach (var w in s.Visitors.ToArray())
             if (!Airlift.Fly(s, w, ticks, live)) s.Visitors.Remove(w);
     }
@@ -133,7 +134,8 @@ public static class Ferry
         }
         else if (w.Job is { } fetching && (Of(fetching) is null || fetching.Lift is null))   // on its way to one that no longer asks
             (w.Job, w.Doing) = (null, Doing.Idle);
-        if (w.Doing == Doing.Idle && w.Held is null && live.FirstOrDefault(p => p.O.Owner == w.Owner && p.O.Lift is not null && !p.O.Carried).O is { } next)
+        if (w.Doing == Doing.Idle && w.Held is null && live.Where(p => p.O.Owner == w.Owner && p.O.Lift is not null && !p.O.Carried && !s.Wings.Any(other => other != w && other.Job == p.O))   // (no other is on its way to it)
+                .OrderBy(p => Off(p.E.UW(0x4A), p.E.UW(0x4E), w.X, w.Z)).FirstOrDefault().O is { } next)
             (w.Job, w.Doing) = (next, Doing.ToPick);
         var target = w.Held is null && w.Job is { } asked ? Of(asked) : null;
 

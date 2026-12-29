@@ -618,7 +618,7 @@ public partial class GameView
             case "order": return OverheadOrder(D(2), D(3));
             case "units":
                 return string.Join("\n", Orders.Units(s).Select(u => $"{(s.Commander ? u.Side == 0 ? "mine " : "theirs " : "")}{ExtraKinds.Name(u.Type)} {u.X},{u.Z} load {u.Load}{(u.Order is { } o ? $" {o.Kind} {o.Doing} to {o.X},{o.Z}{(o.Firing ? " firing" : "")}" : "")} pixel {(OverheadPixel(u.X, u.Z) is { } q ? $"{q.X:F0},{q.Y:F0}" : "-")}")
-                    .Concat(s.Wings.OfType<Ferry.Wing>().Concat(s.Visitors).Select(w => $"{(w.Owner == 0 ? "mine " : "theirs ")}carryall {(int)w.X},{(int)w.Z} {(w.Trip is { } t ? $"{t.Step} with {t.Load.Count}" : w.Doing)}"))
+                    .Concat(s.Wings.Concat(s.Visitors).Select(w => $"{(w.Owner == 0 ? "mine " : "theirs ")}carryall {(int)w.X},{(int)w.Z} {(w.Trip is { } t ? $"{t.Step} with {t.Load.Count}" : w.Doing)}"))
                     .Concat(s.Flappers.Select(f => $"{(f.Owner == 0 ? "mine " : "theirs ")}flapper {(int)f.X},{(int)f.Z} {f.Doing} hit points {f.Hp}")));
             case "picked": return string.Join("\n", OverheadPicked().Select(k => $"{ExtraKinds.Name(k.Type)} {k.X},{k.Z}{(k.Order is { } o ? $" {o.Kind}" : "")}"));
             case "foes": return string.Join("\n", Orders.Foes(s, 0).Select(f => $"{(f.Worm ? "worm" : $"type {f.Type:X2}")} {f.X},{f.Z} pixel {(OverheadPixel(f.X, f.Z) is { } q ? $"{q.X:F0},{q.Y:F0}" : "-")}"));

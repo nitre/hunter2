@@ -9,8 +9,8 @@ namespace Hunter.Rules;
 ///   player's base: a free square within 7.5 of his first building. There they are set down one to a square, the last of
 ///   the list first.
 /// - A NEW HARVESTER (Bring), for a side with a refinery and none, comes on one of its own straight into the refinery.
-/// - A HURT GUARD (Call): a vehicle on guard with under half its hit points calls its side's carryall, when that has nothing
-///   to do and a repair bay is free. Till it comes the guard goes on as before. It is taken to the nearest free bay. A new
+/// - A HURT GUARD (Call): a vehicle on guard with under half its hit points calls the nearest of its side's carryalls that has
+///   nothing to do, when a repair bay is free. Till it comes the guard goes on as before. It is taken to the nearest free bay. A new
 ///   order, or no bay free any more, sends the carryall back to waiting. Without a carryall it stays where it is.
 /// - CLOSED IN (Fetch): with no free square beside its refinery or bay a unit is taken out by the side's carryall, or when
 ///   that is busy or there is none by one that comes for it. A harvester goes to the field it was flown home from, the
@@ -40,10 +40,10 @@ public static class Airlift
         public Entity? Hung;                      // the picture of what hangs under it (no kind word, as the carryall's own record)
     }
 
-    static IEnumerable<Ferry.Wing> Flying(WorldState s) => s.Wings.OfType<Ferry.Wing>().Concat(s.Visitors).Where(w => w.Trip is not null);
+    static IEnumerable<Ferry.Wing> Flying(WorldState s) => s.Wings.Concat(s.Visitors).Where(w => w.Trip is not null);
 
     /// <summary>A carryall is out on one of these jobs.</summary>
-    public static bool Any(WorldState s) => s.Visitors.Count > 0 || s.Wings.Any(w => w?.Trip is not null);
+    public static bool Any(WorldState s) => s.Visitors.Count > 0 || s.Wings.Any(w => w.Trip is not null);
 
     /// <summary>The units a side has in the air on these jobs.</summary>
     public static IEnumerable<Unloading.Cargo> Aloft(WorldState s, int side) => Flying(s).Where(w => w.Owner == side).SelectMany(w => w.Trip!.Load);
@@ -60,6 +60,9 @@ public static class Airlift
 
     static bool Idle(Ferry.Wing w) => w is { Trip: null, Held: null, Job: null, Doing: Ferry.Doing.Idle };
 
+    /// <summary>The side's own carryall with nothing to do that is nearest a place. Null: none.</summary>
+    static Ferry.Wing? Free(WorldState s, int side, int x, int z) => s.Wings.Where(w => w.Owner == side && Idle(w)).MinBy(w => Shots.Far((int)w.X, (int)w.Z, x, z));
+
     /// <summary>A unit can be set down into it: it stands, nothing is inside, nor on its last step there.</summary>
     static bool Room(WorldState s, Structures.Built b) => s.Structures.Contains(b) && b.Inside is null && !s.Bodies.Values.Any(w => w.Into == b && (w.Going || w.Fresh));
 
@@ -71,7 +74,7 @@ public static class Airlift
     internal static void Call(WorldState s, Entity e, Orders.Order o)
     {
         if (!Mending.Takes(o.Type) || e.W(0x2A) * 256 / Structures.Unit(o.Type).HitPoints >= 128) return;
-        if (s.Wings[o.Owner] is not { } w || !Idle(w) || Bay(s, o.Owner, e.UW(0x4A), e.UW(0x4E)) is null) return;
+        if (Free(s, o.Owner, e.UW(0x4A), e.UW(0x4E)) is not { } w || Bay(s, o.Owner, e.UW(0x4A), e.UW(0x4E)) is null) return;
         w.Trip = new Trip { Caller = o };
     }
 
@@ -79,7 +82,7 @@ public static class Airlift
     internal static void Fetch(WorldState s, Structures.Built b, Unloading.Cargo c)
     {
         if (Flying(s).Any(w => w.Trip!.From == b)) return;
-        var w = s.Wings[b.Side] is { } own && Idle(own) ? own : Visitor(s, b.Side, b.House);
+        var w = Free(s, b.Side, b.X, b.Z) ?? Visitor(s, b.Side, b.House);
         w.Trip = new Trip { From = b, Due = c };
     }
 

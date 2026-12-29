@@ -182,7 +182,7 @@ public sealed class WorldState
     /// <summary>The things the ordered machines are firing at this pass: kept live wherever the camera is (Orders).</summary>
     public readonly HashSet<Entity> OrderKeep = [];
     /// <summary>Wormie: each player's wing (Ferry), null till his first harvester is sent to harvest.</summary>
-    public readonly Ferry.Wing?[] Wings = new Ferry.Wing?[2];
+    public readonly List<Ferry.Wing> Wings = [];
     /// <summary>The command game's carryalls that come from off the map for one job, and the carryalls' dice (Airlift).</summary>
     public readonly List<Ferry.Wing> Visitors = [];
     public readonly Random FlightDice = new(3);

@@ -326,9 +326,7 @@ public static class Structures
         if (!factory.Info.Builds.Contains(type)) return "It does not build that";
         if (!Offered(s, factory).Contains(type)) return "Not in this mission";
         if (factory.Building) return "It is building already";
-        if (factory.Side == 0 && s.Sortie?.Level is { } level && type is not (ExtraKinds.Wing or ExtraKinds.Flapper) && level.Count(s, 0) >= level.Most[0]) return "You can have no more units";
-        // a side flies one wing (WorldState.Wings): a second was paid for and never made
-        if (type == ExtraKinds.Wing && (s.Wings[factory.Side] is not null || Of(s, factory.Side).Any(b => b.Building && !b.Structure && b.Item == ExtraKinds.Wing))) return "You have a carryall";
+        if (factory.Side == 0 && s.Sortie?.Level is { } level && type != ExtraKinds.Flapper && level.Count(s, 0) >= level.Most[0]) return "You can have no more units";
         (factory.Building, factory.Structure, factory.Item, factory.CountDown, factory.Remainder, factory.Paid, factory.Ready) = (true, false, type, Unit(type).Time << 8, 0, 0, false);
         return null;
     }
@@ -486,7 +484,7 @@ public static class Structures
     {
         if (type == ExtraKinds.Wing)
         {
-            s.Wings[maker.Side] ??= new Ferry.Wing { Owner = maker.Side, House = maker.House, X = maker.X, Z = maker.Z, Y = s.Ground.Height((ushort)maker.X, (ushort)maker.Z) + Ferry.High };
+            s.Wings.Add(new Ferry.Wing { Owner = maker.Side, House = maker.House, X = maker.X, Z = maker.Z, Y = s.Ground.Height((ushort)maker.X, (ushort)maker.Z) + Ferry.High });
             return true;
         }
         if (type == ExtraKinds.Flapper)                                      // no map thing either: it flies itself from over its factory (Raid)

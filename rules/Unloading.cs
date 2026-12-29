@@ -140,7 +140,7 @@ public static class Unloading
     {
         var o = c.Order;
         if (SetDown(s, b, c, SpiceBy(s, b) ?? (o.X, o.Z)) is not { } e) return false;
-        Harvest(s, e, o, s.Wings[o.Owner] is not null ? o.Field : null);
+        Harvest(s, e, o, s.Wings.Any(w => w.Owner == o.Owner) ? o.Field : null);
         return true;
     }
 

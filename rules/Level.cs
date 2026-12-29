@@ -196,7 +196,7 @@ public sealed class Level
     /// <summary>The units a side has, of every kind: standing, in a refinery, in the making, in the air and still to arrive.</summary>
     public int Count(WorldState s, int side) =>
         Orders.Units(s, side).Count(u => !Palace.Wild(u)) + Structures.Of(s, side).Count(b => b.Inside is not null) + Structures.Of(s, side).Count(b => b.Building && !b.Structure)
-        + (s.Wings[side] is null ? 0 : 1) + s.Visitors.Count(w => w.Owner == side) + Airlift.Aloft(s, side).Count() + s.Flappers.Count(f => f.Owner == side)
+        + s.Wings.Count(w => w.Owner == side) + s.Visitors.Count(w => w.Owner == side) + Airlift.Aloft(s, side).Count() + s.Flappers.Count(f => f.Owner == side)
         + (s.Sortie?.Reinforce is { } sent ? Enumerable.Range(0, sent.Length).Count(i => sent[i].Side == side && !s.Reinforced.Contains(i)) : 0);
 
     /// <summary>The level is over, and who has won: null while it goes on. Win ends it (1: no building of theirs, 2: none of the

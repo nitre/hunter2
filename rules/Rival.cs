@@ -150,7 +150,7 @@ public static class Rival
             bool May(int type) => s.Sortie is not { } sortie || sortie.RivalBuilds.Contains(type);
             int Making(int type) => Structures.Of(s, Side).Count(b => b.Building && !b.Structure && b.Item == type);
             var type = May(ExtraKinds.Flapper) ? s.Flappers.Count(q => q.Owner == Side) + Making(ExtraKinds.Flapper) < MostFlappers ? ExtraKinds.Flapper : -1
-                : May(ExtraKinds.Wing) && s.Wings[Side] is null && Making(ExtraKinds.Wing) == 0 ? ExtraKinds.Wing : -1;
+                : May(ExtraKinds.Wing) && !s.Wings.Any(w => w.Owner == Side) && Making(ExtraKinds.Wing) == 0 ? ExtraKinds.Wing : -1;
             if (type >= 0 && bank.SpiceBank >= Structures.Unit(type).Cost) Structures.Start(s, f, type);
         }
     }
