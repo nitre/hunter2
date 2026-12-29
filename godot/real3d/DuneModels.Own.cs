@@ -13,8 +13,8 @@ namespace Hunter;
 /// - THE FLAPPER: a dragonfly - a bubble cab, a thin tail boom, two pairs of long wings (the front pair raised), three legs.
 /// The crawler is in the game (the sand island's harvester); the runner and the flapper are kinds of their own too (rules
 /// ExtraKinds: the jeep's and the helicopter's records), one of each by the start and more at the refinery (rules Refinery).
-/// The wing is a MODEL ONLY (no kind; the live "pose" shows it). Nothing on the wing or the flapper moves yet: a part needs a
-/// channel something drives, and theirs is rules work. The runner's axles spin as the jeep's (channel 0), its gun is a channel
+/// The wing's four fans sit down in wells and turn by the game's clock while it flies (place.gdshaderinc fan_model). Nothing on
+/// the flapper moves yet: a part needs a channel something drives. The runner's axles spin as the jeep's (channel 0), its gun is a channel
 /// 1 part like the other guns here (no driver yet). The rest of the fleet is DuneModels.Fleet.cs; the knocker is here.</summary>
 public static partial class DuneModels
 {
@@ -132,8 +132,8 @@ public static partial class DuneModels
                 ? [(xi, yi, zi0), (xo, yo, zo0), (xo, yo, zo1), (xi, yi, zi1)]
                 : [(-xo, yo, zo0), (-xi, yi, zi0), (-xi, yi, zi1), (-xo, yo, zo1)];
             s.Hull(Q(50, 360, 78, 96, -150, 170, -190, -40), Q(50, 360, 100, 106, -140, 150, -186, -50), c.Top, c.Side, bottom: c.Under, front: c.Deep, back: c.Dark);   // the wing, swept back, thinning to the tip
-            s.Drum(X(150), 96, [(52, 72), (52, 112)], 8, c.Metal, 0, bottom: 0);               // the lift fans: one forward at the root,
-            s.Drum(X(290), -112, [(46, 80), (46, 112)], 8, c.Metal, 0, bottom: 0);             // one aft at the tip
+            s.Drum(X(150), 96, [(52, 72), (52, 112), (46, 112), (46, 96)], 8, c.Metal, 0, bottom: 0);   // the lift fans, each a well with its fan down in it: one forward at the root,
+            s.Drum(X(290), -112, [(46, 80), (46, 112), (40, 112), (40, 96)], 8, c.Metal, 0, bottom: 0);   // one aft at the tip
             s.Taper(X(352) - 5, X(352) + 5, -196, -90, 100, X(352) - 3, X(352) + 3, -200, -150, 168, c.Light, c.Light, back: c.Dark);   // the tip fin
             foreach (var z in new[] { -110, 110 })                                             // the clamp legs under the belly, each with a claw turned in
             {
@@ -141,8 +141,19 @@ public static partial class DuneModels
                 s.Box((int)Math.Min(X(104), X(146)), (int)Math.Max(X(104), X(146)), 0, 14, z - 8, z + 8, c.Metal, c.Dark, bottom: c.Dark);
             }
         }
+        // the fans' blades, last: each fan a part of its own that turns about its hub (y) on channel 0, which the card turns by
+        // the game's clock while the record has a speed (place.gdshaderinc fan_model) - two crossed blades and a hub cap down in the well, under its rim
+        foreach (var (x, z, r) in new[] { (150, 96, 42), (-150, 96, 42), (290, -112, 36), (-290, -112, 36) })
+        {
+            s.BeginPart(FanFlag, x, 102, z);
+            s.Box(x - r, x + r, 100, 104, z - 6, z + 6, c.Metal, c.Dark, bottom: c.Dark);
+            s.Box(x - 6, x + 6, 100, 104, z - r, z + r, c.Metal, c.Dark, bottom: c.Dark);
+            s.Drum(x, z, [(12, 97), (9, 109)], 6, c.Dark, c.Top, bottom: c.Dark);
+        }
         return s;
     }
+    /// <summary>A fan's part flag: kind 1 (turn), axis 1 (about y), channel 0.</summary>
+    const int FanFlag = 0x10 | 1 << 2;
 
     /// <summary>THE FLAPPER: the body 330 long, the front wings 560 tip to tip and raised, standing 60 off the ground on three legs.</summary>
     static Shape FlapperShape(Colours c)

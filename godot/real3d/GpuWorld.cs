@@ -783,6 +783,7 @@ public sealed partial class GpuWorld : Node3D
         foreach (var m in new[] { models, glassFaces, shadows, lines })   // TANK TRACKS: the live table's materials (a blast's row is not a live row)
         {
             m.SetShaderParameter("track_on", true);
+            m.SetShaderParameter("fan_model", OwnModel >= 0 ? Store.Models[OwnModel + Hunter.Rules.ExtraKinds.OwnIndex(Hunter.Rules.ExtraKinds.Wing)].Offset + 1 : 0);   // THE CARRYALL'S FANS
             m.SetShaderParameter("track_models", TankTracks.Models.Select(n => n < Store.Models.Length ? Store.Models[n].Offset + 1 : 0)
                 .Append(WormSignModel >= 0 ? Store.Models[WormSignModel].Offset + 1 : 0)                // and the wormsign and the funnel:
                 .Append(WormFunnelModel >= 0 ? Store.Models[WormFunnelModel].Offset + 1 : 0).ToArray());   // their dust flies while they move

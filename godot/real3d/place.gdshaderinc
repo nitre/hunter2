@@ -79,8 +79,15 @@ uniform int track_models[4];   // the two tanks, then the worm's wormsign and it
 uniform sampler2D roll_tex : hint_default_black, filter_nearest;
 uniform float track_clock = 0.0;
 const float FLING_BLANKS = 24.0;   // the worm's dust: one throw over this many of the game's frames (track_clock), offset by the row
+// THE CARRYALL'S FANS (DuneModels.Own WingShape): its four fans are channel 0 parts, turned by the game's clock while its record
+// has a speed - once round in FAN_BLANKS of the game's frames. Its header's own set is not used: that table steps only for
+// what the game's own view draws. fan_model = the carryall's objfile offset + 1, 0 = none.
+uniform int fan_model = 0;
+const float FAN_BLANKS = 20.0;
 
 ivec4 entity_artic(sampler2D ent, sampler2D pent, sampler2D anim, int arow, int prow, int row, int base) {
+    if (fan_model != 0 && base + 1 == fan_model)
+        return ivec4(_ew(ent, row, 0x3E) != 0 ? int(fract(track_clock / FAN_BLANKS) * 256.0) & 255 : 0, 0, 0, 0);
     if (track_on && (base + 1 == track_models[0] || base + 1 == track_models[1] || base + 1 == track_models[2] || base + 1 == track_models[3]))
         return ivec4(int(round(texelFetch(roll_tex, ivec2(row & 255, row >> 8), 0).r)) & 255,
             base + 1 == track_models[0] || base + 1 == track_models[1]
