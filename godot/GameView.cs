@@ -2171,7 +2171,7 @@ public partial class GameView : Node2D
         if (panelGpu is not null)                                                         // the card draws the panel while it is the plain panel: play, no history window, one player
         {
             var plain = cinema is null && real3dSprite.Visible && play.Mode == PlayMode.Play && play.MessageLogBack == 0 && play.State.Panel2 is null;   // cinema hides the panel: the 3D view is the whole picture
-            if (plain) panelGpu.Frame(play, raw, mouseX, PointerRowDrawn(), pointerColour, !quickPick.Open);
+            if (plain) panelGpu.Frame(play, raw, mouseX, PointerRowDrawn(), pointerColour, PointerShown());
             panelGpu.Visible = plain;
         }
         if (mapMarks is not null)                                                         // the overlay map over the card's picture: the processor paints no view (4c285a0)
@@ -2875,7 +2875,7 @@ public partial class GameView : Node2D
         // its screen row is 140 + the panel row (a mouse above the border sits at the panel's top,
         // which is also what opens the item table). On a screen showing it follows the mouse.
         var py = PointerRowDrawn();
-        if (!quickPick.Open) Pointer.Draw(rgb, pointer, pointerColour, mouseX, py);   // hidden while the quick pick is up
+        if (PointerShown()) Pointer.Draw(rgb, pointer, pointerColour, mouseX, py);    // hidden while the quick pick is up
     }
 
     /// <summary>The in-game options screen / the confirm: the menu picture in the menus' palette
@@ -2981,6 +2981,9 @@ public partial class GameView : Node2D
     /// <summary>The screen row the pointer is drawn at: in play the panel's (140 + its row), on a screen the mouse's.
     /// ENHANCEMENT: in the attract demo it is drawn at the screen's bottom edge, out of the way - the
     /// picture only, the game's own pointer is untouched.</summary>
+    /// <summary>The panel's pointer is drawn: not while the quick pick is up, and not while the overhead view's own crosshair
+    /// is in the view - parked on the bottom row it showed there as a second pointer.</summary>
+    bool PointerShown() => !quickPick.Open && !(overheadOn && !Demo && play.Mode == PlayMode.Play && mouseY < Play.PanelTop);
     int PointerRowDrawn() => play.Mode != PlayMode.Play ? mouseY : Demo || overheadOn && mouseY < Play.PanelTop ? 199 : Math.Max(mouseY, Play.PanelTop);
 
     bool PlayMouse()
