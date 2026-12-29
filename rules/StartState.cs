@@ -183,6 +183,9 @@ public sealed class WorldState
     public readonly HashSet<Entity> OrderKeep = [];
     /// <summary>Wormie: each player's wing (Ferry), null till his first harvester is sent to harvest.</summary>
     public readonly Ferry.Wing?[] Wings = new Ferry.Wing?[2];
+    /// <summary>The command game's carryalls that come from off the map for one job, and the carryalls' dice (Airlift).</summary>
+    public readonly List<Ferry.Wing> Visitors = [];
+    public readonly Random FlightDice = new(3);
     /// <summary>The wings and what they carry this pass: placed by Ferry, not moved by the game.</summary>
     public readonly HashSet<Entity> FerryHeld = [];
     /// <summary>The command game's flappers (Raid): they fly themselves.</summary>

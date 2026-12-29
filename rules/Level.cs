@@ -35,6 +35,8 @@ public sealed class Level
     public readonly List<string> LeftOut = [];
 
     static (int From, int To) Played(int scale) => scale == 0 ? (1, 62) : (16, 47);
+    /// <summary>The squares of the face the map played goes from and to, each way.</summary>
+    internal (int From, int To) Bounds => (Desert.First + Played(Scale).From, Desert.First + Played(Scale).To);
     /// <summary>A tile's square on the face.</summary>
     static (int Cx, int Cz) Square(int tile) => (Desert.First + (tile & 63), Desert.First + 63 - (tile >> 6));
     /// <summary>The square, 0..63 each way from the south-west, is on the map that is played.</summary>
@@ -70,11 +72,11 @@ public sealed class Level
         (ExtraKinds.Rifleman, 2), (ExtraKinds.Runner, 2), (ExtraKinds.Tripod, 3), (ExtraKinds.Harvester, 4), (ExtraKinds.Bruiser, 4), (ExtraKinds.Builder, 4),
         (ExtraKinds.Rocketeer, 5), (ExtraKinds.Lobber, 6), (ExtraKinds.Wing, 5), (ExtraKinds.Flapper, 7),
     ];
-    /// <summary>The same for the computer's factories, which stand from the start; the last two only beside a House of IX.</summary>
+    /// <summary>The same for the computer's factories, which stand from the start; the devastator and the ornithopter only beside a House of IX.</summary>
     static readonly (int Type, int From, bool Ix)[] TheirsFrom =
     [
         (ExtraKinds.Rifleman, 1, false), (ExtraKinds.BazookaMan, 1, false), (ExtraKinds.Runner, 1, false), (ExtraKinds.Tripod, 3, false), (ExtraKinds.Bruiser, 1, false),
-        (ExtraKinds.Rocketeer, 5, false), (ExtraKinds.Lobber, 6, false), (ExtraKinds.Mauler, 1, true), (ExtraKinds.Flapper, 7, true),
+        (ExtraKinds.Rocketeer, 5, false), (ExtraKinds.Lobber, 6, false), (ExtraKinds.Mauler, 1, true), (ExtraKinds.Flapper, 7, true), (ExtraKinds.Wing, 1, false),
     ];
 
     /// <summary>The levels of a file, as missions, in its order.</summary>
@@ -186,7 +188,7 @@ public sealed class Level
     /// <summary>The units a side has, of every kind: standing, in a refinery, in the making, in the air and still to arrive.</summary>
     public int Count(WorldState s, int side) =>
         Orders.Units(s, side).Count + Structures.Of(s, side).Count(b => b.Inside is not null) + Structures.Of(s, side).Count(b => b.Building && !b.Structure)
-        + (s.Wings[side] is null ? 0 : 1) + s.Flappers.Count(f => f.Owner == side)
+        + (s.Wings[side] is null ? 0 : 1) + s.Visitors.Count(w => w.Owner == side) + Airlift.Aloft(s, side).Count() + s.Flappers.Count(f => f.Owner == side)
         + (s.Sortie?.Reinforce is { } sent ? Enumerable.Range(0, sent.Length).Count(i => sent[i].Side == side && !s.Reinforced.Contains(i)) : 0);
 
     /// <summary>The level is over, and who has won: null while it goes on. Win ends it (1: no building of theirs, 2: none of the

@@ -158,7 +158,7 @@ public static class Orders
     static int Off(int x, int z, int tx, int tz) => Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
     internal static int TypeOf(WorldState s, byte[] rec, int at) => rec[at] + ExtraKinds.TypeBase(s.Data.Main, rec[at + 1]);
     internal static (int X, int Z) PlaceOf(byte[] rec, int at) => (rec[at + 6] << 8 | rec[at + 7], rec[at + 10] << 8 | rec[at + 11]);
-    internal static bool Free(WorldState s, Entity e) => e.Alive && e.B[1] == 0 && e.B[0x1F] == 0 && Drives(s, e.W(4)) && Array.IndexOf(s.Entities.All, e, 0, s.Players) < 0;
+    internal static bool Free(WorldState s, Entity e) => e.Alive && e.B[1] == 0 && e.B[0x1F] == 0 && Drives(s, e.W(4)) && Array.IndexOf(s.Entities.All, e, 0, s.Players) < 0 && !Airlift.Hangs(s, e);
 
     /// <summary>What takes orders: a vehicle that goes on the ground - its kind's flags bit 14 (wheels) or 13 (tracks); what
     /// flies or floats takes none - and our men on foot (the command game's).</summary>
@@ -497,6 +497,7 @@ public static class Orders
         }
         if (at is null && o.Foe is not null) { o.Foe = null; if (o.Kind == Kind.Hunt) o.Wait = Ticks(120); }
         if (Squares.UnderWay(s, e)) return true;                             // between two squares: it decides when it is there
+        if (o.Kind == Kind.Guard) Airlift.Call(s, e, o);                     // hurt, it may be fetched to a repair bay; it goes on as before meanwhile
         if (o.Kind == Kind.Ambush)
         {
             Stop(s, e);

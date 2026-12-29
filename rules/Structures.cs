@@ -15,7 +15,7 @@ namespace Hunter.Rules;
 ///   under it costs hit points: the building starts (hit points / 2) x bare squares / squares short.
 /// - POWER AND STORAGE (Power, Storage; House_CalculatePowerAndCredit): a hurt windtrap makes its hit points' share, never
 ///   under half. Money over the storage, a side short of power and the power bill: House (GameLoop_House).
-/// - A SIDE WITH A REFINERY AND NO HARVESTER is sent one (House_EnsureHarvesterAvailable).
+/// - A SIDE WITH A REFINERY AND NO HARVESTER is sent one by carryall (House_EnsureHarvesterAvailable; Airlift.Bring).
 /// - A BUILDING DESTROYED (Destroyed; Structure_Destroy) takes its share of the storage's money with it. The game's
 ///   end: End (opendune.c GameLoop_IsLevelFinished).
 /// The buildings are map records of their own types (ExtraKinds, the stores' record: a box to hit, hit points) with the
@@ -443,7 +443,8 @@ public static class Structures
         if (Of(s, side).FirstOrDefault(b => b.Kind == Kind.Refinery) is not { } refinery) return;
         if (Of(s, side).Any(b => b.Building && !b.Structure && b.Item == ExtraKinds.Harvester)) return;
         if (Unloading.HasHarvester(s, side)) return;
-        if (Deliver(s, refinery, ExtraKinds.Harvester)) Hunter.Rules.Refinery.Say(s, "A harvester is heading to the refinery", side);
+        Airlift.Bring(s, refinery);
+        Hunter.Rules.Refinery.Say(s, "A harvester is heading to the refinery", side);
     }
 
     /// <summary>A factory's finished unit comes out onto a free square next to it. None is free: it stays inside, and nothing

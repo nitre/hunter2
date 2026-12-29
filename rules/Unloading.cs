@@ -11,9 +11,7 @@ namespace Hunter.Rules;
 /// - PUT OUT (FindFreePosition) on the free square round the refinery nearest the spice within ten squares, facing away from
 ///   it, and set to harvest from there. OURS: with no spice that near it comes out on the side of the place it was sent to
 ///   (there: always the map's north-west).
-/// - CLOSED IN, every square round the refinery taken by buildings or parked units: there a carryall takes it out, one made
-///   for it when the side has none (Unit_CallUnitByType), and sets it down where it can (TransportDeliver). OURS: no
-///   carryall is seen; it comes out on a free square of the nearest ring further off.
+/// - CLOSED IN, every square round the refinery taken by buildings or parked units: a carryall takes it out (Airlift.Fetch).
 /// - THE REFINERY DESTROYED, what is inside goes with it (Structure_Destroy).</summary>
 public static class Unloading
 {
@@ -30,12 +28,14 @@ public static class Unloading
         public int Load, Brought, HitPoints, Fuel, Rounds;
         public double Clock;                                                 // passes to the next step
         public int CountDown, Whole;                                         // a repair bay: how much is still to do, and was (Mending)
+        public (int X, int Z)? Back;                                         // where a carryall fetched it from (Airlift)
     }
 
     /// <summary>This side has the harvesters it is always given: one, and in a level one for each of its houses with a refinery
-    /// (Level.Harvesters), as far as it has refineries standing. Those inside a building count.</summary>
+    /// (Level.Harvesters), as far as it has refineries standing. Those inside a building and in the air count.</summary>
     public static bool HasHarvester(WorldState s, int side) =>
-        Structures.Of(s, side).Count(b => b.Inside?.Order.Type == ExtraKinds.Harvester) + Orders.Units(s, side).Count(u => u.Type == ExtraKinds.Harvester)
+        Structures.Of(s, side).Count(b => b.Inside?.Order.Type == ExtraKinds.Harvester) + Airlift.Aloft(s, side).Count(c => c.Order.Type == ExtraKinds.Harvester)
+            + Orders.Units(s, side).Count(u => u.Type == ExtraKinds.Harvester)
             >= (s.Sortie?.Level is { } level ? Math.Max(1, Math.Min(level.Harvesters[side], Structures.Of(s, side).Count(b => b.Kind == Structures.Kind.Refinery))) : 1);
 
     /// <summary>The harvester whose way to this refinery still holds.</summary>
@@ -59,12 +59,25 @@ public static class Unloading
     /// <summary>It drives in, to a refinery or a repair bay: its record leaves the map, its order with it.</summary>
     public static void Enter(WorldState s, Structures.Built b, Entity e, Orders.Order o)
     {
-        b.Inside = new Cargo { Order = o, Load = e.Load, Brought = e.Load, HitPoints = e.W(0x2A), Fuel = e.B[0x34], Rounds = e.B[0x33], Clock = Every };
-        if (b.Kind == Structures.Kind.Repair) Mending.Begin(b.Inside);
+        Into(b, Take(s, e, o));
         (b.Coming, o.Dock) = (null, null);
+    }
+
+    /// <summary>A unit off the map, its order with it, into a building or a carryall.</summary>
+    internal static Cargo Take(WorldState s, Entity e, Orders.Order o)
+    {
+        var c = new Cargo { Order = o, Load = e.Load, HitPoints = e.W(0x2A), Fuel = e.B[0x34], Rounds = e.B[0x33] };
         if (e.Flag(2)) s.Channels.Set(1, e.W(0x98), 0);                      // its sound stops, as when a record goes back to the map (Objects.WriteBack)
         e.B[0] = 0;
         s.Orders.Remove(e);
+        return c;
+    }
+
+    /// <summary>It is in the building, and what is done there begins.</summary>
+    internal static void Into(Structures.Built b, Cargo c)
+    {
+        (b.Inside, c.Brought, c.Clock) = (c, c.Load, Every);
+        if (b.Kind == Structures.Kind.Repair) Mending.Begin(c);
     }
 
     /// <summary>Once a pass: every refinery with a harvester inside.</summary>
@@ -100,15 +113,20 @@ public static class Unloading
     /// <summary>The spice by a building, looked for SpiceWithin squares round its north-west square.</summary>
     internal static (int X, int Z)? SpiceBy(WorldState s, Structures.Built b) => Spice.Search(s, b.Cx, b.Cz + b.Info.H - 1, SpiceWithin);
 
-    /// <summary>What was inside, put on a free square by the building: the one nearest toward, or any. Null: no room beside it,
-    /// or no free slot for its record.</summary>
+    /// <summary>What was inside, put on a free square next to the building: the one nearest toward, or any. Null: no free slot
+    /// for its record, or no such square - then a carryall is sent for it.</summary>
     internal static Entity? SetDown(WorldState s, Structures.Built b, Cargo c, (int X, int Z)? toward)
     {
-        if (Squares.Beside(s, b, toward) is not var (x, z)) return null;
-        var facing = (byte)((int)Math.Round(Math.Atan2(x - b.X, z - b.Z) * 128 / Math.PI) & 0xE0);   // one of eight ways, as there
+        if (Squares.Beside(s, b, toward, to: 1) is not var (x, z)) { Airlift.Fetch(s, b, c); return null; }
+        return Land(s, b.Side, c, x, z, (int)Math.Round(Math.Atan2(x - b.X, z - b.Z) * 128 / Math.PI) & 0xE0);   // one of eight ways, as there
+    }
+
+    /// <summary>A unit back on the map at the middle of a square, with what it had. Null: no free slot for its record.</summary>
+    internal static Entity? Land(WorldState s, int side, Cargo c, int x, int z, int facing)
+    {
         var rec = Spice.Record(c.Order.Type, x, s.Ground.Height((ushort)x, (ushort)z), z, c.HitPoints, c.Fuel, facing);
         rec[0x0E] = (byte)c.Rounds;
-        rec[0x0F] = (byte)(c.Load | b.Side << 7);
+        rec[0x0F] = (byte)(c.Load | side << 7);
         if (StartState.SpawnRecord(s, rec, 0) is not { } e) return null;
         Squares.Changed(s);
         return e;
@@ -120,12 +138,27 @@ public static class Unloading
     {
         var o = c.Order;
         if (SetDown(s, b, c, SpiceBy(s, b) ?? (o.X, o.Z)) is not { } e) return false;
+        Harvest(s, e, o, s.Wings[o.Owner] is not null ? o.Field : null);
+        return true;
+    }
+
+    /// <summary>What a unit does once it is on the map again: a harvester harvests from where it stands, an armed one guards
+    /// there - the computer's hunts (unit.c Unit_SetPosition).</summary>
+    internal static void Settle(WorldState s, Entity e, Cargo c)
+    {
+        if (c.Order.Type == ExtraKinds.Harvester) { Harvest(s, e, c.Order, null); return; }
         int x = e.UW(0x4A), z = e.UW(0x4E);
-        (o.X, o.Z) = o.Field is var (fx, fz) && s.Wings[o.Owner] is not null ? (fx, fz) : (x, z);
+        Orders.Give(s, c.Order.Type, x, z, c.Order.Owner, c.Order.Owner == 0 ? Orders.Kind.Guard : Orders.Kind.Hunt, x, z);
+    }
+
+    /// <summary>Its order again, from the start: to that field, or where it stands.</summary>
+    static void Harvest(WorldState s, Entity e, Orders.Order o, (int X, int Z)? field)
+    {
+        int x = e.UW(0x4A), z = e.UW(0x4E);
+        (o.X, o.Z) = field ?? (x, z);
         (o.Kind, o.Doing, o.There, o.LastX, o.LastZ) = (Orders.Kind.Harvest, Orders.Doing.Going, false, x, z);
         (o.Park, o.Field, o.Flower, o.Lift, o.Way, o.Round, o.Flown, o.Wait) = (null, null, null, null, null, null, false, 0);
         o.Skip.Clear();
         s.Orders[e] = o;
-        return true;
     }
 }

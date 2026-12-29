@@ -25,7 +25,7 @@ public static class Ferry
     public const int Far = 2500;                  // a leg longer than this is flown
     public const int High = 600;                  // it flies this far over the ground
     /// <summary>What it carries hangs this far under it: a harvester's height, as each game draws one (UnitSize).</summary>
-    static int Hook(WorldState s) => s.Commander ? 360 : 150;
+    internal static int Hook(WorldState s) => s.Commander ? 360 : 150;
     public const int Climb = 10;                  // height a blank, up or down
     const int Over = 40;                          // it is over a place within this
 
@@ -41,10 +41,11 @@ public static class Ferry
         public Entity? Held;                      // the record it carries
         public (int X, int Z) To;                 // where it is taking it
         public Entity? E;                         // its own record this pass (made again whenever it is gone)
+        public Airlift.Trip? Trip;                // the command game: another job than a harvester's, and what it carries on it (Airlift)
     }
 
     static int Off(double x, double z, double tx, double tz) => (int)Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
-    static int Ground(WorldState s, double x, double z) => s.Ground.Height((ushort)Math.Clamp(x, 0, 65535), (ushort)Math.Clamp(z, 0, 65535));
+    internal static int Ground(WorldState s, double x, double z) => s.Ground.Height((ushort)Math.Clamp(x, 0, 65535), (ushort)Math.Clamp(z, 0, 65535));
 
     /// <summary>This record on the map is what a wing carries, put there under it (Objects.WriteBack) till its order finds it.</summary>
     internal static bool Loaded(WorldState s, int type, int side, int x, int z) => type == ExtraKinds.Harvester && s.Wings.Any(w =>
@@ -72,7 +73,28 @@ public static class Ferry
                 s.Wings[o.Owner] = new Wing { Owner = o.Owner, X = rx + 350, Z = rz + 350, Y = Ground(s, rx + 350, rz + 350) + High };
             }
         foreach (var w in s.Wings)
-            if (w is not null) Fly(s, w, ticks, live);
+            if (w is { Trip: not null }) Airlift.Fly(s, w, ticks, live);
+            else if (w is not null) Fly(s, w, ticks, live);
+        foreach (var w in s.Visitors.ToArray())
+            if (!Airlift.Fly(s, w, ticks, live)) s.Visitors.Remove(w);
+    }
+
+    /// <summary>A step toward a place; true once over it.</summary>
+    internal static bool Toward(Wing w, double tx, double tz, int ticks)
+    {
+        double dx = tx - w.X, dz = tz - w.Z, far = Math.Sqrt(dx * dx + dz * dz);
+        if (far <= Over) return true;
+        var step = Math.Min(Pace * ticks, far);
+        (w.X, w.Z) = (w.X + dx / far * step, w.Z + dz / far * step);
+        w.Heading = (ushort)((int)Math.Round(Math.Atan2(dx, dz) * 32768 / Math.PI) & 0xFFFF);
+        return false;
+    }
+
+    /// <summary>Up or down toward that height; true once at it.</summary>
+    internal static bool Height(Wing w, double y, int ticks)
+    {
+        w.Y = w.Y < y ? Math.Min(y, w.Y + Climb * ticks) : Math.Max(y, w.Y - Climb * ticks);
+        return w.Y == y;
     }
 
     static void Fly(WorldState s, Wing w, int ticks, List<(Entity E, Orders.Order O)> live)
@@ -115,20 +137,8 @@ public static class Ferry
         var target = w.Held is null && w.Job is { } asked ? Of(asked) : null;
 
         var cruise = Ground(s, w.X, w.Z) + High;
-        bool Toward(double tx, double tz)                                    // a step that way; true once over it
-        {
-            double dx = tx - w.X, dz = tz - w.Z, far = Math.Sqrt(dx * dx + dz * dz);
-            if (far <= Over) return true;
-            var step = Math.Min(Pace * ticks, far);
-            (w.X, w.Z) = (w.X + dx / far * step, w.Z + dz / far * step);
-            w.Heading = (ushort)((int)Math.Round(Math.Atan2(dx, dz) * 32768 / Math.PI) & 0xFFFF);
-            return false;
-        }
-        bool Height(double y)                                                // toward that height; true once at it
-        {
-            w.Y = w.Y < y ? Math.Min(y, w.Y + Climb * ticks) : Math.Max(y, w.Y - Climb * ticks);
-            return w.Y == y;
-        }
+        bool Toward(double tx, double tz) => Ferry.Toward(w, tx, tz, ticks);
+        bool Height(double y) => Ferry.Height(w, y, ticks);
         var moving = false;
         switch (w.Doing)
         {
@@ -174,26 +184,27 @@ public static class Ferry
             default: (w.Job, w.Doing) = (null, Doing.Idle); break;           // a state with nothing to act on
         }
 
-        // its own record: made again whenever it is gone (the map screen, a save and a quit free it)
+        Show(s, w, moving);
+        if (w.Held is { } load) Hold(s, load, w.X, w.Y - Hook(s), w.Z, w.Heading, 0);   // what it carries hangs under it
+    }
+
+    /// <summary>Its own record put where it is: made again whenever it is gone (the map screen, a save and a quit free it).</summary>
+    internal static void Show(WorldState s, Wing w, bool moving)
+    {
         if (w.E is not { Alive: true } || w.E.W(4) != ExtraKinds.Wing || w.E.W(2) != 0)
             w.E = s.Players == 1 && !s.Entities.All[0].Alive ? null
                 : StartState.SpawnInFreeSlot(s, (int)w.X, (int)w.Y, (int)w.Z, ExtraKinds.Wing, 0, 0);
-        if (w.E is { } e)
-        {
-            Place(e, w.X, w.Y, w.Z, w.Heading, onGround: false);
-            e.SetW(0x74, Ground(s, w.X, w.Z));
-            e.SetW(0x3E, moving ? (int)Pace : 1);                            // never 0: a machine with no speed holds its parts still
-            e.SetL(6, e.Flags | 1 << 21);
-            s.FerryHeld.Add(e);
-        }
-        if (w.Held is { } load)                                              // what it carries hangs under it
-        {
-            Place(load, w.X, w.Y - Hook(s), w.Z, w.Heading, onGround: false);
-            load.SetW(0x74, Ground(s, w.X, w.Z));
-            load.SetW(0x3E, 0);
-            load.SetL(6, load.Flags | 1 << 21);
-            s.FerryHeld.Add(load);
-        }
+        if (w.E is { } e) Hold(s, e, w.X, w.Y, w.Z, w.Heading, moving ? (int)Pace : 1);   // never 0: a machine with no speed holds its parts still
+    }
+
+    /// <summary>A record in the air, held out of the game's own movement this pass.</summary>
+    internal static void Hold(WorldState s, Entity e, double x, double y, double z, ushort heading, int speed)
+    {
+        Place(e, x, y, z, heading, onGround: false);
+        e.SetW(0x74, Ground(s, x, z));
+        e.SetW(0x3E, speed);
+        e.SetL(6, e.Flags | 1 << 21);
+        s.FerryHeld.Add(e);
     }
 
     /// <summary>A record put at a place: where it was first (the in-between pictures read the step), then where it is.</summary>

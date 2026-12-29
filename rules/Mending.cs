@@ -11,7 +11,7 @@ namespace Hunter.Rules;
 /// - PAID each building step: twice its price / 256. The bank must hold more than that, or the step is not made. Nothing is
 ///   done while the bay is itself being repaired (Structures.Mend).
 /// - DONE it is whole, and comes out on a free square by the bay, on guard (the computer's hunts); a harvester goes
-///   harvesting from there. Closed in: as out of a refinery (Unloading).
+///   harvesting from there. Closed in: a carryall takes it out (Airlift). One brings hurt guards in too.
 /// - THE BAY DESTROYED, what is inside goes with it.</summary>
 public static class Mending
 {
@@ -23,8 +23,8 @@ public static class Mending
     public static Structures.Built? At(WorldState s, int side, int type, int cx, int cz) =>
         Takes(type) ? Structures.Of(s, side).FirstOrDefault(b => b.Kind == Structures.Kind.Repair && b.Covers(cx, cz)) : null;
 
-    /// <summary>A unit can start on its way in: nothing is inside, nor on its last step there.</summary>
-    internal static bool Open(WorldState s, Structures.Built bay) => bay.Inside is null && !s.Bodies.Values.Any(w => w.Into == bay && (w.Going || w.Fresh));
+    /// <summary>A unit can start on its way in: nothing is inside, nor on its last step there, nor being set down into it.</summary>
+    internal static bool Open(WorldState s, Structures.Built bay) => bay.Inside is null && !s.Bodies.Values.Any(w => w.Into == bay && (w.Going || w.Fresh)) && !Airlift.Lowering(s, bay);
 
     /// <summary>It is in: how long it takes (256 a building step from a whole bay), from the hit points it came with.</summary>
     internal static void Begin(Unloading.Cargo c)
@@ -57,8 +57,7 @@ public static class Mending
         var type = c.Order.Type;
         if (type == ExtraKinds.Harvester) return Unloading.PutOut(s, bay, c);
         if (Unloading.SetDown(s, bay, c, null) is not { } e) return false;
-        int x = e.UW(0x4A), z = e.UW(0x4E);
-        Orders.Give(s, type, x, z, bay.Side, bay.Side == 0 ? Orders.Kind.Guard : Orders.Kind.Hunt, x, z);
+        Unloading.Settle(s, e, c);
         return true;
     }
 }

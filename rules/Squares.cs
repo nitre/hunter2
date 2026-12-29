@@ -99,6 +99,7 @@ public static class Squares
         if (stamp != b.Stamp) { b.Stamp = stamp; Areas(s, b); }
         foreach (var w in s.Wings)
             if (w is { Held: not null, Doing: Ferry.Doing.Lower }) h[At(w.To.X >> 9, w.To.Z >> 9)] |= Machine | Moving;
+        foreach (var (cx, cz) in Airlift.Landing(s)) h[At(cx, cz)] |= Machine | Moving;
         foreach (var w in s.Bodies.Values)
             if (w.Going)
             {

@@ -18,7 +18,6 @@ public static class Rival
     public const int Side = 1;
     public const int Every = 50;                 // passes between its looks
     public const int UnitCap = 8, WaveSize = 3, MostFlappers = 2;
-    public const int ArriveOff = 3000;           // a reinforcement of the computer's is set down this far from the player's yard
 
     public static readonly Structures.Kind[] Prebuilt = [Structures.Kind.Windtrap, Structures.Kind.Windtrap, Structures.Kind.Outpost,
         Structures.Kind.LightFactory, Structures.Kind.HeavyFactory, Structures.Kind.Turret, Structures.Kind.Turret];
@@ -72,7 +71,6 @@ public static class Rival
         s.RivalClock -= Every;
         var bank = s.PlayerAt(Side);
         var mine = Orders.Units(s, Side);
-        var yard = Structures.Of(s, Side).FirstOrDefault(b => b.Kind == Structures.Kind.Yard);
         // IT WAKES when the player first sees one of its ground units (Dune II's isAIActive, unit.c
         // Unit_HouseUnitCount_Add: on ground he has uncovered, Shots.Seen). Asleep it
         // builds, rebuilds and mends nothing; its units, turrets and harvesters go on as they are
@@ -94,33 +92,13 @@ public static class Rival
         // squares round, Orders.Search) finds the field
         foreach (var h in mine.Where(u => u.Type == ExtraKinds.Harvester && u.Order is null))
             Orders.Give(s, h.Type, h.X, h.Z, Side, Orders.Kind.Harvest, h.X, h.Z);
-        // THE REINFORCEMENTS, awake or not (house.c GameLoop_House, every 600 game ticks): the computer's set down by the
-        // player's base, where the pass above sets them hunting; the player's by his own yard (Structures.Deliver). Dune II
-        // flies them in by carryall; ours stand there at once, the computer's ArriveOff from the player's yard on the side
-        // of its own base
+        // THE REINFORCEMENTS, awake or not (house.c GameLoop_House, every 600 game ticks): those of a side due at one time on
+        // one carryall to the player's base, his own to guard there and the computer's to hunt (Airlift.Arrive)
         if (s.Sortie?.Reinforce is { } sent)
-            for (var i = 0; i < sent.Length; i++)
+            for (var side = 0; side < 2; side++)
             {
-                var (side, type, at) = sent[i];
-                if (s.RivalAge < at * 600 * Structures.TickPasses / 30 || s.Reinforced.Contains(i)) continue;
-                if ((Structures.Of(s, 0).FirstOrDefault(b => b.Kind == Structures.Kind.Yard) ?? Structures.Of(s, 0).FirstOrDefault()) is not { } theirBase) continue;
-                if (side == 0)
-                {
-                    if (!Structures.Deliver(s, theirBase, type)) continue;   // no free square: at the next look
-                    s.Reinforced.Add(i);
-                    Refinery.Say(s, "Reinforcements have arrived", 0);
-                    continue;
-                }
-                var from = yard ?? Structures.Of(s, Side).FirstOrDefault();
-                double dx = (from?.X ?? theirBase.X + 1) - theirBase.X, dz = (from?.Z ?? theirBase.Z) - theirBase.Z, len = Math.Max(1, Math.Sqrt(dx * dx + dz * dz));
-                if (Squares.Nearest(s, (int)(theirBase.X + dx / len * ArriveOff) + s.RivalDice.Next(-400, 401), (int)(theirBase.Z + dz / len * ArriveOff) + s.RivalDice.Next(-400, 401)) is not var (x, z)) continue;
-                s.Reinforced.Add(i);
-                var rec = Spice.Record(type, x, s.Ground.Height((ushort)x, (ushort)z), z, Structures.Unit(type).HitPoints, fuel: 0x40, heading: 0);
-                rec[0x0E] = Refinery.VehicleRounds;
-                rec[0x0F] = (byte)(Side << 7);
-                StartState.StoreRecord(s.Grid, s.Overflow, rec);
-                Squares.Changed(s);
-                Refinery.Say(s, "Enemy unit approaching", 0);
+                var due = Enumerable.Range(0, sent.Length).Where(i => sent[i].Side == side && !s.Reinforced.Contains(i) && s.RivalAge >= sent[i].At * 600 * Structures.TickPasses / 30).ToList();
+                if (due.Count > 0 && Airlift.Arrive(s, side, due.Select(i => sent[i].Type), side == 0 ? "Reinforcements have arrived" : "Enemy unit approaching")) s.Reinforced.UnionWith(due);
             }
         if (!s.RivalAwake) return;
         // the yard: what was destroyed, again where it stood
@@ -164,11 +142,16 @@ public static class Rival
             var type = Pick(s, Foot);
             if (type >= 0 && bank.SpiceBank >= Structures.Unit(type).Cost) { Structures.Start(s, f, type); armed++; }
         }
-        // the hi-tech factory: a flapper, MostFlappers of them at most (they are outside the armed units' count)
+        // the hi-tech factory: flappers, MostFlappers of them at most; where it may not build those, one carryall (both are
+        // outside the armed units' count). Structure_AI_PickNextToBuild ranks the ornithopter 75 and the carryall 20, and so
+        // never takes the carryall while it may build the other
         foreach (var f in Structures.Of(s, Side).Where(b => b.Kind == Structures.Kind.HiTech && !b.Building))
-            if ((s.Sortie is not { } sortie || sortie.RivalBuilds.Contains(ExtraKinds.Flapper))
-                && bank.SpiceBank >= Structures.Unit(ExtraKinds.Flapper).Cost
-                && s.Flappers.Count(q => q.Owner == Side) + Structures.Of(s, Side).Count(b => b.Building && !b.Structure && b.Item == ExtraKinds.Flapper) < MostFlappers)
-                Structures.Start(s, f, ExtraKinds.Flapper);
+        {
+            bool May(int type) => s.Sortie is not { } sortie || sortie.RivalBuilds.Contains(type);
+            int Making(int type) => Structures.Of(s, Side).Count(b => b.Building && !b.Structure && b.Item == type);
+            var type = May(ExtraKinds.Flapper) ? s.Flappers.Count(q => q.Owner == Side) + Making(ExtraKinds.Flapper) < MostFlappers ? ExtraKinds.Flapper : -1
+                : May(ExtraKinds.Wing) && s.Wings[Side] is null && Making(ExtraKinds.Wing) == 0 ? ExtraKinds.Wing : -1;
+            if (type >= 0 && bank.SpiceBank >= Structures.Unit(type).Cost) Structures.Start(s, f, type);
+        }
     }
 }
