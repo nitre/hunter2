@@ -28,6 +28,9 @@ public static class Ferry
     /// <summary>The command game's, worked out as its units' speeds are (Orders.Pace): the carryall's speed factor of 200 at 255
     /// of 256 is 12 sixteens of Dune II's units a movement tick.</summary>
     public const double Fast = 192 * 2 / Shots.PassesAMtick;
+    /// <summary>The command game's two slower speeds, its script's (UNIT.EMC): 40 of 256 on its way to the next set-down with
+    /// more still aboard, one sixteen a movement tick; 128 of 256 with a load and no place for it, six sixteens.</summary>
+    public const double Between = 16 * 2 / Shots.PassesAMtick, Seeking = 96 * 2 / Shots.PassesAMtick;
     internal static double Speed(WorldState s) => s.Commander ? Fast : Pace;
     public const int Far = 2500;                  // a leg longer than this is flown
     public const int High = 600;                  // it flies this far over the ground
@@ -50,6 +53,7 @@ public static class Ferry
         public (int X, int Z) To;                 // where it is taking it
         public Entity? E;                         // its own record this pass (made again whenever it is gone)
         public Airlift.Trip? Trip;                // the command game: another job than a harvester's, and what it carries on it (Airlift)
+        public bool Sought;                       // the command game: the square it came to was taken, and it goes to another at Seeking
         public int Hp = 100;                      // the command game: its hit points, the carryall's 100 (Shots.HitAir)
     }
 
@@ -107,11 +111,11 @@ public static class Ferry
     }
 
     /// <summary>A step toward a place; true once over it.</summary>
-    internal static bool Toward(WorldState s, Wing w, double tx, double tz, int ticks)
+    internal static bool Toward(WorldState s, Wing w, double tx, double tz, int ticks, double? pace = null)
     {
         double dx = tx - w.X, dz = tz - w.Z, far = Math.Sqrt(dx * dx + dz * dz);
         if (far <= Over) return true;
-        var step = Math.Min(Speed(s) * ticks, far);
+        var step = Math.Min((pace ?? Speed(s)) * ticks, far);
         (w.X, w.Z) = (w.X + dx / far * step, w.Z + dz / far * step);
         w.Heading = (ushort)((int)Math.Round(Math.Atan2(dx, dz) * 32768 / Math.PI) & 0xFFFF);
         return false;
@@ -165,7 +169,7 @@ public static class Ferry
         var target = w.Held is null && w.Job is { } asked ? Of(asked) : null;
 
         var cruise = Ground(s, w.X, w.Z) + High;
-        bool Toward(double tx, double tz) => Ferry.Toward(s, w, tx, tz, ticks);
+        bool Toward(double tx, double tz) => Ferry.Toward(s, w, tx, tz, ticks, w.Sought && s.Commander ? Seeking : null);
         bool Height(double y) => Ferry.Height(w, y, ticks);
         var moving = false;
         switch (w.Doing)
@@ -192,7 +196,7 @@ public static class Ferry
                 if (!Toward(w.To.X, w.To.Z)) break;
                 if (s.Commander && !(w.Job?.Dock is { Inside: null } dock && s.Structures.Contains(dock) && dock.Covers(w.To.X >> 9, w.To.Z >> 9)) && !Squares.Free(s, w.To.X >> 9, w.To.Z >> 9))
                 {                                                            // the command game: another is on that square
-                    w.To = Squares.Nearest(s, w.To.X, w.To.Z) ?? w.To;
+                    (w.To, w.Sought) = (Squares.Nearest(s, w.To.X, w.To.Z) ?? w.To, true);
                     break;
                 }
                 (w.X, w.Z) = w.To;
@@ -205,7 +209,7 @@ public static class Ferry
                     Place(down, w.X, Ground(s, w.X, w.Z), w.Z, w.Heading, onGround: true);
                     down.SetL(6, down.Flags & ~(1 << 21));
                     if (w.Job is { } done) (done.Carried, done.Lift) = (false, null);
-                    (w.Held, w.Job, w.Doing) = (null, null, Doing.Idle);
+                    (w.Held, w.Job, w.Doing, w.Sought) = (null, null, Doing.Idle, false);
                     if (s.Commander) Squares.Changed(s);
                 }
                 break;
