@@ -570,7 +570,8 @@ public static class Orders
         if (o.Foe is { Air: { } hit })                                       // an aircraft takes the hit at once; the rocket drawn flying up to it is a picture
         {
             Shots.Trail(s, x, z, hit, o.Type == ExtraKinds.Rocketeer ? Shots.Flight.Rocket : Shots.Flight.MiniRocket, o.Owner);
-            Shots.HurtAir(hit, gun.Damage);
+            // a trooper's past two squares is its small rocket, a quarter less in it (as Shots.Fire)
+            Shots.HurtAir(hit, o.Type == ExtraKinds.BazookaMan && Shots.Far(x, z, aim.X, aim.Z) > 2 * Shots.Square ? gun.Damage - gun.Damage / 4 : gun.Damage);
         }
         else Shots.Fire(s, x, z, aim.X, aim.Z, gun.Damage, gun.Shot, o.Owner, e);
         o.Reload = gun.Delay * 2;
