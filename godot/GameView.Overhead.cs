@@ -634,6 +634,13 @@ public partial class GameView
             case "cancel": if (overBuilding is { } cb) Structures.Cancel(s, cb); return "cancelled";
             case "repair": return overBuilding is { Side: 0 } rb ? Structures.Repair(s, rb) ?? (rb.Repairing ? "repairing" : "repair stopped") : "no building of yours picked";
             case "place": return OverheadPlace((int)D(2), (int)D(3));
+            case "placenear":                                                    // a check's aid: the yard's finished building set down by the yard where it fits, and picked
+            {
+                if (Structures.Of(s, 0).FirstOrDefault(b => b.Kind == Structures.Kind.Yard && b.Ready) is not { } ready) return "nothing is ready to place";
+                if (Structures.PlaceNear(s, ready) is { } no) return no;
+                overBuilding = Structures.Of(s, 0).Last(); overPicks.Clear();
+                return $"{overBuilding.Info.Name} placed at squares {overBuilding.Cx},{overBuilding.Cz}, hit points {Structures.HitPoints(s, overBuilding)}";
+            }
             case "fly":                                                          // a check's aid: an aircraft of a side put in the air - rts fly ornithopter|carryall SIDE X Z
             {
                 int side = (int)D(3), fx = (int)D(4), fz = (int)D(5), high = s.Ground.Height((ushort)fx, (ushort)fz);
@@ -668,6 +675,21 @@ public partial class GameView
                 if (a[1] == "harvest") return $"harvester at {hu.X},{hu.Z}: {Orders.Give(s, hu.Type, hu.X, hu.Z, 0, Orders.Kind.Harvest, hu.X, hu.Z) ?? "told to harvest there"}";
                 if (Structures.Of(s, 0).FirstOrDefault(b => b.Kind == Structures.Kind.Refinery) is not { } to) return "he has no refinery";
                 return $"harvester at {hu.X},{hu.Z}: {Orders.Give(s, hu.Type, hu.X, hu.Z, 0, Orders.Kind.Home, to.X, to.Z) ?? $"sent home to {to.X},{to.Z}"}";
+            }
+            case "hurt":                                                         // a check's aid: the unit nearest a place takes this much off its hit points - rts hurt X Z AMOUNT
+            {
+                int tx = (int)D(2), tz = (int)D(3);
+                var hit = Orders.Units(s).OrderBy(u => Math.Max(Math.Abs(u.X - tx), Math.Abs(u.Z - tz))).Cast<Orders.Unit?>().FirstOrDefault();
+                if (hit is not { } hu) return "no unit";
+                var had = Orders.HitPointsOf(s, hu);
+                Orders.Hurt(s, hu, (int)D(4));
+                return $"{(hu.Side == 0 ? "his" : "their")} {ExtraKinds.Name(hu.Type)} at {hu.X},{hu.Z} load {hu.Load}: {had} hit points, {(int)D(4)} taken";
+            }
+            case "spice":                                                        // the levels of spice on the squares four round a place, north up; and all of the map's - rts spice X Z
+            {
+                int cx = (int)D(2) >> 9, cz = (int)D(3) >> 9;
+                var levels = Enumerable.Range(-4, 9).Select(dz => string.Concat(Enumerable.Range(-4, 9).Select(dx => Spice.On(s, cx + dx, cz - dz) switch { 0 => ".", 1 => "o", _ => "O" })));
+                return $"round square {cx},{cz}: {string.Join(" / ", levels)}; on it {Spice.On(s, cx, cz)}; all levels {s.SpiceOn.Sum(b => (int)b)}";
             }
             case "air":                                                          // every aircraft: whose, what it does, its hit points, where
                 return string.Join("\n", s.Flappers.Select(f => $"ornithopter side {f.Owner} {f.Doing} hp {f.Hp} at {(int)f.X},{(int)f.Z}")
