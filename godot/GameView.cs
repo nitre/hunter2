@@ -433,6 +433,8 @@ public partial class GameView : Node2D
     static readonly byte[] AllSand = [.. Enumerable.Repeat(SandZone.Sand, Terrain.Size * Terrain.Size)];
     /// <summary>STUNTIN's land's height (game units: ScrIsland.LandHeight as the map's byte, halved, x 16).</summary>
     const int ScrLand = ScrIsland.LandHeight / 2 * 16;
+    /// <summary>A Wormie mission's sand's height, worked out the same way (rules Desert.SandLevel).</summary>
+    const int DesertLand = Hunter.Rules.Desert.SandLevel / 2 * 16;
     MeshInstance3D? scrMountains;                                                       // STUNTIN': the mountain horizon (MountainMesh)
     MeshInstance3D? scrRoad;                                                             // STUNTIN': the road on its face (RoadMesh)
     MeshInstance3D? scrBridge;                                                           // Draw Bridge's moving strips (rebuilt as they move)
@@ -1989,10 +1991,13 @@ public partial class GameView : Node2D
             real3d.SetShore(f.Terrain.Map);
             real3d.SandFace = sandLook is not null;
             // STUNTIN': no sea - the plane under the world is the land carried on past the map's edge, at the land's height
-            var landOn = shownFace == ScrIsland.Face;
+            // WORMIE'S MISSIONS: no sea either - their ground is a desert walled round with no sea cell in it (rules Desert), and
+            // the plane is its sand carried on, at the sand's height
+            var desert = SandIsland && play.State.Sortie is not null && f.Sand is not null;
+            var landOn = shownFace == ScrIsland.Face || desert;
             real3d.Sea.SetShaderParameter("land_plane", landOn);
             real3d.Sky.SetShaderParameter("land_plane", landOn);
-            real3d.Sea.SetShaderParameter("sea_off", new Vector3(32768, landOn ? ScrLand - 1 : -1, -32768));
+            real3d.Sea.SetShaderParameter("sea_off", new Vector3(32768, desert ? DesertLand - 1 : landOn ? ScrLand - 1 : -1, -32768));
             if (shownFace == ScrIsland.Face && scrRoad is null && (f.Ground.Road?.Road ?? ScrRoad.Load(data.Directory, Math.Max(ScrTrack, 0))) is { } road)
             {                                                                            // STUNTIN': the track's road, made the first time the face shows
                 scrRoadMaterial = new ShaderMaterial { Shader = GD.Load<Shader>("res://real3d/road.gdshader") };
