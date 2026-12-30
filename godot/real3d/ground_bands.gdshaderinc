@@ -130,5 +130,5 @@ vec3 ground_band_albedo(int word, float depth, float lit_light) {
     int c = view_faded(word, fade_level);
     vec3 rgb = nibbles(death_step > 0 ? death_faded(c, death_step) : c) * 17.0;
     vec3 lit_rgb = min(rgb * lit_light * band_gain, vec3(255.0));
-    return to_linear(floor(mix(lit_rgb, sky_nib(5) * 17.0, haze_amount(depth)) + 0.5) / 255.0);
+    return to_linear(floor(mix(lit_rgb, haze_rgb8(), haze_amount(depth)) + 0.5) / 255.0);
 }

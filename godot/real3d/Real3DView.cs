@@ -169,6 +169,8 @@ public sealed partial class Real3DView : Node
     /// (GROUND COLOURS: BANDS' shore).</summary>
     /// <summary>PLANET step 4: another face's shallows (set on every material each frame, as at the start).</summary>
     public bool SandFace;
+    /// <summary>NO WATER (Wormie): far ground fades to the land's dust (world_colour.gdshaderinc haze_land).</summary>
+    public bool HazeLand;
     public void SetShore(byte[] map) => shoreTex = ShoreTexture(map);
 
     public static ImageTexture ShoreTexture(byte[] map, bool fromSea = false)
@@ -306,6 +308,7 @@ public sealed partial class Real3DView : Node
             m.SetShaderParameter("lens_pivot", lensPivot);
             m.SetShaderParameter("haze_mode", haze);                 // HAZE: off / bands / fine
             m.SetShaderParameter("haze_far", hazeFar);               // the chosen distance's far edge (ViewDistance.FarEdge)
+            m.SetShaderParameter("haze_land", HazeLand);             // NO WATER (Wormie): the haze is the land's dust, not the sea's blue
             m.SetShaderParameter("sea_living", livingSea);           // SEA: original / living (the sea plane and the card's coast water)
             m.SetShaderParameter("sea_cycle", livingSea && seaCycling);   // SEA: CYCLING
             m.SetShaderParameter("shore_tex", shoreTex);

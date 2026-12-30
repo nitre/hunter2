@@ -25,7 +25,7 @@ vec3 world_speck_hazed8(int idx, vec4 fragcoord, float depth, float lit_light, f
     vec3 plain = min(world_rgb8(idx, fragcoord) * lit_light, vec3(255.0));
     vec3 shade = min(world_rgb8(idx, fragcoord) * lit_light * speck, vec3(255.0));
     float f = haze_amount(depth);
-    return floor(mix(mix(shade, plain, f), sky_nib(5) * 17.0, f) + 0.5);
+    return floor(mix(mix(shade, plain, f), haze_rgb8(), f) + 0.5);
 }
 
 vec3 world_speck_hazed(int idx, vec4 fragcoord, float depth, float lit_light, float speck) {

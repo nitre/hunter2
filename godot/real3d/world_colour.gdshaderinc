@@ -264,6 +264,12 @@ vec3 world_albedo(int idx, vec4 fragcoord) { return to_linear(world_rgb8(idx, fr
 uniform int haze_mode = 0;                       // 0 off, 1 bands, 2 fine
 uniform float haze_far = 3200.0;                 // world units ahead of the eye where the drawn ground ends
 
+// NO WATER (Wormie): the far ground fades to the land carried on past it - the dust's middle colour (dust.gdshaderinc
+// DUST_KEYS) at the day's light - where it faded to the haze over the sea's edge, the sea's blue (the sky's band 5).
+uniform bool haze_land = false;
+vec3 haze_to(float fx) { return haze_land ? nibbles(view_faded(0x764, fade_level)) * 17.0 : sky_nib_x(5, fx) * 17.0; }
+vec3 haze_rgb8() { return haze_land ? nibbles(view_faded(0x764, fade_level)) * 17.0 : sky_nib(5) * 17.0; }   // the same, where the column is not asked
+
 float haze_amount(float depth) {
     if (haze_mode == 0) return 0.0;
     float f = clamp((depth - 0.75 * haze_far) / (0.25 * haze_far), 0.0, 1.0);
@@ -274,7 +280,7 @@ vec3 world_hazed8(int idx, vec4 fragcoord, float depth) {        // 0..255 a cha
     vec3 c = world_rgb8(idx, fragcoord);
     float f = haze_amount(depth);
     if (f <= 0.0) return c;
-    vec3 m = mix(c, sky_nib_x(5, fragcoord.x) * 17.0, f);
+    vec3 m = mix(c, haze_to(fragcoord.x), f);
     return floor(m + 0.5);                                         // full colour
 }
 
@@ -283,7 +289,7 @@ vec3 world_hazed(int idx, vec4 fragcoord, float depth) { return to_linear(world_
 // SUN SHADING's ground (sunshade.gdshaderinc ground_sun_light): the colour times its light, in full colour, then the haze.
 vec3 world_lit_hazed(int idx, vec4 fragcoord, float depth, float lit_light) {
     vec3 lit_rgb = min(world_rgb8(idx, fragcoord) * lit_light, vec3(255.0));
-    return to_linear(floor(mix(lit_rgb, sky_nib_x(5, fragcoord.x) * 17.0, haze_amount(depth)) + 0.5) / 255.0);
+    return to_linear(floor(mix(lit_rgb, haze_to(fragcoord.x), haze_amount(depth)) + 0.5) / 255.0);
 }
 
 // Setting SEA: LIVING, the card's sea (ideas 2, 3 and 4 of the eight sea ideas): the sea was ONE flat colour - index 16, the last sky band, the same everywhere.

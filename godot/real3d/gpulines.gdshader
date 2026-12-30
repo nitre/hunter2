@@ -167,7 +167,7 @@ void fragment() {
     float d = cam_interior ? 0.0 : depth_;
     float lit = shadow_bias >= 0.0 && in_sun_shadow(shadow_p, shadow_bias) ? own_light_shade : own_light;   // SHADOWS: REAL
     if (own_tint != vec3(0.0))                                                       // as gpumodels_body: tinted, lit and hazed
-        ALBEDO = to_linear(floor(mix(tinted_rgb8(int(round(tag)), FRAGCOORD, own_tint, own_light), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);
+        ALBEDO = to_linear(floor(mix(tinted_rgb8(int(round(tag)), FRAGCOORD, own_tint, own_light), haze_rgb8(), haze_amount(d)) + 0.5) / 255.0);
     else if (lit != 1.0)
         ALBEDO = world_lit_hazed(int(round(tag)), FRAGCOORD, d, lit);
     else

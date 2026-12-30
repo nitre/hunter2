@@ -128,7 +128,7 @@ public sealed class Sky
             for (var k = 0; k < 6; k++) if (y > bands[k]) c = Colours[k + 1];
             col[y] = c;
         }
-        if (!Steps) return col;
+        if (!Steps) return Dried(col, bands);
         for (var k = 0; k < 5; k++)
         {
             var lo = bands[k] + 1;                                          // the band's colour shows from the row after the copper's line
@@ -147,6 +147,17 @@ public sealed class Sky
                 for (int y = lo + j * rows / parts, end = lo + (j + 1) * rows / parts; y < end; y++) col[y] = c;
             }
         }
+        return Dried(col, bands);
+    }
+
+    /// <summary>NO WATER (Wormie): the colour under the horizon in place of the sea's - the land carried on. Null: the sea.
+    /// The band over the horizon, the haze over the sea's edge in the sea's blue, is then the band above it run down.</summary>
+    public ushort? Land;
+
+    ushort[] Dried(ushort[] col, int[] bands)
+    {
+        if (Land is not { } land) return col;
+        for (var y = bands[4] + 1; y < View.Height; y++) col[y] = y > bands[5] ? land : Colours[4];
         return col;
     }
 

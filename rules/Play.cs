@@ -1201,9 +1201,15 @@ public sealed partial class Play
     /// his first picture).</summary>
     public ushort[] Screen2 => ScreenOf(View2.Pixels, Picture2Camera, State.Panel2);
 
+    /// <summary>NO WATER (Wormie): on a sand face with no sea - a mission's desert, the drained island - the game's own
+    /// picture shows the sand's main colour under the horizon (the view's colour 11, the land's lightest brown) where
+    /// the sea's showed (Sky.Land). Null anywhere else.</summary>
+    ushort? DryLand => State.Planet is { } planet && planet.Faces[planet.Current].Sand is { } zone && (zone.Dry || zone.Mission) ? _d.PaletteBanks[2][11] : null;
+
     ushort[] ScreenOf(byte[] viewPixels, Camera? cam, Panel? panel2 = null)
     {
         var bank2 = _d.PaletteBanks[2];
+        _sky.Land = DryLand;
         var rows = _sky.Rows((cam ?? State.Camera).Height0E);               // an in-between / second picture has its own camera (Play.Smooth.cs, Play.View2.cs)
         var sky15 = OnMap ? _sky.Colours[6] : (ushort)0;                     // $62B4(0): the horizon at line 0
         var smooth = SmoothDrawLevel;                                        // ENHANCEMENT (SmoothLight): -1 = the original's levels
@@ -1243,6 +1249,7 @@ public sealed partial class Play
     public (ushort[] View, ushort[] Panel) Palette(int row = 20)
     {
         var bank = _d.PaletteBanks[2];
+        _sky.Land = DryLand;
         var rows = _sky.Rows((_pictureCamera ?? State.Camera).Height0E);    // an in-between picture has its own camera (Play.Smooth.cs)
         var smooth = SmoothDrawLevel;                                        // ENHANCEMENT (SmoothLight): -1 = the original's levels
         ushort Level(ushort c) => DeathFading ? Faded(c, _deathOnShow) : smooth >= 0 ? Faded60(c, smooth) : Faded(c, FadeLevel);

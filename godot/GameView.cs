@@ -1995,6 +1995,7 @@ public partial class GameView : Node2D
             // island game's is drained (rules SandZone.Drain); the plane is the sand carried on, at the sand's height
             var desert = SandIsland && f.Sand is not null;
             var landOn = shownFace == ScrIsland.Face || desert;
+            real3d.HazeLand = desert;
             real3d.Sea.SetShaderParameter("land_plane", landOn);
             real3d.Sky.SetShaderParameter("land_plane", landOn);
             real3d.Sea.SetShaderParameter("sea_off", new Vector3(32768, desert ? (f.Sand!.Dry ? Hunter.Rules.SandZone.FlatHeight * 8 : DesertLand) - 1 : landOn ? ScrLand - 1 : -1, -32768));

@@ -207,11 +207,11 @@ void fragment() {
     float d = cam_interior ? 0.0 : depth_;
     float light = shadow_bias >= 0.0 && in_sun_shadow(shadow_p, shadow_bias) ? own_light_shade : own_light;   // SHADOWS: REAL
     if (house_ > 0.5)
-        ALBEDO = to_linear(floor(mix(min(house_rgb8(int(house_ + 0.5)) * light, vec3(255.0)), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);   // lit and hazed as world_lit_hazed
+        ALBEDO = to_linear(floor(mix(min(house_rgb8(int(house_ + 0.5)) * light, vec3(255.0)), haze_rgb8(), haze_amount(d)) + 0.5) / 255.0);   // lit and hazed as world_lit_hazed
     else if (even_ > 0.5)                                             // its palette colour times the sun's light, even, then hazed
-        ALBEDO = to_linear(floor(mix(min((kit_ > 0.5 ? kit_nib(kit_colours[int(kit_ + 0.5)]) : view_nib(int(round(tag)))) * 17.0 * light, vec3(255.0)), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);
+        ALBEDO = to_linear(floor(mix(min((kit_ > 0.5 ? kit_nib(kit_colours[int(kit_ + 0.5)]) : view_nib(int(round(tag)))) * 17.0 * light, vec3(255.0)), haze_rgb8(), haze_amount(d)) + 0.5) / 255.0);
     else if (own_tint != vec3(0.0))
-        ALBEDO = to_linear(floor(mix(tinted_rgb8(int(round(tag)), FRAGCOORD, own_tint, light), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);   // lit and hazed as world_lit_hazed
+        ALBEDO = to_linear(floor(mix(tinted_rgb8(int(round(tag)), FRAGCOORD, own_tint, light), haze_rgb8(), haze_amount(d)) + 0.5) / 255.0);   // lit and hazed as world_lit_hazed
     else if (light != 1.0)
         ALBEDO = world_lit_hazed(int(round(tag)), FRAGCOORD, d, light);   // lighter than its lightest paint (SunShade.Over)
     else

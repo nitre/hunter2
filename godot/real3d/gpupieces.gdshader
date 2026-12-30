@@ -81,8 +81,8 @@ void vertex() {
 void fragment() {
     float d = cam_interior ? 0.0 : depth_;
     if (house_ > 0.5)
-        ALBEDO = to_linear(floor(mix(min(house_rgb8(int(house_ + 0.5)) * own_light, vec3(255.0)), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);
+        ALBEDO = to_linear(floor(mix(min(house_rgb8(int(house_ + 0.5)) * own_light, vec3(255.0)), haze_rgb8(), haze_amount(d)) + 0.5) / 255.0);
     else if (own_tint != vec3(0.0))
-        ALBEDO = to_linear(floor(mix(tinted_rgb8(int(round(tag)), FRAGCOORD, own_tint, own_light), sky_nib(5) * 17.0, haze_amount(d)) + 0.5) / 255.0);   // lit and hazed as world_lit_hazed
+        ALBEDO = to_linear(floor(mix(tinted_rgb8(int(round(tag)), FRAGCOORD, own_tint, own_light), haze_rgb8(), haze_amount(d)) + 0.5) / 255.0);   // lit and hazed as world_lit_hazed
     else ALBEDO = own_light != 1.0 ? world_lit_hazed(int(round(tag)), FRAGCOORD, d, own_light) : world_hazed(int(round(tag)), FRAGCOORD, d);
 }

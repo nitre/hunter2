@@ -28,5 +28,5 @@ void fragment() {
     int c = faded(int(round(word_)), lv >= 15 ? 16 : lv);
     vec3 rgb = nibbles(death_step > 0 ? death_faded(c, death_step) : c) * 17.0;
     vec3 lit = min(rgb * light_, vec3(255.0));
-    ALBEDO = to_linear(floor(mix(lit, sky_nib(5) * 17.0, haze_amount(depth_)) + 0.5) / 255.0);
+    ALBEDO = to_linear(floor(mix(lit, haze_rgb8(), haze_amount(depth_)) + 0.5) / 255.0);
 }
