@@ -220,6 +220,8 @@ public sealed class WorldState
     public readonly Random ShotDice = new(2);
     /// <summary>The command game: the units destroyed this pass, each going off at the next (Orders.Hurt, Shots.Wrecked).</summary>
     public readonly List<(int Type, int X, int Z, int Load, int Side, int House)> Wrecks = [];
+    /// <summary>The command game: the soldiers wrecks leave, each waiting for its square to be free (Shots.Survivors).</summary>
+    public readonly List<(int Cx, int Cz, int Side, int House, int Left)> Survivors = [];
     /// <summary>The command game: the dice a harvester takes spice by (Spice.Harvest).</summary>
     public readonly Random HarvestDice = new(4);
     /// <summary>The command game's units under way from one square to the next, and which squares are held (Squares).</summary>

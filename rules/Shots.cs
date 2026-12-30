@@ -236,6 +236,7 @@ public static class Shots
             s.Wrecks.Clear();
             foreach (var w in wrecks) Wrecked(s, w.Type, w.X, w.Z, w.Load, w.Side, w.House);
         }
+        if (s.Survivors.Count > 0) Survivors(s, ticks);
         for (var i = s.Shots.Count - 1; i >= 0; i--)
         {
             var q = s.Shots[i];
@@ -276,8 +277,25 @@ public static class Shots
         if (!GoesOff(type)) return;
         Explode(s, x, z, Structures.Unit(type).HitPoints, side, null, dents: true);
         // a soldier of its side may be left where it stood (Script_Unit_RandomSoldier: the table's spawnChance of 256)
-        if (s.ShotDice.Next(256) >= (type == ExtraKinds.Harvester ? 128 : 64) || !Squares.Free(s, x >> 9, z >> 9)) return;
-        int mx = Squares.Mid(x >> 9), mz = Squares.Mid(z >> 9);
+        if (s.ShotDice.Next(256) < (type == ExtraKinds.Harvester ? 128 : 64)) s.Survivors.Add((x >> 9, z >> 9, side, house, SurvivorWaits));
+    }
+
+    /// <summary>The soldier a wreck leaves stands up once its square is free - the wreck itself holds it a few passes; a
+    /// square still held after SurvivorWaits passes leaves none.</summary>
+    const int SurvivorWaits = 100;
+    static void Survivors(WorldState s, int ticks)
+    {
+        for (var i = s.Survivors.Count - 1; i >= 0; i--)
+        {
+            var (cx, cz, side, house, left) = s.Survivors[i];
+            if (Squares.Free(s, cx, cz)) { s.Survivors.RemoveAt(i); Survivor(s, cx, cz, side, house); }
+            else if (left <= ticks) s.Survivors.RemoveAt(i);
+            else s.Survivors[i] = (cx, cz, side, house, left - ticks);
+        }
+    }
+    static void Survivor(WorldState s, int cx, int cz, int side, int house)
+    {
+        int mx = Squares.Mid(cx), mz = Squares.Mid(cz);
         var rec = Spice.Record(ExtraKinds.Rifleman, mx, s.Ground.Height((ushort)mx, (ushort)mz), mz, Structures.Unit(ExtraKinds.Rifleman).HitPoints, fuel: 0x40, heading: 0);
         rec[0x0E] = Refinery.VehicleRounds;
         rec[0x0F] = (byte)(side << 7);
