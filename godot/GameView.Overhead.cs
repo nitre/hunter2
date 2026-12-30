@@ -642,9 +642,20 @@ public partial class GameView
                 else return "ornithopter or carryall";
                 return $"{a[2]} of side {side} at {fx},{fz}; ornithopters {string.Join(" ", s.Flappers.Select(f => $"[side {f.Owner} {f.Doing} hp {f.Hp} at {(int)f.X},{(int)f.Z}]"))}";
             }
+            case "bring":                                                        // a check's aid: a carryall of his put twelve squares east of a place, bringing one unit there - rts bring NAME X Z (a name's spaces as _)
+            {
+                var kind = Enumerable.Range(0, 256).Where(t => ExtraKinds.Name(t) == a[2].Replace('_', ' ')).DefaultIfEmpty(-1).First();
+                if (kind < 0) return "no such unit";
+                int bx = (int)D(3), bz = (int)D(4), from = Math.Min(bx + 12 * 512, 65535);
+                var carrier = new Ferry.Wing { Owner = 0, X = from, Z = bz, Y = s.Ground.Height((ushort)from, (ushort)bz) + Ferry.High };
+                var trip = new Airlift.Trip { Step = Airlift.Step.Carry, To = (bx, bz) };
+                trip.Load.Add(new Unloading.Cargo { Order = new Orders.Order { Owner = 0, Type = kind }, HitPoints = Structures.Unit(kind).HitPoints, Fuel = 0x40, Rounds = 99 });
+                carrier.Trip = trip; s.Visitors.Add(carrier);
+                return $"a carryall at {from},{bz} brings a {ExtraKinds.Name(kind)} to {bx},{bz}";
+            }
             case "air":                                                          // every aircraft: whose, what it does, its hit points, where
                 return string.Join("\n", s.Flappers.Select(f => $"ornithopter side {f.Owner} {f.Doing} hp {f.Hp} at {(int)f.X},{(int)f.Z}")
-                    .Concat(s.Wings.Concat(s.Visitors).Select(w => $"carryall side {w.Owner} {w.Doing} hp {w.Hp} at {(int)w.X},{(int)w.Z}")).DefaultIfEmpty("none"));
+                    .Concat(s.Wings.Concat(s.Visitors).Select(w => $"carryall side {w.Owner} {w.Doing} hp {w.Hp} at {(int)w.X},{(int)w.Z}{(w.Trip is { } job ? $" {job.Step} with {job.Load.Count}{(job.Seek ? " SEEKING" : "")}" : "")}{(w.Sought ? " SEEKING" : "")}")).DefaultIfEmpty("none"));
             case "put":                                                          // a check's aid: a building of his set down whole by his yard, and picked
                 if (!System.Enum.TryParse<Structures.Kind>(a[2], true, out var putKind)) return "no such building";
                 overBuilding = Structures.Grant(s, 0, putKind); overPicks.Clear();
