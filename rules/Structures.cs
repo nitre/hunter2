@@ -518,6 +518,8 @@ public static class Structures
         // the player's armed unit guards where it is set down, as a Dune II unit's first action is to guard: standing with
         // no order it did not fire back (the computer gives its own their orders, Rival)
         if (maker.Side == 0 && Orders.Armed(type)) Orders.Give(s, type, x, z, 0, Orders.Kind.Guard, x, z);
+        // a harvester harvests from where it is set down, either side's (unit.c Unit_SetPosition)
+        if (type == ExtraKinds.Harvester) Orders.Give(s, type, x, z, maker.Side, Orders.Kind.Harvest, x, z);
         return true;
     }
 
