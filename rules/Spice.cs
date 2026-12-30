@@ -263,7 +263,7 @@ public static class Spice
     public static void Spill(WorldState s, int cx, int cz, int radius)
     {
         if (radius <= 0 || s.Planet?.Faces[s.Planet.Current].Sand is not { } zone) return;
-        bool Takes(int x, int z) => (uint)x < Terrain.Size && (uint)z < Terrain.Size && zone.Kind[z * Terrain.Size + x] == SandZone.Sand && !s.Structures.Any(b => b.Covers(x, z));
+        bool Takes(int x, int z) => (uint)x < Terrain.Size && (uint)z < Terrain.Size && zone.Kind[z * Terrain.Size + x] is SandZone.Sand or SandZone.Dune && !s.Structures.Any(b => b.Covers(x, z));
         for (var dz = -radius; dz <= radius; dz++)
             for (var dx = -radius; dx <= radius; dx++)
             {
