@@ -735,7 +735,7 @@ public static class StartState
                                                                    // weapon load - his gun comes from HIS pack
                                                                    // (NewPack), and the icon and count go to his
                                                                    // own panel (ENHANCEMENT mp_panel)
-        if (planet) s.Planet = Planet.Build(s, d, fixSpikes, fullerWorld, Math.Max(scrTrack, 0));   // ENHANCEMENT (PLANET): the five faces round this one,
+        if (planet) s.Planet = Planet.Build(s, d, fixSpikes, fullerWorld, Math.Max(scrTrack, 0), dry: sandIsland);   // ENHANCEMENT (PLANET): the five faces round this one,
                                                                    // the folds stitched, the sampler routed (after the
                                                                    // spawn: the start is never at a fold)
         ScrDrive.Events.Clear();                                             // a new game: the last race's hits, restarts and wrecks go

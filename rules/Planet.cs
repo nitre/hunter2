@@ -80,7 +80,8 @@ public sealed partial class Planet
     /// the spike fix as the state had it). seaBorder: a grown face's outer ring of heights set to the sea's level
     /// (the rule that keeps every fold under water; the three worlds' maps are never touched). Then the folds are
     /// stitched and every ground routes through the layer.</summary>
-    public static Planet Build(WorldState s, GameData d, bool fixSpikes, int fullerWorld = 0, int scrTrack = 0)
+    /// dry: the sand face with no sea (Wormie's island game; SandZone.Drain).
+    public static Planet Build(WorldState s, GameData d, bool fixSpikes, int fullerWorld = 0, int scrTrack = 0, bool dry = false)
     {
         var p = new Planet(s) { Current = WorldFace };
         p.Faces[WorldFace] = new Face { Index = WorldFace, Seed = d.Worlds[s.Mode].Seed, Mode = s.Mode, Terrain = s.Terrain, Ground = s.Ground,
@@ -95,6 +96,14 @@ public sealed partial class Planet
             if (fixSpikes && !shaped) FineGround.Unwrapped(terrain, seed).CopyTo(terrain.Map, 0);
             if (!shaped) SeaBorder(terrain, Band);                           // (STUNTIN', a mission: land to the face's edge, no sea)
             if (i == SandZone.Face && desert is null) SandZone.OneIsland(terrain);              // THE SAND ZONE: the islets round the main land go under
+            SandZone? drained = null;
+            if (i == SandZone.Face && desert is null && dry)                // WORMIE'S ISLAND GAME, NO WATER: its sand and rock as they
+            {                                                               // grew with the sea round them, then every sea point flat land
+                drained = new SandZone(terrain) { OnPlateau = s.Commander };
+                var grown = terrain;
+                terrain = Terrain.Shaped((c, r) => Math.Max(SandZone.FlatHeight, grown.Height(c, r)), 0);
+                drained.Drain();
+            }
             var ground = new Ground(new MapMemory(terrain, d.Objfile, d.Sinfile)) { Maths32 = s.Maths32 };
             if (scr)                                                        // STUNTIN' (TALL GROUND): its full heights, past the byte's
             {                                                               // 4080, in the stores - at the game's N (1 without finer ground)
@@ -115,7 +124,7 @@ public sealed partial class Planet
                 ground.Smooth = FineGround.Smooth(FineGround.Unwrapped(terrain, seed), s.FineNum, s.FineDen);
             }
             var face = new Face { Index = i, Seed = seed, Mode = null, Terrain = terrain, Ground = ground, Grid = new byte[0x8000], FuelLow = [], Overflow = [],
-                                  Sand = i != SandZone.Face ? null : desert is not null ? new SandZone(desert) : new SandZone(terrain) { OnPlateau = s.Commander } };   // THE SAND ZONE: the first grown face
+                                  Sand = i != SandZone.Face ? null : desert is not null ? new SandZone(desert) : drained ?? new SandZone(terrain) { OnPlateau = s.Commander } };   // THE SAND ZONE: the first grown face
             if (scr) StartState.StoreRecord(face.Grid, face.Overflow, ScrIsland.Car(d, ground));
             else if (table is not null)                                     // the fuller world's own things on a grown face
                 foreach (var rec in face.Sand is null ? Fill.Plan(seed, terrain.Map, face.Grid, Math.Min(fullerWorld, 3), table, [], ground)

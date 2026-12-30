@@ -1991,13 +1991,13 @@ public partial class GameView : Node2D
             real3d.SetShore(f.Terrain.Map);
             real3d.SandFace = sandLook is not null;
             // STUNTIN': no sea - the plane under the world is the land carried on past the map's edge, at the land's height
-            // WORMIE'S MISSIONS: no sea either - their ground is a desert walled round with no sea cell in it (rules Desert), and
-            // the plane is its sand carried on, at the sand's height
-            var desert = SandIsland && play.State.Sortie is not null && f.Sand is not null;
+            // WORMIE: no sea either - a mission's ground is a desert walled round with no sea cell in it (rules Desert), the
+            // island game's is drained (rules SandZone.Drain); the plane is the sand carried on, at the sand's height
+            var desert = SandIsland && f.Sand is not null;
             var landOn = shownFace == ScrIsland.Face || desert;
             real3d.Sea.SetShaderParameter("land_plane", landOn);
             real3d.Sky.SetShaderParameter("land_plane", landOn);
-            real3d.Sea.SetShaderParameter("sea_off", new Vector3(32768, desert ? DesertLand - 1 : landOn ? ScrLand - 1 : -1, -32768));
+            real3d.Sea.SetShaderParameter("sea_off", new Vector3(32768, desert ? (f.Sand!.Dry ? Hunter.Rules.SandZone.FlatHeight * 8 : DesertLand) - 1 : landOn ? ScrLand - 1 : -1, -32768));
             if (shownFace == ScrIsland.Face && scrRoad is null && (f.Ground.Road?.Road ?? ScrRoad.Load(data.Directory, Math.Max(ScrTrack, 0))) is { } road)
             {                                                                            // STUNTIN': the track's road, made the first time the face shows
                 scrRoadMaterial = new ShaderMaterial { Shader = GD.Load<Shader>("res://real3d/road.gdshader") };

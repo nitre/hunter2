@@ -80,8 +80,23 @@ public sealed class SandZone
     /// <summary>The worm keeps this many map points off the sea (water is
     /// death to it): sand nearer the shore is no hunting ground, it neither goes there nor takes what stands there.</summary>
     public const int WormKeepsOffSea = 3;
-    /// <summary>Per map point: steps to the nearest sea point (int.MaxValue: no sea on the face).</summary>
+    /// <summary>Per map point: steps to the nearest sea point (int.MaxValue: no sea on the face). On a drained face
+    /// (Drain): to where the sea was, the island's old shore - the two players' bases still keep off it (ShaiHulud).</summary>
     public readonly int[] SeaSteps = new int[Terrain.Size * Terrain.Size];
+
+    /// <summary>NO WATER (Wormie's island game): the face has no sea - what was sea is flat open sand, FlatHeight map steps
+    /// high, the island standing in it as it grew. Sand in every rule: machines cross it, spice lies on it, and the worm
+    /// hunts over all of it, the old shore too (IsWormSand).</summary>
+    public bool Dry { get; private set; }
+    public const int FlatHeight = 1;
+
+    /// <summary>Every sea point becomes sand; the rock and the sand of the land stay as they grew with the sea round them.
+    /// The face's map is made land by its maker (Planet.Build).</summary>
+    public void Drain()
+    {
+        for (var i = 0; i < Kind.Length; i++) if (Kind[i] == Sea) Kind[i] = Sand;
+        Dry = true;
+    }
     /// <summary>Wormie as a command game: the start (and so the base) is the middle of the island's big rock (ShaiHulud.StartSpot).</summary>
     public bool OnPlateau;
     internal (int X, int Z)? Plateau, Plateau2;
@@ -115,7 +130,7 @@ public sealed class SandZone
     public byte At(int x, int z) => Kind[((z & 0xFFFF) >> 9) * Terrain.Size + ((x & 0xFFFF) >> 9)];
     public bool IsSand(int x, int z) => At(x, z) is Sand or Dune;
     /// <summary>Sand the worm goes on and hunts over: sand at least WormKeepsOffSea map points from the sea.</summary>
-    public bool IsWormSand(int x, int z) => IsSand(x, z) && SeaSteps[((z & 0xFFFF) >> 9) * Terrain.Size + ((x & 0xFFFF) >> 9)] >= WormKeepsOffSea;
+    public bool IsWormSand(int x, int z) => IsSand(x, z) && (Dry || SeaSteps[((z & 0xFFFF) >> 9) * Terrain.Size + ((x & 0xFFFF) >> 9)] >= WormKeepsOffSea);
     public bool IsRock(int x, int z) => At(x, z) == Rock;
 
     /// <summary>The fuller world's fill on the sand face: stones and rocks only - no trees, flowers or herds on sand
