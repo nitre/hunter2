@@ -313,7 +313,7 @@ public static class Shots
     /// missile drawn big for a Death Hand (ExtraKinds.DeathHand).</summary>
     static void Show(WorldState s, Shot q)
     {
-        var type = q.Flight switch { Flight.DeathHand => ExtraKinds.DeathHand, Flight.Rocket or Flight.TurretRocket => 0x58, Flight.MiniRocket => 0x53, _ => q.Damage < 20 ? 0x5F : 0x59 };
+        var type = q.Craft is not null ? q.Flight == Flight.MiniRocket ? ExtraKinds.AirShell : ExtraKinds.AirRocket : q.Flight switch { Flight.DeathHand => ExtraKinds.DeathHand, Flight.Rocket or Flight.TurretRocket => 0x58, Flight.MiniRocket => 0x53, _ => q.Damage < 20 ? 0x5F : 0x59 };
         int x = (int)Math.Round(q.X), z = (int)Math.Round(q.Z), ground = s.Ground.Height((ushort)x, (ushort)z), y = q.Craft is null ? ground + High : (int)Math.Round(q.Y);
         if (q.E is not { Alive: true } || q.E.W(4) != type || q.E.W(2) != 0)
             q.E = q.Craft is not null ? Last(s, x, y, z, type) : s.Players == 1 && !s.Entities.All[0].Alive ? null : StartState.SpawnInFreeSlot(s, x, y, z, type, 0, 0);
