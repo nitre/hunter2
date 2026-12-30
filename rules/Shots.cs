@@ -120,7 +120,7 @@ public static class Shots
     }
 
     /// <summary>A rocket turret's shot at what flies: the nearest aircraft of the other side within reach of a place takes this
-    /// much - a carryall of its own or one that came for a job (Ferry.Wing.Hp), an ornithopter (Raid). No shot flies. The
+    /// much - a carryall of its own or one that came for a job (Ferry.Wing.Hp), an ornithopter (Raid), at once (Trail draws the shot). The
     /// player's side: only one over ground he has uncovered. False: none is there. (A trooper and a launcher pick an
     /// aircraft as any target, by its worth: Orders.Best.)</summary>
     public static bool HitAir(WorldState s, int side, int x, int z, int reach, int damage)
@@ -129,6 +129,7 @@ public static class Shots
         var near = Aircraft(s, side).Where(a => Away(a) <= reach && (side != 0 || Seen(s, a.X, a.Z, 0))).OrderBy(Away).ToList();
         if (near.Count == 0) return false;
         HurtAir(near[0].Craft, damage);
+        Trail(s, x, z, near[0].Craft, Flight.TurretRocket, side);
         return true;
     }
 
@@ -164,6 +165,33 @@ public static class Shots
         public Entity? By;                        // the unit that fired it (a turret's: none)
         public (int, int) Was;                    // the square it was on last pass
         public Entity? E;                         // its picture this pass (Show)
+        public object? Craft;                     // a picture only: the aircraft it flies up to (Trail)
+        public double Y;                          // ... and its height
+        public int Life;                          // ... and the passes it has flown
+    }
+
+    /// <summary>THE PICTURE of a shot fired at an aircraft: a rocket from (x, z) that flies to where the aircraft is, climbing to
+    /// its height, and ends there in a small blast - or is gone with the aircraft, or after TrailLife passes. It hurts nothing
+    /// and changes nothing: the hit itself was taken when the shot was fired (HurtAir). Its record takes the last free slot,
+    /// as a blast's does (Picture).</summary>
+    internal static void Trail(WorldState s, int x, int z, object craft, Flight flight, int owner)
+    {
+        if (Where(s, craft) is not var (tx, tz)) return;
+        s.Shots.Add(new Shot { X = x, Z = z, DestX = tx, DestZ = tz, Speed = Speed(flight), Flight = flight, Owner = owner, Craft = craft, Y = s.Ground.Height((ushort)x, (ushort)z) + High, Damage = 20, Was = (x >> 9, z >> 9) });
+    }
+    const int TrailLife = 150;
+    static double HeightOf(object craft) => craft is Ferry.Wing w ? w.Y : craft is Raid.Flapper f ? f.Y : 0;
+
+    /// <summary>One pass of such a picture. False: it is over.</summary>
+    static bool Follow(WorldState s, Shot q, int ticks)
+    {
+        if ((q.Life += ticks) > TrailLife || Where(s, q.Craft!) is not var (tx, tz)) return false;
+        (q.DestX, q.DestZ) = (tx, tz);
+        double left = Math.Sqrt(Math.Pow(tx - q.X, 2) + Math.Pow(tz - q.Z, 2)), step = q.Speed * ticks, top = HeightOf(q.Craft!);
+        if (left <= step) { Picture(s, tx, tz, 0x61, (int)top); return false; }
+        q.X += (tx - q.X) / left * step; q.Z += (tz - q.Z) / left * step; q.Y += (top - q.Y) * step / left;
+        Show(s, q);
+        return true;
     }
 
     /// <summary>A shot leaves (x, z) for (tx, tz). A trooper's past two squares is a small rocket with a quarter less in it.</summary>
@@ -206,6 +234,13 @@ public static class Shots
         for (var i = s.Shots.Count - 1; i >= 0; i--)
         {
             var q = s.Shots[i];
+            if (q.Craft is not null)                                         // the picture of a shot at an aircraft
+            {
+                if (Follow(s, q, ticks)) continue;
+                if (q.E is { Alive: true } shown) { s.FerryHeld.Remove(shown); shown.B[0] = 0; }
+                s.Shots.RemoveAt(i);
+                continue;
+            }
             double left = Math.Sqrt(Math.Pow(q.DestX - q.X, 2) + Math.Pow(q.DestZ - q.Z, 2)), step = q.Speed * ticks;
             q.Fuse -= ticks;
             var there = left <= step;
@@ -232,14 +267,21 @@ public static class Shots
     /// that lets nothing touch it (21) - Hunter's blasts hurt what they touch, and the hurt here is Explode's alone. It takes
     /// the LAST free slot, not the first: the first would move every later record to another slot, and with the order the
     /// records are stepped in the game's course (mission eight ended 16000 passes earlier).</summary>
-    internal static void Picture(WorldState s, int x, int z, int type)
+    internal static void Picture(WorldState s, int x, int z, int type, int? y = null)
     {
-        if (type == 0 || s.Players == 1 && !s.Entities.All[0].Alive) return;
+        if (type == 0) return;
+        if (Last(s, x, y ?? s.Ground.Height((ushort)x, (ushort)z) + 20, z, type) is { } e) e.SetL(6, e.Flags | 1 << 21);
+    }
+
+    /// <summary>A record made in the last free slot. Null: there is none, or the player's own slot is the free one.</summary>
+    static Entity? Last(WorldState s, int x, int y, int z, int type)
+    {
+        if (s.Players == 1 && !s.Entities.All[0].Alive) return null;
         var all = s.Entities.All;
         var slot = Array.FindLastIndex(all, s.Entities.Spawnable - 1, s.Entities.Spawnable - s.Players, e => !e.Alive);
-        if (slot < 0) return;
-        StartState.Construct(s, slot, x, s.Ground.Height((ushort)x, (ushort)z) + 20, z, type, 0, 0);
-        all[slot].SetL(6, all[slot].Flags | 1 << 21);
+        if (slot < 0) return null;
+        StartState.Construct(s, slot, x, y, z, type, 0, 0);
+        return all[slot];
     }
 
     /// <summary>A shot goes off at (x, z) (Map_MakeExplosion). reach: the units it reaches, in sixteenths of a square. blast: the
@@ -273,9 +315,9 @@ public static class Shots
     static void Show(WorldState s, Shot q)
     {
         var type = q.Flight switch { Flight.DeathHand => ExtraKinds.DeathHand, Flight.Rocket or Flight.TurretRocket => 0x58, Flight.MiniRocket => 0x53, _ => q.Damage < 20 ? 0x5F : 0x59 };
-        int x = (int)Math.Round(q.X), z = (int)Math.Round(q.Z), ground = s.Ground.Height((ushort)x, (ushort)z), y = ground + High;
+        int x = (int)Math.Round(q.X), z = (int)Math.Round(q.Z), ground = s.Ground.Height((ushort)x, (ushort)z), y = q.Craft is null ? ground + High : (int)Math.Round(q.Y);
         if (q.E is not { Alive: true } || q.E.W(4) != type || q.E.W(2) != 0)
-            q.E = s.Players == 1 && !s.Entities.All[0].Alive ? null : StartState.SpawnInFreeSlot(s, x, y, z, type, 0, 0);
+            q.E = q.Craft is not null ? Last(s, x, y, z, type) : s.Players == 1 && !s.Entities.All[0].Alive ? null : StartState.SpawnInFreeSlot(s, x, y, z, type, 0, 0);
         if (q.E is not { } e) return;
         e.SetW(0x50, e.W(0x4A)); e.SetW(0x52, e.W(0x4C)); e.SetW(0x54, e.W(0x4E));   // where it was first: the in-between pictures read the step
         e.SetW(0x4A, x); e.SetW(0x4C, y); e.SetW(0x4E, z);

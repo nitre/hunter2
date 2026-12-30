@@ -567,7 +567,11 @@ public static class Orders
         if (Math.Abs((short)(want - heading)) >= 0x800) return true;         // (8 of Dune II's 256 a turn)
         o.Firing = true;
         if (o.Reload > 0) return true;
-        if (o.Foe is { Air: { } hit }) Shots.HurtAir(hit, gun.Damage);       // an aircraft: no shot flies, it takes the hit at once
+        if (o.Foe is { Air: { } hit })                                       // an aircraft takes the hit at once; the rocket drawn flying up to it is a picture
+        {
+            Shots.HurtAir(hit, gun.Damage);
+            Shots.Trail(s, x, z, hit, o.Type == ExtraKinds.Rocketeer ? Shots.Flight.Rocket : Shots.Flight.MiniRocket, o.Owner);
+        }
         else Shots.Fire(s, x, z, aim.X, aim.Z, gun.Damage, gun.Shot, o.Owner, e);
         o.Reload = gun.Delay * 2;
         if (gun.Twice && e.W(0x2A) > Structures.Unit(o.Type).HitPoints / 2) { o.Second = !o.Second; if (o.Second) o.Reload = Shots.TwiceAfter; }
