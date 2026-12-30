@@ -64,6 +64,7 @@ public static class Orders
         public int Fuel;                         // its tank when the order came
         public int Still;                        // blanks it has lain still with an idle worm by it (-1: not hiding)
         public (int X, int Z)? Flower;           // the specimen it is going for
+        public int Work;                         // the command game: a harvester's time on its square since its last turn (Spice.TurnOf)
         public (int X, int Z)? Park;             // its place by the refinery
         public List<(int X, int Z)>? Way;
         public (int X, int Z) Leg;               // the leg's end the way was asked for
@@ -394,7 +395,13 @@ public static class Orders
             switch (Squares.Go(s, e, o, ticks, Squares.Goal.On, at))
             {
                 case Went.NoWay: o.Skip.Add(at); o.Flower = null; break;
-                case Went.There: e.Load = Spice.Harvest(s, x >> 9, z >> 9, e.Load, Refinery.CapacityOf(s)); o.Flower = null; break;
+                case Went.There:                                             // on it: a turn of the work each so often
+                    for (o.Work += ticks * Spice.TurnOf; o.Work >= Spice.TurnPasses && o.Flower is not null; o.Work -= Spice.TurnPasses)
+                    {
+                        (e.Load, var more) = Spice.Harvest(s, x >> 9, z >> 9, e.Load, Refinery.CapacityOf(s));
+                        if (!more) o.Flower = null;
+                    }
+                    break;
             }
             return true;
         }

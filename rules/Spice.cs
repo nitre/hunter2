@@ -244,19 +244,22 @@ public static class Spice
     static void Add(WorldState s, int cx, int cz) { if (On(s, cx, cz) < Thick) s.SpiceOn[cz * Terrain.Size + cx]++; }
     public static void Take(WorldState s, int cx, int cz) { if (On(s, cx, cz) > 0) s.SpiceOn[cz * Terrain.Size + cx]--; }
 
-    /// <summary>A harvester works the square it stands on till the level under it is gone or it is full, Dune II's way
-    /// (script/unit.c Script_Unit_Harvest), all its turns at once: each turn it gains one or nothing, as likely, and one
-    /// turn in 32 takes the level and ends the work - 16 a level on the average. A full one takes no turn, so the level
-    /// it filled up on mostly stays. The new load.</summary>
-    public static int Harvest(WorldState s, int cx, int cz, int load, int capacity)
+    /// <summary>A turn of a harvester's work on the square it stands on, Dune II's (script/unit.c Script_Unit_Harvest): it
+    /// gains one or nothing, as likely, and one turn in 32 the square loses a level and the work there ends - 16 a level
+    /// on the average. A full one takes no turn, so the level it filled up on mostly stays. The new load, and whether it
+    /// works on here.</summary>
+    public static (int Load, bool More) Harvest(WorldState s, int cx, int cz, int load, int capacity)
     {
-        while (load < capacity && On(s, cx, cz) > 0)
-        {
-            load += s.HarvestDice.Next(256) & 1;
-            if ((s.HarvestDice.Next(256) & 0x1F) == 0) { Take(s, cx, cz); break; }
-        }
-        return load;
+        if (load >= capacity || On(s, cx, cz) == 0) return (load, false);
+        load += s.HarvestDice.Next(256) & 1;
+        if ((s.HarvestDice.Next(256) & 0x1F) != 0) return (load, true);
+        Take(s, cx, cz);
+        return (load, false);
     }
+
+    /// <summary>A turn of the work comes every 25 game ticks (UNIT.EMC's harvest loop: the turn, a wait of 5 and a wait of
+    /// 10, a script step every 5 ticks): TurnPasses / TurnOf passes, 20.8.</summary>
+    public const int TurnPasses = 25 * Structures.TickPasses, TurnOf = 30;
 
     /// <summary>The command game: a planted record that is spice is laid on its square as a level of it, and is no record.</summary>
     internal static bool Laid(WorldState s, byte[] rec)
