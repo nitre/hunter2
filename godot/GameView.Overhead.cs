@@ -653,6 +653,22 @@ public partial class GameView
                 carrier.Trip = trip; s.Visitors.Add(carrier);
                 return $"a carryall at {from},{bz} brings a {ExtraKinds.Name(kind)} to {bx},{bz}";
             }
+            case "fill":                                                         // a check's aid: every harvester of his on the ground gets a full load, or only the one nearest a place (no order is given) - rts fill [X Z]
+            {
+                var full = s.Entities.All.Where(e => e.Alive && e.W(4) == ExtraKinds.Harvester && e.Side == 0 && !s.FerryHeld.Contains(e)).ToList();
+                if (a.Length > 3) full = [.. full.OrderBy(e => Math.Max(Math.Abs(e.UW(0x4A) - (int)D(2)), Math.Abs(e.UW(0x4E) - (int)D(3)))).Take(1)];
+                foreach (var e in full) e.Load = Refinery.CapacityOf(s);
+                return full.Count == 0 ? "he has no harvester on the ground" : $"full: {string.Join(" | ", full.Select(e => $"{e.UW(0x4A)},{e.UW(0x4E)} load {e.Load}"))}";
+            }
+            case "harvest": case "home":                                         // a check's aid: his harvester nearest a place is told to harvest where it stands, or sent home by hand to his first refinery - rts harvest|home X Z
+            {
+                int hx = (int)D(2), hz = (int)D(3);
+                var near = Orders.Units(s, 0).Where(u => u.Type == ExtraKinds.Harvester).OrderBy(u => Math.Max(Math.Abs(u.X - hx), Math.Abs(u.Z - hz))).Cast<Orders.Unit?>().FirstOrDefault();
+                if (near is not { } hu) return "he has no harvester on the ground";
+                if (a[1] == "harvest") return $"harvester at {hu.X},{hu.Z}: {Orders.Give(s, hu.Type, hu.X, hu.Z, 0, Orders.Kind.Harvest, hu.X, hu.Z) ?? "told to harvest there"}";
+                if (Structures.Of(s, 0).FirstOrDefault(b => b.Kind == Structures.Kind.Refinery) is not { } to) return "he has no refinery";
+                return $"harvester at {hu.X},{hu.Z}: {Orders.Give(s, hu.Type, hu.X, hu.Z, 0, Orders.Kind.Home, to.X, to.Z) ?? $"sent home to {to.X},{to.Z}"}";
+            }
             case "air":                                                          // every aircraft: whose, what it does, its hit points, where
                 return string.Join("\n", s.Flappers.Select(f => $"ornithopter side {f.Owner} {f.Doing} hp {f.Hp} at {(int)f.X},{(int)f.Z}")
                     .Concat(s.Wings.Concat(s.Visitors).Select(w => $"carryall side {w.Owner} {w.Doing} hp {w.Hp} at {(int)w.X},{(int)w.Z}{(w.Trip is { } job ? $" {job.Step} with {job.Load.Count}{(job.Seek ? " SEEKING" : "")}" : "")}{(w.Sought ? " SEEKING" : "")}")).DefaultIfEmpty("none"));

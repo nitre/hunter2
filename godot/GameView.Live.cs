@@ -770,7 +770,9 @@ public partial class GameView
                 return $"mission ${s.Mission:X2} record {bytes} day {s.Day} hour {s.Hour} open {Games.Unmet(s, rec)}";
             }
             case "pause": KeyDown(0x19); return play.State.PauseKey ? "paused" : "running";   // the 'p' key ($B33A raw $19): PauseLoop's own way in and out
-            case "shot": GetViewport().GetTexture().GetImage().SavePng(a[1]); return "ok";
+            case "shot":
+                if (real3d is null) { Save(a[1]); return "ok, the game's own picture"; }   // the 3D view off: the window's picture read back all black here
+                GetViewport().GetTexture().GetImage().SavePng(a[1]); return "ok";
             case "shot3d":                                                                  // the 3D view's own picture at its own size (HUNTER_VIEW_SCALE: larger than the window)
                 if (real3d is null) return "no 3D view";
                 var img3d = real3d.Viewport.GetTexture().GetImage();
