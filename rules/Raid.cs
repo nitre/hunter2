@@ -10,7 +10,8 @@ namespace Hunter.Rules;
 ///   then at it again.
 /// - WITH NO TARGET it flies a slow curve - a tenth of a quarter turn more, three times, Curve passes each - and looks for
 ///   one again; finding none, it waits Idle passes more.
-/// - THE SHOT: the trooper's small rocket with 50 in it, fired twice - the second ready Second passes after the first, the
+/// - THE SHOT: the trooper's small rocket, the table's 50 less the quarter every such rocket loses (Script_Unit_Fire): 38,
+///   fired twice - the second ready Second passes after the first, the
 ///   next pair after Reload - while it has over half its hit points. It flies and goes off as any shot (Shots).
 /// - SPEED, as the units' is worked out (Orders.Pace): speed factor 150 at 255 of 256 toward a target, at 200 else.
 /// - WHAT STOPS IT: a rocket turret's missile, when the turret has nothing on the ground to fire at (Structures.Turrets,
@@ -25,7 +26,7 @@ public static class Raid
     public const int High = 700;                  // over the ground
     public const int Near = 6 * 512, Far = 7 * 512;                     // it fires within Near of its target; flying away, it turns back beyond Far
     public const int AwayLook = 25, Curve = 21, Idle = 50;              // passes: the script's waits of 30, 25 and 60 game ticks
-    public const int Hurts = 50;                                        // a shot's, the table's
+    public const int Hurts = 50 - 50 / 4;                               // a shot's: the table's 50, a quarter off as every small rocket
     public const int Reload = 250, Second = 13;                         // passes: the table's fire delay of 50, doubled, in movement ticks; the second of two after 5
     public const int HitPoints = 25;                                    // the table's
     public const int AirReach = 1400;             // a rocket turret's missile reaches a flapper this near it
