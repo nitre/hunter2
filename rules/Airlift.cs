@@ -183,7 +183,7 @@ public static class Airlift
                 {
                     Ferry.Height(w, cruise, ticks);
                     moving = true;
-                    if (Ferry.Toward(w, x, z, ticks)) t.Step = Step.Down;
+                    if (Ferry.Toward(s, w, x, z, ticks)) t.Step = Step.Down;
                     break;
                 }
                 (w.X, w.Z) = (x, z);
@@ -212,7 +212,7 @@ public static class Airlift
             case Step.Carry:
                 Ferry.Height(w, cruise, ticks);
                 moving = true;
-                if (!Ferry.Toward(w, t.To.X, t.To.Z, ticks)) break;
+                if (!Ferry.Toward(s, w, t.To.X, t.To.Z, ticks)) break;
                 if (t.Into is { } into)
                 {
                     if (!Room(s, into)) { t.Into = null; break; }
@@ -252,7 +252,7 @@ public static class Airlift
                 Ferry.Height(w, cruise, ticks);
                 moving = true;
                 var way = w.Heading * Math.PI / 32768;
-                (w.X, w.Z) = (w.X + Math.Sin(way) * Ferry.Pace * ticks, w.Z + Math.Cos(way) * Ferry.Pace * ticks);
+                (w.X, w.Z) = (w.X + Math.Sin(way) * Ferry.Speed(s) * ticks, w.Z + Math.Cos(way) * Ferry.Speed(s) * ticks);
                 var (first, last) = Played(s);
                 if (Math.Min(w.X, w.Z) >= (first - 1) * Squares.Sq && Math.Max(w.X, w.Z) < (last + 2) * Squares.Sq) break;
                 if (w.E is { Alive: true } gone && gone.W(2) == 0) gone.B[0] = 0;

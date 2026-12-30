@@ -6,8 +6,8 @@ namespace Hunter.Rules;
 ///   THE COMMAND GAME's are built at the hi-tech factory for 800, as many as a side likes (WorldState.Wings). Each waits in
 ///   the air where it last set one down.
 /// - THE LIFT: a harvester on a harvest order whose next leg (to a specimen, or home) is longer than Far stands and asks
-///   for it (Wanted). The wing flies to it (Pace a blank: Dune II's carryall goes 200 to the harvester's 20, ten times
-///   ours' 3.03), comes down over it, takes it up, carries it to where it was going and sets it down. Asked by several,
+///   for it (Wanted). The wing flies to it (Speed: in the games with a soldier Pace a blank - Dune II's carryall goes 200 to
+///   the harvester's 20, ten times ours' 3.03; in the command game Fast, the table's own), comes down over it, takes it up, carries it to where it was going and sets it down. Asked by several,
 ///   it takes the nearest that no other wing is on its way to, one at a time. With no wing in the world a harvester drives.
 /// - A NEW ORDER, OR NONE, FOR WHAT IT CARRIES: it sets the harvester down where it is (over the sea: where it was
 ///   taking it), and the new order goes on from there.
@@ -24,7 +24,11 @@ namespace Hunter.Rules;
 /// Not saved: after a load there is no wing till a harvester is sent to harvest again.</summary>
 public static class Ferry
 {
-    public const double Pace = 3.03 * 200 / 20;   // world units a blank
+    public const double Pace = 3.03 * 200 / 20;   // world units a blank, in the games with a soldier
+    /// <summary>The command game's, worked out as its units' speeds are (Orders.Pace): the carryall's speed factor of 200 at 255
+    /// of 256 is 12 sixteens of Dune II's units a movement tick.</summary>
+    public const double Fast = 192 * 2 / Shots.PassesAMtick;
+    internal static double Speed(WorldState s) => s.Commander ? Fast : Pace;
     public const int Far = 2500;                  // a leg longer than this is flown
     public const int High = 600;                  // it flies this far over the ground
     /// <summary>What it carries hangs this far under it: a harvester's height, as each game draws one (UnitSize).</summary>
@@ -103,11 +107,11 @@ public static class Ferry
     }
 
     /// <summary>A step toward a place; true once over it.</summary>
-    internal static bool Toward(Wing w, double tx, double tz, int ticks)
+    internal static bool Toward(WorldState s, Wing w, double tx, double tz, int ticks)
     {
         double dx = tx - w.X, dz = tz - w.Z, far = Math.Sqrt(dx * dx + dz * dz);
         if (far <= Over) return true;
-        var step = Math.Min(Pace * ticks, far);
+        var step = Math.Min(Speed(s) * ticks, far);
         (w.X, w.Z) = (w.X + dx / far * step, w.Z + dz / far * step);
         w.Heading = (ushort)((int)Math.Round(Math.Atan2(dx, dz) * 32768 / Math.PI) & 0xFFFF);
         return false;
@@ -161,7 +165,7 @@ public static class Ferry
         var target = w.Held is null && w.Job is { } asked ? Of(asked) : null;
 
         var cruise = Ground(s, w.X, w.Z) + High;
-        bool Toward(double tx, double tz) => Ferry.Toward(w, tx, tz, ticks);
+        bool Toward(double tx, double tz) => Ferry.Toward(s, w, tx, tz, ticks);
         bool Height(double y) => Ferry.Height(w, y, ticks);
         var moving = false;
         switch (w.Doing)
