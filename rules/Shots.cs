@@ -128,8 +128,8 @@ public static class Shots
         int Away((object Craft, int X, int Z, int Worth) a) => Math.Max(Math.Abs(a.X - x), Math.Abs(a.Z - z));
         var near = Aircraft(s, side).Where(a => Away(a) <= reach && (side != 0 || Seen(s, a.X, a.Z, 0))).OrderBy(Away).ToList();
         if (near.Count == 0) return false;
-        HurtAir(near[0].Craft, damage);
         Trail(s, x, z, near[0].Craft, Flight.TurretRocket, side);
+        HurtAir(near[0].Craft, damage);
         return true;
     }
 
@@ -166,30 +166,29 @@ public static class Shots
         public (int, int) Was;                    // the square it was on last pass
         public Entity? E;                         // its picture this pass (Show)
         public object? Craft;                     // a picture only: the aircraft it flies up to (Trail)
-        public double Y;                          // ... and its height
-        public int Life;                          // ... and the passes it has flown
+        public double Y, Top;                     // ... its height, and the aircraft's when last there
     }
 
     /// <summary>THE PICTURE of a shot fired at an aircraft: a rocket from (x, z) that flies to where the aircraft is, climbing to
-    /// its height, and ends there in a small blast - or is gone with the aircraft, or after TrailLife passes. It hurts nothing
+    /// its height, and ends there in a small blast - where the aircraft was, if that is gone. It is there in the passes its
+    /// speed needs for the way at the start, however the aircraft flies meanwhile (Shot.Fuse: the passes left). It hurts nothing
     /// and changes nothing: the hit itself was taken when the shot was fired (HurtAir). Its record takes the last free slot,
     /// as a blast's does (Picture).</summary>
     internal static void Trail(WorldState s, int x, int z, object craft, Flight flight, int owner)
     {
         if (Where(s, craft) is not var (tx, tz)) return;
-        s.Shots.Add(new Shot { X = x, Z = z, DestX = tx, DestZ = tz, Speed = Speed(flight), Flight = flight, Owner = owner, Craft = craft, Y = s.Ground.Height((ushort)x, (ushort)z) + High, Damage = 20, Was = (x >> 9, z >> 9) });
+        s.Shots.Add(new Shot { X = x, Z = z, DestX = tx, DestZ = tz, Speed = Speed(flight), Flight = flight, Owner = owner, Craft = craft, Y = s.Ground.Height((ushort)x, (ushort)z) + High, Top = HeightOf(craft), Fuse = Math.Max(1, Math.Ceiling(Math.Sqrt(Math.Pow(tx - x, 2) + Math.Pow(tz - z, 2)) / Speed(flight))), Damage = 20, Was = (x >> 9, z >> 9) });
     }
-    const int TrailLife = 150;
     static double HeightOf(object craft) => craft is Ferry.Wing w ? w.Y : craft is Raid.Flapper f ? f.Y : 0;
 
     /// <summary>One pass of such a picture. False: it is over.</summary>
     static bool Follow(WorldState s, Shot q, int ticks)
     {
-        if ((q.Life += ticks) > TrailLife || Where(s, q.Craft!) is not var (tx, tz)) return false;
-        (q.DestX, q.DestZ) = (tx, tz);
-        double left = Math.Sqrt(Math.Pow(tx - q.X, 2) + Math.Pow(tz - q.Z, 2)), step = q.Speed * ticks, top = HeightOf(q.Craft!);
-        if (left <= step) { Picture(s, tx, tz, 0x61, (int)top); return false; }
-        q.X += (tx - q.X) / left * step; q.Z += (tz - q.Z) / left * step; q.Y += (top - q.Y) * step / left;
+        if (Where(s, q.Craft!) is var (ax, az)) (q.DestX, q.DestZ, q.Top) = (ax, az, HeightOf(q.Craft!));
+        if (q.Fuse <= ticks) { Picture(s, (int)q.DestX, (int)q.DestZ, 0x61, (int)q.Top); return false; }
+        var share = ticks / q.Fuse;                                          // of what is left of the way, this pass
+        q.X += (q.DestX - q.X) * share; q.Z += (q.DestZ - q.Z) * share; q.Y += (q.Top - q.Y) * share;
+        q.Fuse -= ticks;
         Show(s, q);
         return true;
     }
