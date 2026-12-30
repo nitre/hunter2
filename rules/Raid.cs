@@ -15,7 +15,9 @@ namespace Hunter.Rules;
 ///   next pair after Reload - while it has over half its hit points. It flies and goes off as any shot (Shots).
 /// - SPEED, as the units' is worked out (Orders.Pace): speed factor 150 at 255 of 256 toward a target, at 200 else.
 /// - WHAT STOPS IT: a rocket turret's missile, when the turret has nothing on the ground to fire at (Structures.Turrets,
-///   AirReach), and a trooper and a launcher that pick it (Orders.Best). HitPoints of them, the table's 25, and it is lost.
+///   AirReach), and a trooper and a launcher that pick it (Orders.Best). HitPoints of them, the table's 25, and it is lost:
+///   it flies on as it was flying for Ferry.FallPasses, then goes off where it is with its 25 hit points as any unit that
+///   goes off (Script_Unit_ExplosionSingle). No mark on the ground and no soldier (its crash has none; spawnChance 0).
 /// - NO MAP THING, as the wing (Ferry): its record has no kind word, the game does not move it (WorldState.FerryHeld),
 ///   it passes through everything and is made again whenever the map screen, a save or a quit has freed it.
 /// OURS: how fast it turns (Turn). At the map's edge it stays and turns, as Dune II's (Ferry.Edge).
@@ -41,6 +43,8 @@ public static class Raid
         public double X, Y, Z;
         public ushort Heading;
         public int Hp = HitPoints;
+        public (double X, double Z) Step;         // how far it flew a tick, its last pass
+        public int Fall;                          // shot down: the passes it still flies on (Down)
         public Doing Doing;
         public int Wait;                          // passes till it looks again: for a target, or how far off it has got
         public int Curves;                        // the bends of its curve still to fly before it looks for a target
@@ -61,10 +65,24 @@ public static class Raid
             var f = s.Flappers[i];
             if (f.Hp > 0 && s.Winner < 0) { Fly(s, f, ticks); continue; }
             if (f.Hp > 0) { Show(s, f, moving: false); continue; }              // the game is over: it hangs where it is
+            if (f.Fall == 0) f.Fall = Ferry.FallPasses(s, 15);
+            if ((f.Fall -= ticks) > 0) { Down(s, f, ticks); continue; }
             if (f.E is { Alive: true } gone) { s.FerryHeld.Remove(gone); gone.B[0] = 0; }
             s.Flappers.RemoveAt(i);
+            Shots.Explode(s, (int)f.X, (int)f.Z, HitPoints, f.Owner, null, blast: Shots.BigBlast);
             Refinery.Say(s, f.Owner == 0 ? "Your ornithopter is lost" : "Their ornithopter is destroyed", 0);
         }
+    }
+
+    /// <summary>Shot down, it flies on as it was flying till its time is up (Ferry.FallPasses). OURS: it sinks to the
+    /// ground on the way.</summary>
+    static void Down(WorldState s, Flapper f, int ticks)
+    {
+        double x = f.X + f.Step.X * ticks, z = f.Z + f.Step.Z * ticks;
+        if (Ferry.Edge(s, x, z) is null) (f.X, f.Z) = (x, z);
+        var ground = Ferry.Ground(s, f.X, f.Z);
+        f.Y = Math.Max(ground, f.Y - (f.Y - ground) * ticks / (f.Fall + ticks));
+        Show(s, f, moving: true);
     }
 
     static ushort Way(double dx, double dz) => (ushort)((int)Math.Round(Math.Atan2(dx, dz) * 32768 / Math.PI) & 0xFFFF);
@@ -124,8 +142,8 @@ public static class Raid
         f.Heading = (ushort)(f.Heading + Math.Clamp((int)(short)(f.Want - f.Heading), -Turn * ticks, Turn * ticks));
         var way = f.Heading * Math.PI / 32768;
         double nx = f.X + Math.Sin(way) * speed * ticks, nz = f.Z + Math.Cos(way) * speed * ticks;
-        if (Ferry.Edge(s, nx, nz) is { } turn) f.Heading = (ushort)(f.Heading + turn * ticks);   // the map's edge: it stays, and turns
-        else (f.X, f.Z) = (nx, nz);
+        if (Ferry.Edge(s, nx, nz) is { } turn) (f.Heading, f.Step) = ((ushort)(f.Heading + turn * ticks), default);   // the map's edge: it stays, and turns
+        else (f.X, f.Z, f.Step) = (nx, nz, (Math.Sin(way) * speed, Math.Cos(way) * speed));
         var cruise = s.Ground.Height((ushort)f.X, (ushort)f.Z) + High;
         f.Y = f.Y < cruise ? Math.Min(cruise, f.Y + 10 * ticks) : Math.Max(cruise, f.Y - 10 * ticks);
         Show(s, f, moving: true);

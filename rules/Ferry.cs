@@ -57,8 +57,11 @@ public static class Ferry
         public int SearchLeft;                    // ... the passes left of the leg it is on
         public bool SearchSlow;                   // ... and that this is the slow leg
         public int Curves;                        // ... with a full harvester: the bends flown before its next look for a refinery (Refine)
-        public int Hp = 100;                      // the command game: its hit points, the carryall's 100 (Shots.HitAir)
+        public int Hp = HitPoints;                // the command game: its hit points (Shots.HitAir)
+        public (double X, double Z) Step;         // ... how far it flew a tick, its last pass
+        public int Fall;                          // ... shot down: the passes it still flies on (Falls)
     }
+    public const int HitPoints = 100;             // the carryall's, the table's
 
     static int Off(double x, double z, double tx, double tz) => (int)Math.Max(Math.Abs(x - tx), Math.Abs(z - tz));
     internal static int Ground(WorldState s, double x, double z) => s.Ground.Height((ushort)Math.Clamp(x, 0, 65535), (ushort)Math.Clamp(z, 0, 65535));
@@ -88,16 +91,53 @@ public static class Ferry
                 var (rx, rz) = Refinery.Spot(s, s.Sides > 1 ? o.Owner : 0);
                 s.Wings.Add(new Wing { Owner = o.Owner, X = rx + 350, Z = rz + 350, Y = Ground(s, rx + 350, rz + 350) + High });
             }
-        foreach (var w in s.Wings.Concat(s.Visitors).Where(w => w.Hp <= 0).ToArray()) Lost(s, w);
+        foreach (var w in s.Wings.Concat(s.Visitors).Where(w => w.Hp <= 0).ToArray())
+            if (Falls(s, w, ticks)) Lost(s, w);
         foreach (var w in s.Wings.ToArray())
+        {
+            if (w.Hp <= 0) continue;
+            var (x, z) = (w.X, w.Z);
             if (w.Trip is not null) Airlift.Fly(s, w, ticks, live);
             else Fly(s, w, ticks, live);
+            w.Step = ((w.X - x) / Math.Max(1, ticks), (w.Z - z) / Math.Max(1, ticks));
+        }
         foreach (var w in s.Visitors.ToArray())
+        {
+            if (w.Hp <= 0) continue;
+            var (x, z) = (w.X, w.Z);
             if (!Airlift.Fly(s, w, ticks, live)) s.Visitors.Remove(w);
+            w.Step = ((w.X - x) / Math.Max(1, ticks), (w.Z - z) / Math.Max(1, ticks));
+        }
     }
 
-    /// <summary>A carryall is shot down: it goes, and what it carries goes with it - the units of a job (Airlift) are no more,
-    /// a harvester it holds falls and is destroyed.</summary>
+    /// <summary>HOW LONG AN AIRCRAFT SHOT DOWN FLIES ON before it goes off, Dune II's (the ornithopter's and the carryall's own
+    /// parts of UNIT.EMC: a wait of `first` game ticks - 15 and 10 - then one of a throw of 0 to 59, each cut to whole
+    /// script steps of 5 ticks, and a step more for each wait that is not none), in passes.</summary>
+    internal static int FallPasses(WorldState s, int first)
+    {
+        var more = s.FlightDice.Next(256) * 60 / 256 / 5;
+        return (first / 5 + 1 + (more > 0 ? more + 1 : 0)) * 5 * Structures.TickPasses / 30;
+    }
+
+    /// <summary>A carryall with no hit points left flies on as it was flying, what it carries under it, for FallPasses.
+    /// True: its time is up. OURS: it sinks to the ground on the way (Dune II's ground is flat).</summary>
+    static bool Falls(WorldState s, Wing w, int ticks)
+    {
+        if (w.Fall == 0) w.Fall = FallPasses(s, 10);
+        if ((w.Fall -= ticks) <= 0) return true;
+        double x = w.X + w.Step.X * ticks, z = w.Z + w.Step.Z * ticks;
+        if (Edge(s, x, z) is null) (w.X, w.Z) = (x, z);
+        var ground = Ground(s, w.X, w.Z);
+        w.Y = Math.Max(ground, w.Y - (w.Y - ground) * ticks / (w.Fall + ticks));
+        Show(s, w, moving: true);
+        if (w.Held is { Alive: true } load) Hold(s, load, w.X, w.Y - Hook(s), w.Z, w.Heading, 0);
+        if (w.Trip is { Hung: { Alive: true } hung } && hung.W(2) == 0) Hold(s, hung, w.X, w.Y - Hook(s), w.Z, w.Heading, 0);
+        return false;
+    }
+
+    /// <summary>A carryall shot down has come down: it goes off where it is, with its type's hit points as any unit that goes
+    /// off (Script_Unit_ExplosionSingle; no mark on the ground: the carryall's crash has none, table/explosion.c), and what
+    /// it carries goes with it - the units of a job (Airlift) are no more, a harvester it holds falls and is destroyed.</summary>
     static void Lost(WorldState s, Wing w)
     {
         s.Wings.Remove(w); s.Visitors.Remove(w);
@@ -106,7 +146,7 @@ public static class Ferry
         if (w.Job is { } job) (job.Carried, job.Lift) = (false, null);
         if (w.Held is { Alive: true } held) { held.SetL(6, held.Flags & ~(1 << 21)); held.SetW(0x2A, -1); aboard++; }   // (the game ends it at its next pass)
         if (w.E is { Alive: true } e && e.W(2) == 0) e.B[0] = 0;
-        Shots.Picture(s, (int)w.X, (int)w.Z, Shots.BigBlast);
+        Shots.Explode(s, (int)w.X, (int)w.Z, HitPoints, w.Owner, null, blast: Shots.BigBlast);
         var line = $"{(w.Owner == 0 ? "Your carryall is lost" : "Their carryall is destroyed")}{(aboard > 0 ? $", {aboard} aboard" : "")}";
         Refinery.Say(s, line, 0);
         s.OrderNews.Add((0, line));
