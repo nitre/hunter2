@@ -109,6 +109,7 @@ public static class Structures
         public bool Ready;                        // the yard's building is done and waits to be placed
         public int Cool;                          // a turret: passes till it may fire again
         public bool Repairing;                    // it is being repaired: it builds nothing meanwhile (Mend)
+        public bool Wears;                        // it wears by itself (Wear): one set down in the game, not one the mission starts with
         public Unloading.Cargo? Inside;           // a refinery: the harvester in it, and the one it is kept for (Unloading); a repair bay: the unit in it (Mending)
         public Orders.Order? Coming;
         public int Charge;                        // a palace: seconds till its weapon is ready (Palace)
@@ -246,7 +247,7 @@ public static class Structures
         {
             if (Valid(s, side, Kind.Yard, cx, cz, (ux, uz)) == 0) continue;
             e.B[0] = 0;                                                      // the machine is the yard now
-            Put(s, side, Kind.Yard, cx, cz, Table[Kind.Yard].HitPoints, e.House);
+            Put(s, side, Kind.Yard, cx, cz, Table[Kind.Yard].HitPoints, e.House).Wears = true;
             return null;
         }
         return "The MCV needs open rock to set up";
@@ -357,6 +358,7 @@ public static class Structures
         {
             var hp = info.HitPoints - (valid < 0 ? info.HitPoints / 2 * -valid / (info.W * info.H) : 0);
             var put = Put(s, yard.Side, kind, cx, cz, hp, yard.Again is { } lost ? s.LostHouse.GetValueOrDefault(lost, yard.House) : yard.House);
+            put.Wears = true;
             if (kind == Kind.Refinery && yard.Side == 0 && !Harvester(s, put)) s.HarvestersOwed++;
         }
         (yard.Building, yard.Ready, yard.Paid) = (false, false, 0);
@@ -374,6 +376,22 @@ public static class Structures
         return true;
     }
 
+    /// <summary>BUILDINGS WEAR BY THEMSELVES, Dune II's (structure.c GameLoop_Structure, tickDegrade): from the third
+    /// campaign on, every 10800 game ticks each building set down in the game (Structure_Place marks it; one the scenario
+    /// starts with is not marked, a wall never wears) that has over half its hit points loses its house's
+    /// degradingAmount - Harkonnen 3, Ordos 2, the others 1 (table/houseinfo.c). So a base sinks to half unless mended.</summary>
+    public const int WearEvery = 10800 * TickPasses / 30;
+    static void Wear(WorldState s)
+    {
+        if (Campaign(s) < 2) return;
+        foreach (var b in s.Structures.ToArray())
+        {
+            if (!b.Wears || b.Kind == Kind.Wall || HitPoints(s, b) <= b.Info.HitPoints / 2) continue;
+            var house = b.House != 0 ? b.House - 1 : Houses.Main(s, b.Side);
+            Hurt(s, b, house == Houses.Harkonnen ? 3 : house == Houses.Ordos ? 2 : 1);
+        }
+    }
+
     /// <summary>Once a pass in the command game: every TickPasses the builds go on and a side without a harvester is sent one.</summary>
     public static void Pass(WorldState s, int ticks)
     {
@@ -382,6 +400,7 @@ public static class Structures
         s.StructureClock -= TickPasses;
         Shots.Look(s);
         Palace.Pass(s);
+        if ((s.WearClock += TickPasses) >= WearEvery) { s.WearClock -= WearEvery; Wear(s); }
         foreach (var b in s.Structures.ToArray())
         {
             // OURS: not its turrets and rocket turrets - mended, they came back faster than launchers could wear them down

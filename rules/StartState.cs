@@ -201,6 +201,8 @@ public sealed class WorldState
     /// <summary>The command game's ground the player has uncovered, by square as SpiceOn (Shots.Uncover). Empty in every other game.</summary>
     public bool[] Uncovered = [];
     public int StructureClock, PalaceClock;
+    /// <summary>Passes since the buildings last wore by themselves (Structures.Wear).</summary>
+    public int WearClock;
     /// <summary>Harvesters owed the player for refineries he placed while he had all the units he may have (Structures.Harvester).</summary>
     public int HarvestersOwed;
     /// <summary>The command game: a mission's briefing is on the screen, and the world waits for it to be put away (the view sets it;
