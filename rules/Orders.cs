@@ -394,7 +394,7 @@ public static class Orders
             switch (Squares.Go(s, e, o, ticks, Squares.Goal.On, at))
             {
                 case Went.NoWay: o.Skip.Add(at); o.Flower = null; break;
-                case Went.There: Spice.Take(s, x >> 9, z >> 9); e.Load = Math.Min(Refinery.CapacityOf(s), e.Load + Refinery.PerLevel); o.Flower = null; break;
+                case Went.There: e.Load = Spice.Harvest(s, x >> 9, z >> 9, e.Load, Refinery.CapacityOf(s)); o.Flower = null; break;
             }
             return true;
         }

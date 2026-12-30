@@ -23,9 +23,9 @@ public static class Refinery
     public const int Capacity = 20;             // powdey a harvester holds
     public const int MinLoad = 5;               // the refinery takes this much or more at a time
     /// <summary>THE COMMAND GAME, Dune II's money (research/dune2/economy.md, script/unit.c Script_Unit_Harvest): a harvester
-    /// holds 100; a level of a square's spice (Spice.On) is about 16 load; each load unit pays Pay (7), so a full harvester
-    /// pays 700; each side starts with StartMoney (the scenario files give 1000 to 2000).</summary>
-    public const int DuneCapacity = 100, PerLevel = 16, StartMoney = 1000;
+    /// holds 100; a level of a square's spice (Spice.On) gives 16 load on the average (Spice.Harvest); each load unit pays
+    /// Pay (7), so a full harvester pays 700; each side starts with StartMoney (the scenario files give 1000 to 2000).</summary>
+    public const int DuneCapacity = 100, StartMoney = 1000;
 
     /// <summary>What a harvester holds in this game.</summary>
     public static int CapacityOf(WorldState s) => s.Commander ? DuneCapacity : Capacity;

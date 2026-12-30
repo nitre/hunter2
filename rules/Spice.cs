@@ -244,6 +244,20 @@ public static class Spice
     static void Add(WorldState s, int cx, int cz) { if (On(s, cx, cz) < Thick) s.SpiceOn[cz * Terrain.Size + cx]++; }
     public static void Take(WorldState s, int cx, int cz) { if (On(s, cx, cz) > 0) s.SpiceOn[cz * Terrain.Size + cx]--; }
 
+    /// <summary>A harvester works the square it stands on till the level under it is gone or it is full, Dune II's way
+    /// (script/unit.c Script_Unit_Harvest), all its turns at once: each turn it gains one or nothing, as likely, and one
+    /// turn in 32 takes the level and ends the work - 16 a level on the average. A full one takes no turn, so the level
+    /// it filled up on mostly stays. The new load.</summary>
+    public static int Harvest(WorldState s, int cx, int cz, int load, int capacity)
+    {
+        while (load < capacity && On(s, cx, cz) > 0)
+        {
+            load += s.HarvestDice.Next(256) & 1;
+            if ((s.HarvestDice.Next(256) & 0x1F) == 0) { Take(s, cx, cz); break; }
+        }
+        return load;
+    }
+
     /// <summary>The command game: a planted record that is spice is laid on its square as a level of it, and is no record.</summary>
     internal static bool Laid(WorldState s, byte[] rec)
     {
