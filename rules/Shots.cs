@@ -230,6 +230,12 @@ public static class Shots
     public static void Pass(WorldState s, int ticks)
     {
         var sand = s.Planet?.Faces[s.Planet.Current].Sand;
+        if (s.Wrecks.Count > 0)
+        {
+            var wrecks = s.Wrecks.ToArray();
+            s.Wrecks.Clear();
+            foreach (var w in wrecks) Wrecked(s, w.Type, w.X, w.Z, w.Load, w.Side);
+        }
         for (var i = s.Shots.Count - 1; i >= 0; i--)
         {
             var q = s.Shots[i];
@@ -258,6 +264,18 @@ public static class Shots
             else Explode(s, (int)q.X, (int)q.Z, q.Damage, q.Owner, q.By, blast: q.Flight switch { Flight.Rocket or Flight.TurretRocket => 0x62, Flight.MiniRocket => 0x61, _ => q.Damage < 20 ? 0 : ShellBlast }, dents: Dents(q.Flight, q.Damage));
         }
     }
+
+    /// <summary>A unit destroyed by what it took (not one a worm swallowed), Dune II's: a harvester's load is spilt round it
+    /// as spice (unit.c Unit_Damage); a vehicle goes off (UNIT.EMC's Die for the table's explodeOnDeath: every vehicle,
+    /// not the men) - a blast that marks the ground, with the full hit points of its kind as what it takes off
+    /// (script/unit.c Script_Unit_ExplosionSingle). No picture of ours: the unit's own end is drawn already.</summary>
+    static void Wrecked(WorldState s, int type, int x, int z, int load, int side)
+    {
+        if (type == ExtraKinds.Harvester) Spice.Spill(s, x >> 9, z >> 9, load / 32);
+        if (GoesOff(type)) Explode(s, x, z, Structures.Unit(type).HitPoints, side, null, dents: true);
+    }
+    public static bool GoesOff(int type) => type is ExtraKinds.Harvester or ExtraKinds.Bruiser or ExtraKinds.Lobber or ExtraKinds.Mauler or ExtraKinds.Rocketeer
+        or ExtraKinds.Runner or ExtraKinds.Tripod or ExtraKinds.Builder;
 
     /// <summary>A shot's blast is one of the two that mark the ground (unit.c Unit_Move: the shot's own blast number plus a
     /// twentieth of what it takes off, its low two bits; 2 and 3 are the large ones, table/explosion.c). A launcher's and a

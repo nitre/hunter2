@@ -257,6 +257,24 @@ public static class Spice
         return (load, false);
     }
 
+    /// <summary>Spice laid round a square, Dune II's (map.c Map_FillCircleWithSpice): a level on every bare sand square
+    /// nearer than radius - the longer of the two ways plus half the shorter - and on half of those just at it; a square
+    /// with thin spice is passed over; then a level more on the middle. Radius 0: nothing.</summary>
+    public static void Spill(WorldState s, int cx, int cz, int radius)
+    {
+        if (radius <= 0 || s.Planet?.Faces[s.Planet.Current].Sand is not { } zone) return;
+        bool Takes(int x, int z) => (uint)x < Terrain.Size && (uint)z < Terrain.Size && zone.Kind[z * Terrain.Size + x] == SandZone.Sand && !s.Structures.Any(b => b.Covers(x, z));
+        for (var dz = -radius; dz <= radius; dz++)
+            for (var dx = -radius; dx <= radius; dx++)
+            {
+                int ax = Math.Abs(dx), az = Math.Abs(dz), far = Math.Max(ax, az) + Math.Min(ax, az) / 2;
+                if (far > radius || far == radius && (s.HarvestDice.Next(256) & 1) == 0) continue;
+                if (On(s, cx + dx, cz + dz) == Thin || !Takes(cx + dx, cz + dz)) continue;
+                Add(s, cx + dx, cz + dz);
+            }
+        if (Takes(cx, cz)) Add(s, cx, cz);
+    }
+
     /// <summary>A turn of the work comes every 25 game ticks (UNIT.EMC's harvest loop: the turn, a wait of 5 and a wait of
     /// 10, a script step every 5 ticks): TurnPasses / TurnOf passes, 20.8.</summary>
     public const int TurnPasses = 25 * Structures.TickPasses, TurnOf = 30;

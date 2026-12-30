@@ -35,7 +35,7 @@ public static class Rival
         foreach (var kind in s.Sortie?.RivalBase ?? Prebuilt) Structures.PutNear(s, Side, kind);
         s.RivalLost.Clear(); s.LostHouse.Clear();
         (s.RivalClock, s.RivalAge, s.RivalAwake, s.RivalPosted) = (0, 0, false, false);
-        s.Shots.Clear(); s.Reinforced.Clear();
+        s.Shots.Clear(); s.Wrecks.Clear(); s.Reinforced.Clear();
         // no flapper by the bases: nobody is there to fly one, and parked (its box is 296 across) it shut a way between buildings
         var (f0, f1) = ExtraKinds.RecordKind(ExtraKinds.Flapper);
         for (var at = 0; at + 16 <= s.Grid.Length; at += 16)

@@ -743,12 +743,17 @@ public static class Orders
     public static void Hurt(WorldState s, Unit u, int damage)
     {
         foreach (var e in s.Entities.All)
-            if (Free(s, e) && e.W(4) == u.Type && e.UW(0x4A) == u.X && e.UW(0x4E) == u.Z) { e.SetW(0x2A, e.W(0x2A) > damage ? e.W(0x2A) - damage : -1); return; }
+            if (Free(s, e) && e.W(4) == u.Type && e.UW(0x4A) == u.X && e.UW(0x4E) == u.Z)
+            {
+                if (e.W(0x2A) <= damage && e.W(0x2A) >= 0 && s.Commander) s.Wrecks.Add((u.Type, u.X, u.Z, u.Load, u.Side));
+                e.SetW(0x2A, e.W(0x2A) > damage ? e.W(0x2A) - damage : -1);
+                return;
+            }
         foreach (var (rec, at, list) in Stored(s))
         {
             if (TypeOf(s, rec, at) != u.Type || PlaceOf(rec, at) != (u.X, u.Z)) continue;
             var hp = (short)(rec[at + 4] << 8 | rec[at + 5]) - damage;
-            if (hp <= 0) { rec[at] = rec[at + 1] = 0; list?.Remove(rec); }
+            if (hp <= 0) { rec[at] = rec[at + 1] = 0; list?.Remove(rec); if (s.Commander) s.Wrecks.Add((u.Type, u.X, u.Z, u.Load, u.Side)); }
             else { rec[at + 4] = (byte)(hp >> 8); rec[at + 5] = (byte)hp; }
             return;
         }
