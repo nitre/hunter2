@@ -234,7 +234,7 @@ public static class Shots
         {
             var wrecks = s.Wrecks.ToArray();
             s.Wrecks.Clear();
-            foreach (var w in wrecks) Wrecked(s, w.Type, w.X, w.Z, w.Load, w.Side);
+            foreach (var w in wrecks) Wrecked(s, w.Type, w.X, w.Z, w.Load, w.Side, w.House);
         }
         for (var i = s.Shots.Count - 1; i >= 0; i--)
         {
@@ -268,11 +268,23 @@ public static class Shots
     /// <summary>A unit destroyed by what it took (not one a worm swallowed), Dune II's: a harvester's load is spilt round it
     /// as spice (unit.c Unit_Damage); a vehicle goes off (UNIT.EMC's Die for the table's explodeOnDeath: every vehicle,
     /// not the men) - a blast that marks the ground, with the full hit points of its kind as what it takes off
-    /// (script/unit.c Script_Unit_ExplosionSingle). No picture of ours: the unit's own end is drawn already.</summary>
-    static void Wrecked(WorldState s, int type, int x, int z, int load, int side)
+    /// (script/unit.c Script_Unit_ExplosionSingle), and one time in four, a harvester one in two, leaves a soldier of its side
+    /// behind. No picture of ours: the unit's own end is drawn already.</summary>
+    static void Wrecked(WorldState s, int type, int x, int z, int load, int side, int house)
     {
         if (type == ExtraKinds.Harvester) Spice.Spill(s, x >> 9, z >> 9, load / 32);
-        if (GoesOff(type)) Explode(s, x, z, Structures.Unit(type).HitPoints, side, null, dents: true);
+        if (!GoesOff(type)) return;
+        Explode(s, x, z, Structures.Unit(type).HitPoints, side, null, dents: true);
+        // a soldier of its side may be left where it stood (Script_Unit_RandomSoldier: the table's spawnChance of 256)
+        if (s.ShotDice.Next(256) >= (type == ExtraKinds.Harvester ? 128 : 64) || !Squares.Free(s, x >> 9, z >> 9)) return;
+        int mx = Squares.Mid(x >> 9), mz = Squares.Mid(z >> 9);
+        var rec = Spice.Record(ExtraKinds.Rifleman, mx, s.Ground.Height((ushort)mx, (ushort)mz), mz, Structures.Unit(ExtraKinds.Rifleman).HitPoints, fuel: 0x40, heading: 0);
+        rec[0x0E] = Refinery.VehicleRounds;
+        rec[0x0F] = (byte)(side << 7);
+        if (house != 0) Houses.Put(rec, 0, ExtraKinds.Rifleman, house);
+        StartState.StoreRecord(s.Grid, s.Overflow, rec);
+        Squares.Changed(s);
+        Orders.Give(s, ExtraKinds.Rifleman, mx, mz, side, side == 0 ? Orders.Kind.Guard : Orders.Kind.Hunt, mx, mz);
     }
     public static bool GoesOff(int type) => type is ExtraKinds.Harvester or ExtraKinds.Bruiser or ExtraKinds.Lobber or ExtraKinds.Mauler or ExtraKinds.Rocketeer
         or ExtraKinds.Runner or ExtraKinds.Tripod or ExtraKinds.Builder;
