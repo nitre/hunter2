@@ -64,6 +64,7 @@ public static class Orders
         public int Fuel;                         // its tank when the order came
         public int Still;                        // blanks it has lain still with an idle worm by it (-1: not hiding)
         public (int X, int Z)? Flower;           // the specimen it is going for
+        public bool Wrecked;                     // the command game: its unit was destroyed by what it took (Hurt)
         public int Work;                         // the command game: a harvester's time on its square since its last turn (Spice.TurnOf)
         public (int X, int Z)? Park;             // its place by the refinery
         public List<(int X, int Z)>? Way;
@@ -270,7 +271,7 @@ public static class Orders
                 {
                     var boarded = Enumerable.Range(0, s.Players).Any(n => s.Entities.All[n] is { Alive: true } p && p.W(4) == o.Type && Off(p.UW(0x4A), p.UW(0x4E), o.LastX, o.LastZ) <= 2 * Near);
                     if (o.Type == ExtraKinds.Saboteur) { Palace.Killed(s, o); continue; }
-                    if (!boarded) Tell(s, o, $"Your {ExtraKinds.Name(o.Type) ?? "machine"} is lost");
+                    if (!boarded && !o.Wrecked) Tell(s, o, $"Your {ExtraKinds.Name(o.Type) ?? "machine"} is lost");   // (one destroyed is said so already: Vehicles.End)
                     continue;
                 }
                 s.Orders[e = found] = o;
@@ -745,7 +746,11 @@ public static class Orders
         foreach (var e in s.Entities.All)
             if (Free(s, e) && e.W(4) == u.Type && e.UW(0x4A) == u.X && e.UW(0x4E) == u.Z)
             {
-                if (e.W(0x2A) <= damage && e.W(0x2A) >= 0 && s.Commander) s.Wrecks.Add((u.Type, u.X, u.Z, u.Load, u.Side, u.House));
+                if (e.W(0x2A) <= damage && e.W(0x2A) >= 0 && s.Commander)
+                {
+                    s.Wrecks.Add((u.Type, u.X, u.Z, u.Load, u.Side, u.House));
+                    if (s.Orders.TryGetValue(e, out var its)) its.Wrecked = true;
+                }
                 e.SetW(0x2A, e.W(0x2A) > damage ? e.W(0x2A) - damage : -1);
                 return;
             }
