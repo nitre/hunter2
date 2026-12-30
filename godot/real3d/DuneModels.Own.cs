@@ -13,8 +13,8 @@ namespace Hunter;
 /// - THE FLAPPER: a dragonfly - a bubble cab, a thin tail boom, two pairs of long wings (the front pair raised), three legs.
 /// The crawler is in the game (the sand island's harvester); the runner and the flapper are kinds of their own too (rules
 /// ExtraKinds: the jeep's and the helicopter's records), one of each by the start and more at the refinery (rules Refinery).
-/// The wing's four fans sit down in wells and turn by the game's clock while it flies (place.gdshaderinc fan_model). Nothing on
-/// the flapper moves yet: a part needs a channel something drives. The runner's axles spin as the jeep's (channel 0), its gun is a channel
+/// The wing's four fans sit down in wells and turn by the game's clock while it flies (place.gdshaderinc fan_model). The
+/// flapper's four wings beat as a dragonfly's, the rear pair a quarter of a beat ahead (place.gdshaderinc flap_model). The runner's axles spin as the jeep's (channel 0), its gun is a channel
 /// 1 part like the other guns here (no driver yet). The rest of the fleet is DuneModels.Fleet.cs; the knocker is here.</summary>
 public static partial class DuneModels
 {
@@ -170,10 +170,18 @@ public static partial class DuneModels
         s.Taper(-3, 3, -196, -150, Cy + 14, -2, 2, -200, -176, Cy + 62, c.Light, c.Light, back: c.Dark);     // the tail fin
         s.Taper(-44, 44, -192, -160, Cy + 12, -44, 44, -190, -166, Cy + 16, c.Light, c.Side);                // and tailplane
         foreach (var sx in new[] { -1, 1 })
+            s.Hull(sx > 0 ? [(34, 0, 20), (46, 0, 20), (46, 0, 32), (34, 0, 32)] : [(-46, 0, 20), (-34, 0, 20), (-34, 0, 32), (-46, 0, 32)],   // the two main legs, splayed
+                   sx > 0 ? [(20, Cy - 30, 20), (30, Cy - 30, 20), (30, Cy - 30, 32), (20, Cy - 30, 32)] : [(-30, Cy - 30, 20), (-20, Cy - 30, 20), (-20, Cy - 30, 32), (-30, Cy - 30, 32)],
+                   c.Metal, c.Metal, bottom: c.Dark);
+        s.Box(-5, 5, 0, (int)Cy - 14, -70, -60, c.Metal, c.Metal, bottom: c.Dark);              // the tail leg
+        // the wings, last: each a part of its own that turns about its root (z), one channel each - the front right, front left,
+        // rear right, rear left on 0 to 3 - which the card beats by the game's clock while the record has a speed (place.gdshaderinc flap_model)
+        foreach (var sx in new[] { 1, -1 })
         {
             // a wing as three panels root to tip, light and dark by turns (its ribs): a = the root's and b = the tip's (x, y, z back, z front)
-            void Wing((double X, double Y, double Z0, double Z1) a, (double X, double Y, double Z0, double Z1) b)
+            void Wing(int channel, (double X, double Y, double Z0, double Z1) a, (double X, double Y, double Z0, double Z1) b)
             {
+                s.BeginPart(WingFlag | channel, sx * a.X, a.Y, (a.Z0 + a.Z1) / 2);
                 for (var k = 0; k < 3; k++)
                 {
                     (double X, double Y, double Z0, double Z1) At(double t) => (a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t, a.Z0 + (b.Z0 - a.Z0) * t, a.Z1 + (b.Z1 - a.Z1) * t);
@@ -185,13 +193,11 @@ public static partial class DuneModels
                     s.Hull(Q(0), Q(4), paint, c.Side, bottom: paint);
                 }
             }
-            Wing((24, Cy + 40, 34, 66), (280, Cy + 150, 4, 74));                               // the front pair, raised
-            Wing((22, Cy + 34, -30, 2), (250, Cy + 70, -84, -24));                             // the rear pair, flatter and swept back
-            s.Hull(sx > 0 ? [(34, 0, 20), (46, 0, 20), (46, 0, 32), (34, 0, 32)] : [(-46, 0, 20), (-34, 0, 20), (-34, 0, 32), (-46, 0, 32)],   // the two main legs, splayed
-                   sx > 0 ? [(20, Cy - 30, 20), (30, Cy - 30, 20), (30, Cy - 30, 32), (20, Cy - 30, 32)] : [(-30, Cy - 30, 20), (-20, Cy - 30, 20), (-20, Cy - 30, 32), (-30, Cy - 30, 32)],
-                   c.Metal, c.Metal, bottom: c.Dark);
+            Wing(sx > 0 ? 0 : 1, (24, Cy + 40, 34, 66), (280, Cy + 150, 4, 74));               // the front pair, raised
+            Wing(sx > 0 ? 2 : 3, (22, Cy + 34, -30, 2), (250, Cy + 70, -84, -24));             // the rear pair, flatter and swept back
         }
-        s.Box(-5, 5, 0, (int)Cy - 14, -70, -60, c.Metal, c.Metal, bottom: c.Dark);              // the tail leg
         return s;
     }
+    /// <summary>A wing's part flag: kind 1 (turn), axis 2 (about z); its channel is added.</summary>
+    const int WingFlag = 0x10 | 2 << 2;
 }

@@ -85,7 +85,22 @@ const float FLING_BLANKS = 24.0;   // the worm's dust: one throw over this many 
 uniform int fan_model = 0;
 const float FAN_BLANKS = 20.0;
 
+// THE ORNITHOPTER'S WINGS (DuneModels.Own FlapperShape): four wings, each a part of its own about its root (z), the front
+// right, front left, rear right and rear left on channels 0 to 3. They beat as a dragonfly's: a pair up and down together,
+// the rear pair a quarter of a beat ahead of the front - by the game's clock while its record has a speed, a beat in
+// FLAP_BLANKS of the game's frames, FLAP_SWING 256ths of a turn each way; each record starts its beat elsewhere.
+// flap_model = the ornithopter's objfile offset + 1, 0 = none.
+uniform int flap_model = 0;
+const float FLAP_BLANKS = 8.0;
+const float FLAP_SWING = 15.0;
+
 ivec4 entity_artic(sampler2D ent, sampler2D pent, sampler2D anim, int arow, int prow, int row, int base) {
+    if (flap_model != 0 && base + 1 == flap_model) {
+        if (_ew(ent, row, 0x3E) == 0) return ivec4(0);
+        float beat = (track_clock / FLAP_BLANKS + float(row) * 0.618) * 6.2831853;
+        int front = int(round(FLAP_SWING * sin(beat))), rear = int(round(FLAP_SWING * sin(beat + 1.5707963)));
+        return ivec4(front & 255, (-front) & 255, rear & 255, (-rear) & 255);
+    }
     if (fan_model != 0 && base + 1 == fan_model)
         return ivec4(_ew(ent, row, 0x3E) != 0 ? int(fract(track_clock / FAN_BLANKS) * 256.0) & 255 : 0, 0, 0, 0);
     if (track_on && (base + 1 == track_models[0] || base + 1 == track_models[1] || base + 1 == track_models[2] || base + 1 == track_models[3]))

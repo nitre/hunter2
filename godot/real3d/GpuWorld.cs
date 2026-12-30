@@ -784,6 +784,7 @@ public sealed partial class GpuWorld : Node3D
         {
             m.SetShaderParameter("track_on", true);
             m.SetShaderParameter("fan_model", OwnModel >= 0 ? Store.Models[OwnModel + Hunter.Rules.ExtraKinds.OwnIndex(Hunter.Rules.ExtraKinds.Wing)].Offset + 1 : 0);   // THE CARRYALL'S FANS
+            m.SetShaderParameter("flap_model", OwnModel >= 0 ? Store.Models[OwnModel + Hunter.Rules.ExtraKinds.OwnIndex(Hunter.Rules.ExtraKinds.Flapper)].Offset + 1 : 0);   // THE ORNITHOPTER'S WINGS
             m.SetShaderParameter("track_models", TankTracks.Models.Select(n => n < Store.Models.Length ? Store.Models[n].Offset + 1 : 0)
                 .Append(WormSignModel >= 0 ? Store.Models[WormSignModel].Offset + 1 : 0)                // and the wormsign and the funnel:
                 .Append(WormFunnelModel >= 0 ? Store.Models[WormFunnelModel].Offset + 1 : 0).ToArray());   // their dust flies while they move
