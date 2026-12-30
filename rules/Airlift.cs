@@ -16,7 +16,7 @@ namespace Hunter.Rules;
 ///   that is busy or there is none by one that comes for it. A harvester goes to the field it was flown home from, the
 ///   computer's else to spice within 20 squares; one that was fetched to the bay, to its old post; any other to the free
 ///   square nearest. A square coming free first, it goes out by that and the carryall is not needed.
-/// - A PLACE TAKEN meanwhile, a bay or a square: it is set down on the free square nearest, flown to at Ferry.Seeking.
+/// - A PLACE TAKEN meanwhile, a bay or a square: the carryall looks for a free square as Dune II's does (Ferry.Search).
 /// - BETWEEN TWO SET-DOWNS, more still aboard, it flies at Ferry.Between.
 /// - ONE THAT CAME FOR A JOB (WorldState.Visitors) flies off the map after it, any way. Dune II's circles a while first, and
 ///   looks for a free square by flying about at random; ours do neither.</summary>
@@ -38,7 +38,8 @@ public static class Airlift
         public readonly List<Unloading.Cargo> Load = [];   // what it carries, the next to be set down first
         public (int X, int Z) To;
         public string? News;                      // said when the first is set down
-        public double? Pace;                      // slower than its full speed: Ferry.Between after a set-down with more aboard, Ferry.Seeking with its place taken
+        public bool Seek;                         // its place was taken: it looks for a free square (Ferry.Search)
+        public bool Drift;                        // one set down and more aboard: it goes on the way it heads, at Ferry.Between, to the next free square
         public Entity? Hung;                      // the picture of what hangs under it (no kind word, as the carryall's own record)
     }
 
@@ -131,7 +132,7 @@ public static class Airlift
     }
 
     /// <summary>The squares the map played goes from and to, each way.</summary>
-    static (int From, int To) Played(WorldState s) => s.Sortie?.Level is { } level ? level.Bounds : (Desert.First, Desert.First + Desert.Side - 1);
+    internal static (int From, int To) Played(WorldState s) => s.Sortie?.Level is { } level ? level.Bounds : (Desert.First, Desert.First + Desert.Side - 1);
 
     /// <summary>A carryall that comes for a job, over a random square of a random edge of the map.</summary>
     static Ferry.Wing Visitor(WorldState s, int side, int house)
@@ -214,17 +215,27 @@ public static class Airlift
             case Step.Carry:
                 Ferry.Height(w, cruise, ticks);
                 moving = true;
-                if (!Ferry.Toward(s, w, t.To.X, t.To.Z, ticks, t.Pace)) break;
-                if (t.Into is { } into)
+                if (t.Seek)
                 {
-                    if (!Room(s, into)) { (t.Into, t.Pace) = (null, Ferry.Seeking); break; }
+                    if (!Ferry.Search(s, w, ticks)) break;
+                    (t.To, t.Seek) = (((int)w.X, (int)w.Z), false);
                 }
-                else if (!Squares.Free(s, t.To.X >> 9, t.To.Z >> 9))
+                else if (t.Drift)
                 {
-                    (t.To, t.Pace) = (Squares.Nearest(s, t.To.X, t.To.Z) ?? t.To, Ferry.Seeking);
-                    break;
+                    if (!Ferry.Along(s, w, Ferry.Between * ticks)) { (t.Drift, t.Seek) = (false, true); break; }
+                    if (!Squares.Free(s, (int)w.X >> 9, (int)w.Z >> 9)) break;
+                    (t.To, t.Drift) = ((Squares.Mid((int)w.X >> 9), Squares.Mid((int)w.Z >> 9)), false);
                 }
-                else t.To = (Squares.Mid(t.To.X >> 9), Squares.Mid(t.To.Z >> 9));
+                else
+                {
+                    if (!Ferry.Toward(s, w, t.To.X, t.To.Z, ticks)) break;
+                    if (t.Into is { } into)
+                    {
+                        if (!Room(s, into)) { (t.Into, t.Seek) = (null, true); break; }
+                    }
+                    else if (!Squares.Free(s, t.To.X >> 9, t.To.Z >> 9)) { t.Seek = true; break; }
+                    else t.To = (Squares.Mid(t.To.X >> 9), Squares.Mid(t.To.Z >> 9));
+                }
                 (w.X, w.Z) = t.To;
                 t.Step = Step.Lower;
                 Squares.Changed(s);
@@ -234,7 +245,7 @@ public static class Airlift
                 var next = t.Load[0];
                 if (t.Into is { } home)
                 {
-                    if (!Room(s, home)) { (t.Into, t.Step, t.Pace) = (null, Step.Carry, Ferry.Seeking); break; }
+                    if (!Room(s, home)) { (t.Into, t.Step, t.Seek) = (null, Step.Carry, true); break; }
                     Unloading.Into(home, next);
                 }
                 else
@@ -246,7 +257,7 @@ public static class Airlift
                 (t.News, t.Into) = (null, null);
                 t.Load.RemoveAt(0);
                 Unhang(t);
-                (t.Step, t.Pace) = (Step.Carry, Ferry.Between);              // the next one, on the free square nearest, slowly
+                (t.Step, t.Drift) = (Step.Carry, true);                      // the next one: slowly on, to the next free square
                 if (t.Load.Count == 0) Done(s, w);
                 Squares.Changed(s);
                 break;

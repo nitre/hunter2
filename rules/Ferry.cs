@@ -20,7 +20,7 @@ namespace Hunter.Rules;
 ///   free it and never store it; the next pass makes it again where it was. What it carries is stored on the ground
 ///   under it (Objects.WriteBack), and is taken up again when its order finds it.
 /// - THE COMMAND GAME: it sets a harvester down on the middle of a free square, or on the refinery kept for it (Squares);
-///   a square taken meanwhile, the free one nearest it.
+///   a square taken meanwhile, it looks for a free one as Dune II's does (Search).
 /// Not saved: after a load there is no wing till a harvester is sent to harvest again.</summary>
 public static class Ferry
 {
@@ -53,7 +53,9 @@ public static class Ferry
         public (int X, int Z) To;                 // where it is taking it
         public Entity? E;                         // its own record this pass (made again whenever it is gone)
         public Airlift.Trip? Trip;                // the command game: another job than a harvester's, and what it carries on it (Airlift)
-        public bool Sought;                       // the command game: the square it came to was taken, and it goes to another at Seeking
+        public bool Sought;                       // the command game: the square it came to was taken, and it looks for another (Search)
+        public int SearchLeft;                    // ... the passes left of the leg it is on
+        public bool SearchSlow;                   // ... and that this is the slow leg
         public int Hp = 100;                      // the command game: its hit points, the carryall's 100 (Shots.HitAir)
     }
 
@@ -121,6 +123,44 @@ public static class Ferry
         return false;
     }
 
+    /// <summary>THE SEARCH FOR A FREE SQUARE, Dune II's (the carryall's script with a unit aboard and nowhere to go): it turns
+    /// by 45 less a throw of 0 to 128 (of 256 a full turn) and tries the square under it; with that taken it flies on for
+    /// SearchLeg passes at Seeking, turns any way at all, flies SearchLeg passes at its full speed, and tries again. True:
+    /// the square under it is free, and it is over its middle. OURS: at the edge of the map played it turns to the middle.</summary>
+    internal static bool Search(WorldState s, Wing w, int ticks)
+    {
+        if (w.SearchLeft <= 0)
+        {
+            w.SearchSlow = !w.SearchSlow;
+            if (w.SearchSlow)
+            {
+                w.Heading = (ushort)(w.Heading + (45 - s.FlightDice.Next(129) << 8));
+                int cx = (int)w.X >> 9, cz = (int)w.Z >> 9;
+                if (Squares.Free(s, cx, cz)) { (w.X, w.Z, w.SearchSlow) = (Squares.Mid(cx), Squares.Mid(cz), false); return true; }
+            }
+            else w.Heading = (ushort)(s.FlightDice.Next(256) << 8);
+            w.SearchLeft = SearchLeg;
+        }
+        w.SearchLeft -= ticks;
+        Along(s, w, (w.SearchSlow ? Seeking : Fast) * ticks);
+        return false;
+    }
+    public const int SearchLeg = 25;                                          // the script's Delay 30
+
+    /// <summary>It flies this far the way it heads. False: it came to the edge of the map played, and heads for the middle.</summary>
+    internal static bool Along(WorldState s, Wing w, double far)
+    {
+        var way = w.Heading * Math.PI / 32768;
+        double x = w.X + Math.Sin(way) * far, z = w.Z + Math.Cos(way) * far;
+        var (first, last) = Airlift.Played(s);
+        double low = first * Squares.Sq, high = (last + 1) * Squares.Sq - 1;
+        if (x >= low && x <= high && z >= low && z <= high) { (w.X, w.Z) = (x, z); return true; }
+        (w.X, w.Z) = (Math.Clamp(x, low, high), Math.Clamp(z, low, high));
+        var mid = (low + high) / 2;
+        w.Heading = (ushort)((int)Math.Round(Math.Atan2(mid - w.X, mid - w.Z) * 32768 / Math.PI) & 0xFFFF);
+        return false;
+    }
+
     /// <summary>Up or down toward that height; true once at it.</summary>
     internal static bool Height(Wing w, double y, int ticks)
     {
@@ -169,7 +209,7 @@ public static class Ferry
         var target = w.Held is null && w.Job is { } asked ? Of(asked) : null;
 
         var cruise = Ground(s, w.X, w.Z) + High;
-        bool Toward(double tx, double tz) => Ferry.Toward(s, w, tx, tz, ticks, w.Sought && s.Commander ? Seeking : null);
+        bool Toward(double tx, double tz) => Ferry.Toward(s, w, tx, tz, ticks);
         bool Height(double y) => Ferry.Height(w, y, ticks);
         var moving = false;
         switch (w.Doing)
@@ -193,11 +233,19 @@ public static class Ferry
             case Doing.Carry when w.Held is not null:
                 Height(cruise);
                 moving = true;
-                if (!Toward(w.To.X, w.To.Z)) break;
-                if (s.Commander && !(w.Job?.Dock is { Inside: null } dock && s.Structures.Contains(dock) && dock.Covers(w.To.X >> 9, w.To.Z >> 9)) && !Squares.Free(s, w.To.X >> 9, w.To.Z >> 9))
-                {                                                            // the command game: another is on that square
-                    (w.To, w.Sought) = (Squares.Nearest(s, w.To.X, w.To.Z) ?? w.To, true);
-                    break;
+                if (w.Sought && s.Commander)                                 // the command game, its square taken: it looks for a free one
+                {
+                    if (!Search(s, w, ticks)) break;
+                    w.To = ((int)w.X, (int)w.Z);
+                }
+                else
+                {
+                    if (!Toward(w.To.X, w.To.Z)) break;
+                    if (s.Commander && !(w.Job?.Dock is { Inside: null } dock && s.Structures.Contains(dock) && dock.Covers(w.To.X >> 9, w.To.Z >> 9)) && !Squares.Free(s, w.To.X >> 9, w.To.Z >> 9))
+                    {                                                        // another is on that square
+                        (w.Sought, w.SearchLeft, w.SearchSlow) = (true, 0, false);
+                        break;
+                    }
                 }
                 (w.X, w.Z) = w.To;
                 w.Doing = Doing.Lower;
