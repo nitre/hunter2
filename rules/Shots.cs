@@ -223,7 +223,7 @@ public static class Shots
     static void DeathHand(WorldState s, int x, int z, Shot q)
     {
         foreach (var (dx, dz) in Hand)
-            if ((uint)(x + 2 * dx) <= 0xFFFF && (uint)(z + 2 * dz) <= 0xFFFF) Explode(s, x + 2 * dx, z + 2 * dz, q.Damage, q.Owner, null, reach: 32, blast: BigBlast);
+            if ((uint)(x + 2 * dx) <= 0xFFFF && (uint)(z + 2 * dz) <= 0xFFFF) Explode(s, x + 2 * dx, z + 2 * dz, q.Damage, q.Owner, null, reach: 32, blast: BigBlast, dents: true);
     }
 
     /// <summary>Once a pass in the command game: every shot flown, and gone off where it ends.</summary>
@@ -255,9 +255,15 @@ public static class Shots
             if (q.E is { Alive: true } e) { s.FerryHeld.Remove(e); e.B[0] = 0; }
             s.Shots.RemoveAt(i);
             if (q.Flight == Flight.DeathHand) DeathHand(s, (int)q.X, (int)q.Z, q);
-            else Explode(s, (int)q.X, (int)q.Z, q.Damage, q.Owner, q.By, blast: q.Flight switch { Flight.Rocket or Flight.TurretRocket => 0x62, Flight.MiniRocket => 0x61, _ => q.Damage < 20 ? 0 : ShellBlast });
+            else Explode(s, (int)q.X, (int)q.Z, q.Damage, q.Owner, q.By, blast: q.Flight switch { Flight.Rocket or Flight.TurretRocket => 0x62, Flight.MiniRocket => 0x61, _ => q.Damage < 20 ? 0 : ShellBlast }, dents: Dents(q.Flight, q.Damage));
         }
     }
+
+    /// <summary>A shot's blast is one of the two that mark the ground (unit.c Unit_Move: the shot's own blast number plus a
+    /// twentieth of what it takes off, its low two bits; 2 and 3 are the large ones, table/explosion.c). A launcher's and a
+    /// rocket turret's start at 3, a trooper's and an ornithopter's at 2, a shell's at 0: so a shell of 40 to 79 does.</summary>
+    public static bool Dents(Flight f, int damage) =>
+        ((f switch { Flight.Rocket or Flight.TurretRocket => 3, Flight.MiniRocket => 2, _ => 0 }) + damage / 20 & 3) >= 2;
 
     /// <summary>Hunter's own blasts, as pictures: a tank shell's ($65) and the big ground blast ($66).</summary>
     public const int ShellBlast = 0x65, BigBlast = 0x66;
@@ -284,11 +290,13 @@ public static class Shots
     }
 
     /// <summary>A shot goes off at (x, z) (Map_MakeExplosion). reach: the units it reaches, in sixteenths of a square. blast: the
-    /// blast drawn there, 0 none.</summary>
-    public static void Explode(WorldState s, int x, int z, int damage, int owner, Entity? by, int reach = 16, int blast = 0)
+    /// blast drawn there, 0 none. dents: it marks the ground, and so takes a level of spice off its square - on ground the
+    /// player has uncovered only (explosion.c Explosion_Func_TileDamage).</summary>
+    public static void Explode(WorldState s, int x, int z, int damage, int owner, Entity? by, int reach = 16, int blast = 0, bool dents = false)
     {
         if (damage <= 0) return;
         Picture(s, x, z, blast);
+        if (dents && Seen(s, x, z, 0)) Spice.Take(s, x >> 9, z >> 9);
         foreach (var u in Orders.Units(s))
         {
             var d = Far(u.X, u.Z, x, z) / 2 >> 4;                            // sixteenths of a Dune II square

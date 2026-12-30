@@ -140,7 +140,7 @@ public static class Palace
             if (Shots.Far(x, z, tx, tz) <= Beside)
             {
                 End(s, e);
-                Shots.Explode(s, tx, tz, Bomb, o.Owner, null, blast: Shots.BigBlast);
+                Shots.Explode(s, tx, tz, Bomb, o.Owner, null, blast: Shots.BigBlast, dents: true);
                 return false;
             }
             went = Squares.Go(s, e, o, ticks, Squares.Goal.Range, (tx, tz), Beside);
@@ -184,7 +184,7 @@ public static class Palace
     }
 
     /// <summary>A saboteur was killed here.</summary>
-    internal static void Killed(WorldState s, Orders.Order o) => Shots.Explode(s, o.LastX, o.LastZ, Dying, o.Owner, null, blast: Shots.ShellBlast);
+    internal static void Killed(WorldState s, Orders.Order o) => Shots.Explode(s, o.LastX, o.LastZ, Dying, o.Owner, null, blast: Shots.ShellBlast, dents: true);
 
     static void End(WorldState s, Entity e)
     {
