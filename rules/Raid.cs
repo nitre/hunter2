@@ -17,7 +17,7 @@ namespace Hunter.Rules;
 ///   AirReach), and a trooper and a launcher that pick it (Orders.Best). HitPoints of them, the table's 25, and it is lost.
 /// - NO MAP THING, as the wing (Ferry): its record has no kind word, the game does not move it (WorldState.FerryHeld),
 ///   it passes through everything and is made again whenever the map screen, a save or a quit has freed it.
-/// OURS: how fast it turns (Turn), and that it turns back at the map's edge.
+/// OURS: how fast it turns (Turn). At the map's edge it stays and turns, as Dune II's (Ferry.Edge).
 /// Not saved.</summary>
 public static class Raid
 {
@@ -120,14 +120,11 @@ public static class Raid
                 }
             }
         }
-        // OURS: at the edge of the map that is played it turns back toward its middle
-        var (from, to) = s.Sortie?.Level is { } level ? level.Bounds : (Desert.First, Desert.First + Desert.Side - 1);
-        double lo = from * 512.0, hi = (to + 1) * 512.0;
-        if (f.X < lo || f.X > hi || f.Z < lo || f.Z > hi) f.Want = Way((lo + hi) / 2 - f.X, (lo + hi) / 2 - f.Z);
         f.Heading = (ushort)(f.Heading + Math.Clamp((int)(short)(f.Want - f.Heading), -Turn * ticks, Turn * ticks));
         var way = f.Heading * Math.PI / 32768;
-        f.X = Math.Clamp(f.X + Math.Sin(way) * speed * ticks, 0, 65535);
-        f.Z = Math.Clamp(f.Z + Math.Cos(way) * speed * ticks, 0, 65535);
+        double nx = f.X + Math.Sin(way) * speed * ticks, nz = f.Z + Math.Cos(way) * speed * ticks;
+        if (Ferry.Edge(s, nx, nz) is { } turn) f.Heading = (ushort)(f.Heading + turn * ticks);   // the map's edge: it stays, and turns
+        else (f.X, f.Z) = (nx, nz);
         var cruise = s.Ground.Height((ushort)f.X, (ushort)f.Z) + High;
         f.Y = f.Y < cruise ? Math.Min(cruise, f.Y + 10 * ticks) : Math.Max(cruise, f.Y - 10 * ticks);
         Show(s, f, moving: true);

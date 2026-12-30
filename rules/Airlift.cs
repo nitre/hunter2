@@ -222,7 +222,7 @@ public static class Airlift
                 }
                 else if (t.Drift)
                 {
-                    if (!Ferry.Along(s, w, Ferry.Between * ticks)) { (t.Drift, t.Seek) = (false, true); break; }
+                    if (!Ferry.Along(s, w, Ferry.Between * ticks, ticks)) break;
                     if (!Squares.Free(s, (int)w.X >> 9, (int)w.Z >> 9)) break;
                     (t.To, t.Drift) = ((Squares.Mid((int)w.X >> 9), Squares.Mid((int)w.Z >> 9)), false);
                 }
