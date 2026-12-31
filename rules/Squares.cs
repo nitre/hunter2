@@ -18,7 +18,8 @@ namespace Hunter.Rules;
 /// - THE BOARD is which squares are held: filled once a pass from the units, the steps under way and the buildings. A step
 ///   that begins is marked on it at once, so no two units take one square in the same pass.
 /// - MOUNTAIN takes only a unit on foot, slowly (table/landscapeinfo.c: 64 on foot, 0 for all else on the ground). Nothing is
-///   set down or built on it.</summary>
+///   set down or built on it.
+/// - ROCK is Dune II's three (SandZone.RockWhole): a rock square's speed is its own kind's (Orders.Pace).</summary>
 public static class Squares
 {
     public const int Size = Terrain.Size, Sq = Structures.Square;
@@ -29,6 +30,8 @@ public static class Squares
     const int CrushWithin = 96;                                              // of the middle: 48 of Dune II's 256
     const int Gone = 3;                                                      // a unit under way more than this many squares off is taken to be gone by the time it gets there
     public const byte Spice = 6;                                             // ... and sand or dune with spice on it
+    public const byte RockEdge = 7, RockTip = 8;                             // ... and Dune II's "mostly rock" and "partial rock" (SandZone.RockWhole)
+    const int Grounds = RockTip + 1;
     const byte Machine = 1, Man = 2, TheirMan = 4, Moving = 8, Building = 16, Closed = 32, Standing = 64, Steep = 128, Units = Machine | Man | TheirMan;
     static readonly int[] Dx = [0, 1, 1, 1, 0, -1, -1, -1], Dz = [1, 1, 0, -1, -1, -1, 0, 1];   // north, then clockwise
 
@@ -53,6 +56,7 @@ public static class Squares
         internal readonly byte[] Walls = new byte[Size * Size];              // whose wall is there, its side + 1
         internal readonly bool[] Shut = new bool[Size * Size];               // ground nothing goes onto
         internal readonly bool[] Steep = new bool[Size * Size];              // mountain: only a unit on foot goes onto it
+        internal readonly byte[] Rock = new byte[Size * Size];               // RockEdge or RockTip where the rock is that, else 0
         internal readonly int[] Walk = new int[Size * Size];                 // the piece of ground a square is of for a unit on foot, mountain with it
         internal readonly sbyte[] Dry = new sbyte[Size * Size * 8];          // the island: the line to the next square keeps to the land (0: not looked at yet)
         internal readonly int[] Area = new int[Size * Size], Room = new int[Size * Size + 1], Prev = new int[Size * Size];   // the piece of open ground a square is of, buildings left out, and its number of squares
@@ -90,7 +94,9 @@ public static class Squares
         if (s.Planet?.Faces[s.Planet.Current].Sand is not { } sand) { Array.Fill(h, Closed); return; }
         if (b.Of != sand) Land(s, b, sand);
         sand.Kind.CopyTo(b.On, 0);
-        for (var i = 0; i < b.On.Length; i++) if (s.SpiceOn[i] > 0 && b.On[i] is SandZone.Sand or SandZone.Dune) b.On[i] = Spice;
+        for (var i = 0; i < b.On.Length; i++)
+            if (b.Rock[i] != 0) b.On[i] = b.Rock[i];
+            else if (s.SpiceOn[i] > 0 && b.On[i] is SandZone.Sand or SandZone.Dune) b.On[i] = Spice;
         for (var i = 0; i < h.Length; i++) h[i] = b.Shut[i] ? Closed : b.Steep[i] ? Steep : (byte)0;
         foreach (var (cx, cz) in s.Slabs) if (In(cx, cz)) b.On[At(cx, cz)] = Slab;
         Array.Clear(b.Walls);
@@ -146,6 +152,7 @@ public static class Squares
                 var shut = kind == SandZone.Sea || (s.Sortie is not null ? (uint)(cx - Desert.First) >= Desert.Side || (uint)(cz - Desert.First) >= Desert.Side
                     : !s.Ground.Sample((ushort)Mid(cx), (ushort)Mid(cz)).Land);
                 (b.Shut[At(cx, cz)], b.Steep[At(cx, cz)]) = (shut, !shut && kind == SandZone.Mountain);
+                b.Rock[At(cx, cz)] = sand.RockWhole(cx, cz) switch { 1 => RockEdge, 0 => RockTip, _ => 0 };
             }
     }
 
@@ -356,8 +363,8 @@ public static class Squares
         }
         bool InRange(int i) => aims.Any(q => Shots.Far(Mid(i % Size), Mid(i / Size), q.X, q.Z) <= range);
         bool Ends(int i) => goal switch { Goal.Into => at!.Covers(i % Size, i / Size), Goal.Range => InRange(i), _ => i == end };
-        var pace = new double[Spice + 1];
-        for (var k = 0; k <= Spice; k++) pace[k] = Orders.Pace(e, type, (byte)k);
+        var pace = new double[Grounds];
+        for (var k = 0; k < Grounds; k++) pace[k] = Orders.Pace(e, type, (byte)k);
         var turnPasses = 0x2000 / (double)Orders.TurnOf(type);              // an eighth of a turn, standing
         var fast = pace.Max();
         Array.Fill(b.Cost, double.MaxValue);

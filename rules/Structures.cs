@@ -185,7 +185,7 @@ public static class Structures
             for (var dx = 0; dx < info.W; dx++)
             {
                 int x = cx + dx, z = cz + dz;
-                if ((uint)x >= Terrain.Size || (uint)z >= Terrain.Size || sand.Kind[z * Terrain.Size + x] != SandZone.Rock) return 0;
+                if ((uint)x >= Terrain.Size || (uint)z >= Terrain.Size || sand.RockWhole(x, z) < 1) return 0;   // rock, not Dune II's "partial rock"
                 if (s.Structures.Any(b => b.Covers(x, z))) return 0;
                 if (kind is not (Kind.Slab or Kind.Slab4) && but != (x, z) && Squares.Held(s, x, z)) return 0;   // a unit is there (Object_GetByPackedTile)
                 if (kind is Kind.Slab or Kind.Slab4 ? s.Slabs.Contains((x, z)) : false) return 0;

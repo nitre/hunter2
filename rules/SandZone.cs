@@ -132,6 +132,17 @@ public sealed class SandZone
     /// <summary>Sand the worm goes on and hunts over: sand at least WormKeepsOffSea map points from the sea.</summary>
     public bool IsWormSand(int x, int z) => IsSand(x, z) && (Dry || SeaSteps[((z & 0xFFFF) >> 9) * Terrain.Size + ((x & 0xFFFF) >> 9)] >= WormKeepsOffSea);
     public bool IsRock(int x, int z) => At(x, z) == Rock;
+    /// <summary>Which of Dune II's three rocks a rock square (a map cell) is, by which of its four sides have rock or
+    /// mountain, the map's edge counting as rock (map.c Map_CreateLandscape and _landscapeSpriteMap): 2 "entirely rock",
+    /// all four; 1 "mostly rock", two or three, or the west side alone; 0 "partial rock", none, or one that is not the west.
+    /// -1: not rock.</summary>
+    public int RockWhole(int cx, int cz)
+    {
+        if ((uint)cx >= Terrain.Size || (uint)cz >= Terrain.Size || Kind[cz * Terrain.Size + cx] != Rock) return -1;
+        bool Is(int x, int z) => (uint)x >= Terrain.Size || (uint)z >= Terrain.Size || Kind[z * Terrain.Size + x] is Rock or Mountain;
+        var sides = (Is(cx, cz - 1) ? 1 : 0) | (Is(cx + 1, cz) ? 2 : 0) | (Is(cx, cz + 1) ? 4 : 0) | (Is(cx - 1, cz) ? 8 : 0);
+        return sides == 15 ? 2 : sides is 0 or 1 or 2 or 4 ? 0 : 1;
+    }
     /// <summary>A mountain square (a map cell) with mountain on all four sides of it, the map's edge counting as mountain:
     /// Dune II's "entirely mountain" (map.c Map_CreateLandscape; any other mountain square is its "partial mountain").</summary>
     public bool MountainAllRound(int cx, int cz)

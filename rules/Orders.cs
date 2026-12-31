@@ -859,7 +859,7 @@ public static class Orders
     /// game ticks; the table's 3 for a unit on foot, 2 for a wheeled one, 1 for a tracked one and the harvester).</summary>
     internal static int TurnOf(int type) => (Mover(type).Move switch { 0 => 3, 3 => 2, _ => 1 }) * 256 * 30 / Structures.TickPasses;
 
-    /// <summary>THE COMMAND GAME: a unit's speed onto a square of this kind of ground (SandZone's, Squares.Slab or Squares.Spice), world
+    /// <summary>THE COMMAND GAME: a unit's speed onto a square of this kind of ground (SandZone's, or Squares' Slab, Spice, RockEdge, RockTip), world
     /// units a pass, Dune II's (unit.c Unit_StartMovement and Unit_SetSpeed, table/unitinfo.c movingSpeedFactor,
     /// table/landscapeinfo.c): the ground's speed for its kind of movement - on foot, tracked, a harvester, wheeled - a
     /// quarter less under half its hit points, a harvester's times (255 - its load) / 256; its speed factor times that / 256
@@ -873,6 +873,8 @@ public static class Orders
             Squares.Slab => 255,
             SandZone.Mountain => 64,                                         // (only a unit on foot goes there)
             SandZone.Rock => move is 1 or 2 ? 160 : 112,
+            Squares.RockEdge => 160,
+            Squares.RockTip => move switch { 0 => 160, 3 => 64, _ => 112 },
             SandZone.Dune or Squares.Spice => move == 0 ? 112 : 160,
             _ => move == 3 ? 160 : 112,
         };
