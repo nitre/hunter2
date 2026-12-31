@@ -132,6 +132,13 @@ public sealed class SandZone
     /// <summary>Sand the worm goes on and hunts over: sand at least WormKeepsOffSea map points from the sea.</summary>
     public bool IsWormSand(int x, int z) => IsSand(x, z) && (Dry || SeaSteps[((z & 0xFFFF) >> 9) * Terrain.Size + ((x & 0xFFFF) >> 9)] >= WormKeepsOffSea);
     public bool IsRock(int x, int z) => At(x, z) == Rock;
+    /// <summary>A mountain square (a map cell) with mountain on all four sides of it, the map's edge counting as mountain:
+    /// Dune II's "entirely mountain" (map.c Map_CreateLandscape; any other mountain square is its "partial mountain").</summary>
+    public bool MountainAllRound(int cx, int cz)
+    {
+        bool Is(int x, int z) => (uint)x >= Terrain.Size || (uint)z >= Terrain.Size || Kind[z * Terrain.Size + x] == Mountain;
+        return (uint)cx < Terrain.Size && (uint)cz < Terrain.Size && Is(cx, cz) && Is(cx + 1, cz) && Is(cx - 1, cz) && Is(cx, cz + 1) && Is(cx, cz - 1);
+    }
 
     /// <summary>The fuller world's fill on the sand face: stones and rocks only - no trees, flowers or herds on sand
     /// (typeTable as Fill.Plan's: a record's kind = rec[0] + typeTable[rec[1]]).</summary>

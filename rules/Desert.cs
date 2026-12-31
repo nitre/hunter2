@@ -12,7 +12,7 @@ namespace Hunter.Rules;
 ///   every square a machine may stand on can be reached from both bases.
 /// - THE HEIGHTS (Height, map steps): sand SandLevel with a ripple, dunes rolling up to DuneRise over it, a rock shelf
 ///   RockRise up and nearly flat, mountain from MountainRise up; the wall WallHeight.
-/// Mountain is for nothing on the ground: a unit's way goes round it (Squares).</summary>
+/// Mountain takes only a unit on foot; a machine's way goes round it (Squares).</summary>
 public sealed class Desert
 {
     public const int Side = 64, First = (Terrain.Size - Side) / 2;      // the desert's squares: map cells First..First + Side - 1

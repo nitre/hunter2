@@ -12,8 +12,8 @@ namespace Hunter.Rules;
 ///   a launcher's rocket 192, a trooper's 176, a rocket turret's 144. A rocket lands off its mark (notAccurate,
 ///   tile.c Tile_MoveByRandom): by up to (squares away + 8) x 16 units, one time in 16 by up to 263 x 16; and it does
 ///   not go off before its fuse is out (8 movement ticks; a trooper's 3; the rocket turret's has none to wait for).
-///   A bullet goes off where it enters a square with a building or wall on it, or mountain - a turret's own side's
-///   buildings let its bullets by.
+///   A bullet goes off where it enters a square with a building or wall on it, or a mountain square with mountain on all four
+///   sides of it (a mountain's edge lets it by) - a turret's own side's buildings let its bullets by.
 /// - THE BLAST (Explode): every unit of either side within one square takes the shot's hit points, shifted down by a
 ///   quarter of the distance in sixteenths of a square: all of it inside a quarter square, half, a quarter, an eighth
 ///   beyond. The building on the square it went off on takes all of it. A wall goes with 50 or more, else by chance
@@ -254,8 +254,8 @@ public static class Shots
             else { q.X += (q.DestX - q.X) / left * step; q.Z += (q.DestZ - q.Z) / left * step; }
             var on = ((int)q.X >> 9, (int)q.Z >> 9);
             var burst = there && q.Fuse <= 0;
-            if (!burst && q.Flight == Flight.Bullet && on != q.Was)          // a bullet entering a built square or mountain
-                burst = sand is not null && sand.Kind[on.Item2 * Terrain.Size + on.Item1] == SandZone.Mountain
+            if (!burst && q.Flight == Flight.Bullet && on != q.Was)          // a bullet entering a built square, or mountain with mountain all round it (unit.c Unit_Move)
+                burst = sand is not null && sand.MountainAllRound(on.Item1, on.Item2)
                         || s.Structures.Any(b => b.Covers(on.Item1, on.Item2) && !(q.FromTurret && b.Side == q.Owner));
             q.Was = on;
             if (!burst) { Show(s, q); continue; }
