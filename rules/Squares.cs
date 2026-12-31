@@ -7,7 +7,7 @@ namespace Hunter.Rules;
 /// - UNDER WAY it goes from one square's middle to the next in a straight line, one of eight ways, and holds both squares
 ///   till it is there. A step once begun is finished, whatever becomes of its order. Its speed is that of the ground it is
 ///   going onto. It turns to a new way standing.
-/// - WHERE IT MAY GO: onto any square without a unit, a building or a mountain, across a corner too. A tracked unit or a
+/// - WHERE IT MAY GO: onto any square without a unit or a building - a machine not onto mountain - across a corner too. A tracked unit or a
 ///   harvester also goes onto the square of the other side's man, and kills him on getting there. The step onto any square
 ///   of the refinery it was sent to takes a harvester into it, and of its repair bay a vehicle.
 /// - ITS WAY is asked for Steps squares at a time. A square of it taken meanwhile: it asks again a little later, longer
@@ -17,7 +17,8 @@ namespace Hunter.Rules;
 ///   always on the middle of a free square (Beside, Nearest).
 /// - THE BOARD is which squares are held: filled once a pass from the units, the steps under way and the buildings. A step
 ///   that begins is marked on it at once, so no two units take one square in the same pass.
-/// OURS, not Dune II's: men do not cross a mountain.</summary>
+/// - MOUNTAIN takes only a unit on foot, slowly (table/landscapeinfo.c: 64 on foot, 0 for all else on the ground). Nothing is
+///   set down or built on it.</summary>
 public static class Squares
 {
     public const int Size = Terrain.Size, Sq = Structures.Square;
@@ -28,7 +29,7 @@ public static class Squares
     const int CrushWithin = 96;                                              // of the middle: 48 of Dune II's 256
     const int Gone = 3;                                                      // a unit under way more than this many squares off is taken to be gone by the time it gets there
     public const byte Spice = 6;                                             // ... and sand or dune with spice on it
-    const byte Machine = 1, Man = 2, TheirMan = 4, Moving = 8, Building = 16, Closed = 32, Standing = 64, Units = Machine | Man | TheirMan;
+    const byte Machine = 1, Man = 2, TheirMan = 4, Moving = 8, Building = 16, Closed = 32, Standing = 64, Steep = 128, Units = Machine | Man | TheirMan;
     static readonly int[] Dx = [0, 1, 1, 1, 0, -1, -1, -1], Dz = [1, 1, 0, -1, -1, -1, 0, 1];   // north, then clockwise
 
     /// <summary>A unit's step from one square to the next.</summary>
@@ -51,6 +52,8 @@ public static class Squares
         internal readonly byte[] Holds = new byte[Size * Size], On = new byte[Size * Size], Dir = new byte[Size * Size];
         internal readonly byte[] Walls = new byte[Size * Size];              // whose wall is there, its side + 1
         internal readonly bool[] Shut = new bool[Size * Size];               // ground nothing goes onto
+        internal readonly bool[] Steep = new bool[Size * Size];              // mountain: only a unit on foot goes onto it
+        internal readonly int[] Walk = new int[Size * Size];                 // the piece of ground a square is of for a unit on foot, mountain with it
         internal readonly sbyte[] Dry = new sbyte[Size * Size * 8];          // the island: the line to the next square keeps to the land (0: not looked at yet)
         internal readonly int[] Area = new int[Size * Size], Room = new int[Size * Size + 1], Prev = new int[Size * Size];   // the piece of open ground a square is of, buildings left out, and its number of squares
         internal readonly double[] Cost = new double[Size * Size];
@@ -88,7 +91,7 @@ public static class Squares
         if (b.Of != sand) Land(s, b, sand);
         sand.Kind.CopyTo(b.On, 0);
         for (var i = 0; i < b.On.Length; i++) if (s.SpiceOn[i] > 0 && b.On[i] is SandZone.Sand or SandZone.Dune) b.On[i] = Spice;
-        for (var i = 0; i < h.Length; i++) h[i] = b.Shut[i] ? Closed : (byte)0;
+        for (var i = 0; i < h.Length; i++) h[i] = b.Shut[i] ? Closed : b.Steep[i] ? Steep : (byte)0;
         foreach (var (cx, cz) in s.Slabs) if (In(cx, cz)) b.On[At(cx, cz)] = Slab;
         Array.Clear(b.Walls);
         var stamp = 17;
@@ -113,7 +116,7 @@ public static class Squares
         void Stand(Found u)
         {
             int cx = u.X >> 9, cz = u.Z >> 9, i = At(cx, cz);
-            var good = u.X == Mid(cx) && u.Z == Mid(cz) && (h[i] & (Closed | Building | Standing)) == 0
+            var good = u.X == Mid(cx) && u.Z == Mid(cz) && (h[i] & (Closed | Building | Standing)) == 0 && ((h[i] & Steep) == 0 || ExtraKinds.IsOnFoot(u.Type))
                 && (ExtraKinds.IsOnFoot(u.Type) || (h[i] & Machine) == 0);   // (a man where a tank is going: about to be run down)
             if (!good && astray is not null) { astray.Add(u); return; }
             h[i] |= (byte)(Bit(u.Type, u.Side) | Standing);
@@ -131,35 +134,44 @@ public static class Squares
         }
     }
 
-    /// <summary>The ground nothing goes onto: mountain, sea, and in a mission all outside its desert.</summary>
+    /// <summary>The ground nothing goes onto: sea, and in a mission all outside its desert. And the mountain inside.</summary>
     static void Land(WorldState s, Board b, SandZone sand)
     {
         (b.Of, b.Stamp) = (sand, 0);
         Array.Clear(b.Dry);
         for (var cz = 0; cz < Size; cz++)
             for (var cx = 0; cx < Size; cx++)
-                b.Shut[At(cx, cz)] = sand.Kind[At(cx, cz)] is SandZone.Mountain or SandZone.Sea
-                    || (s.Sortie is not null ? (uint)(cx - Desert.First) >= Desert.Side || (uint)(cz - Desert.First) >= Desert.Side
-                        : !s.Ground.Sample((ushort)Mid(cx), (ushort)Mid(cz)).Land);
+            {
+                var kind = sand.Kind[At(cx, cz)];
+                var shut = kind == SandZone.Sea || (s.Sortie is not null ? (uint)(cx - Desert.First) >= Desert.Side || (uint)(cz - Desert.First) >= Desert.Side
+                    : !s.Ground.Sample((ushort)Mid(cx), (ushort)Mid(cz)).Land);
+                (b.Shut[At(cx, cz)], b.Steep[At(cx, cz)]) = (shut, !shut && kind == SandZone.Mountain);
+            }
     }
 
-    /// <summary>The pieces of open ground: squares a unit can get to from one another when no other unit is in the way.</summary>
+    /// <summary>The pieces of open ground: squares a unit can get to from one another when no other unit is in the way - a
+    /// machine's (Area, and how many squares each has), and those of a unit on foot, which mountain does not part (Walk).</summary>
     static void Areas(WorldState s, Board b)
     {
-        Array.Clear(b.Area); Array.Clear(b.Room);
-        var id = 0; var queue = new Queue<int>();
-        for (var i = 0; i < Size * Size; i++)
+        Array.Clear(b.Area); Array.Clear(b.Walk); Array.Clear(b.Room);
+        Pieces(b.Area, Closed | Building | Steep, b.Room);
+        Pieces(b.Walk, Closed | Building, null);
+        void Pieces(int[] area, int shut, int[]? room)
         {
-            if (b.Area[i] != 0 || (b.Holds[i] & (Closed | Building)) != 0) continue;
-            b.Area[i] = ++id; queue.Enqueue(i);
-            while (queue.TryDequeue(out var at))
+            var id = 0; var queue = new Queue<int>();
+            for (var i = 0; i < Size * Size; i++)
             {
-                b.Room[id]++;
-                for (var d = 0; d < 8; d++)
+                if (area[i] != 0 || (b.Holds[i] & shut) != 0) continue;
+                area[i] = ++id; queue.Enqueue(i);
+                while (queue.TryDequeue(out var at))
                 {
-                    int nx = at % Size + Dx[d], nz = at / Size + Dz[d];
-                    if (!In(nx, nz) || b.Area[At(nx, nz)] != 0 || (b.Holds[At(nx, nz)] & (Closed | Building)) != 0 || !Dry(s, b, at, d)) continue;
-                    b.Area[At(nx, nz)] = id; queue.Enqueue(At(nx, nz));
+                    if (room is not null) room[id]++;
+                    for (var d = 0; d < 8; d++)
+                    {
+                        int nx = at % Size + Dx[d], nz = at / Size + Dz[d];
+                        if (!In(nx, nz) || area[At(nx, nz)] != 0 || (b.Holds[At(nx, nz)] & shut) != 0 || !Dry(s, b, at, d)) continue;
+                        area[At(nx, nz)] = id; queue.Enqueue(At(nx, nz));
+                    }
                 }
             }
         }
@@ -263,7 +275,7 @@ public static class Squares
     static bool Opens(Board b, int i, int type, int side, Structures.Built? into)
     {
         var h = b.Holds[i];
-        if ((h & Closed) != 0) return false;
+        if ((h & Closed) != 0 || (h & Steep) != 0 && !ExtraKinds.IsOnFoot(type)) return false;
         if ((h & Building) != 0) return into is not null && into.Covers(i % Size, i / Size) || type == ExtraKinds.Saboteur && b.Walls[i] == 2 - side;
         return (h & Units) == 0 || Crushes(type) && (h & Units) == Bit(ExtraKinds.Rifleman, 1 - side);
     }
@@ -330,7 +342,9 @@ public static class Squares
     {
         var b = Now(s);
         there = false;
-        if (goal == Goal.Near && (end = Target(b, own, end)) == own) { there = true; return []; }
+        var area = ExtraKinds.IsOnFoot(type) ? b.Walk : b.Area;
+        var solid = (byte)(Moving | Standing | Closed | Building | (ExtraKinds.IsOnFoot(type) ? 0 : Steep));
+        if (goal == Goal.Near && (end = Target(b, area, own, end)) == own) { there = true; return []; }
         (int X, int Z)[] aims = goal is Goal.Near or Goal.On ? [MidOf(end)] : at is null ? [to] : [.. Of(at)];
         var into = goal == Goal.Into ? at : null;
         double Left(int i)                                                   // at least this far still, straight there
@@ -364,7 +378,7 @@ public static class Squares
                 if (!In(nx, nz)) continue;
                 var n = At(nx, nz);
                 if (!Opens(b, n, type, e.Side, into)
-                    && !((b.Holds[n] & (Moving | Standing | Closed | Building)) == Moving && Math.Max(Math.Abs(nx - ox), Math.Abs(nz - oz)) > Gone)) continue;
+                    && !((b.Holds[n] & solid) == Moving && Math.Max(Math.Abs(nx - ox), Math.Abs(nz - oz)) > Gone)) continue;
                 if (!Dry(s, b, q, d)) continue;
                 var turn = Math.Abs(d - b.Dir[q]);
                 var c = b.Cost[q] + ((d & 1) != 0 ? Slant : Sq) / pace[b.On[n]] + Math.Min(turn, 8 - turn) * turnPasses;
@@ -375,12 +389,12 @@ public static class Squares
         }
         if (!found)
         {
-            var mine = b.Area[own];
+            var mine = area[own];
             if (!(goal switch
             {
-                Goal.Into => Round(at!, 1).Any(r => In(r.X, r.Z) && b.Area[At(r.X, r.Z)] == mine),
-                Goal.Range => Enumerable.Range(0, Size * Size).Any(i => b.Area[i] == mine && InRange(i)),
-                _ => b.Area[end] == mine,
+                Goal.Into => Round(at!, 1).Any(r => In(r.X, r.Z) && area[At(r.X, r.Z)] == mine),
+                Goal.Range => Enumerable.Range(0, Size * Size).Any(i => area[i] == mine && InRange(i)),
+                _ => area[end] == mine,
             })) return null;
         }
         var way = new List<(int X, int Z)>();
@@ -392,12 +406,12 @@ public static class Squares
 
     /// <summary>The squares of one piece of ground outward from a place, the nearest over the ground first; from a place not of
     /// it, from its squares nearest there.</summary>
-    static IEnumerable<(int I, double D)> Out(Board b, int end, int area)
+    static IEnumerable<(int I, double D)> Out(int[] areas, int end, int area)
     {
         var seen = new HashSet<int>(); var open = new PriorityQueue<int, double>();
         for (var ring = 0; ring < Size && open.Count == 0; ring++)
             foreach (var (dx, dz) in Ring(ring))
-                if (In(end % Size + dx, end / Size + dz) && At(end % Size + dx, end / Size + dz) is var i && b.Area[i] == area) open.Enqueue(i, ring + Math.Min(Math.Abs(dx), Math.Abs(dz)) / 2.0);
+                if (In(end % Size + dx, end / Size + dz) && At(end % Size + dx, end / Size + dz) is var i && areas[i] == area) open.Enqueue(i, ring + Math.Min(Math.Abs(dx), Math.Abs(dz)) / 2.0);
         while (open.TryDequeue(out var at, out var far))
         {
             if (!seen.Add(at)) continue;
@@ -405,7 +419,7 @@ public static class Squares
             for (var d = 0; d < 8; d++)
             {
                 int nx = at % Size + Dx[d], nz = at / Size + Dz[d];
-                if (In(nx, nz) && b.Area[At(nx, nz)] == area && !seen.Contains(At(nx, nz))) open.Enqueue(At(nx, nz), far + ((d & 1) != 0 ? 1.414 : 1));
+                if (In(nx, nz) && areas[At(nx, nz)] == area && !seen.Contains(At(nx, nz))) open.Enqueue(At(nx, nz), far + ((d & 1) != 0 ? 1.414 : 1));
             }
         }
     }
@@ -419,10 +433,10 @@ public static class Squares
     }
 
     /// <summary>The square a unit sent to a place ends on: the free one nearest there, its own when no free one is nearer.</summary>
-    static int Target(Board b, int own, int end)
+    static int Target(Board b, int[] areas, int own, int end)
     {
         var free = -1; var fd = 0.0;
-        foreach (var (i, d) in Out(b, end, b.Area[own]))
+        foreach (var (i, d) in Out(areas, end, areas[own]))
         {
             if (free >= 0 && d > fd + 0.01) break;
             if (i == own) return own;
@@ -501,7 +515,7 @@ public static class Squares
         {
             if (group.Key == 0) continue;
             var left = group.ToList();
-            foreach (var (i, _) in Out(b, At(x >> 9, z >> 9), group.Key))
+            foreach (var (i, _) in Out(b.Area, At(x >> 9, z >> 9), group.Key))
             {
                 if ((b.Holds[i] & Units) != 0 && !own.Contains(i)) continue;
                 var (mx, mz) = MidOf(i);
@@ -539,7 +553,7 @@ public static class Squares
                 || s.Wings.Any(w => w is { Held: { Alive: true } load } && (load.UW(0x4A), load.UW(0x4E)) == (u.X, u.Z))) continue;
             var name = $"{ExtraKinds.Name(u.Type)} of side {u.Side} at {u.X},{u.Z}";
             if (u.X != Mid(cx) || u.Z != Mid(cz)) faults.Add($"{name}: off its middle");
-            if ((s.Board.Holds[At(cx, cz)] & Closed) != 0) faults.Add($"{name}: on closed ground");
+            if ((s.Board.Holds[At(cx, cz)] & Closed) != 0 || (s.Board.Holds[At(cx, cz)] & Steep) != 0 && !ExtraKinds.IsOnFoot(u.Type)) faults.Add($"{name}: on closed ground");
             if ((s.Board.Holds[At(cx, cz)] & Building) != 0 && !(u.Order is { Dock: { } dock } && dock.Covers(cx, cz)) && !s.Bodies.Values.Any(w => w.Fresh && w.Into is { } home && home.Covers(cx, cz))) faults.Add($"{name}: on a building");
             Hold((cx, cz), u.Type, u.Side, false);
         }

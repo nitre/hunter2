@@ -871,6 +871,7 @@ public static class Orders
         var land = on switch
         {
             Squares.Slab => 255,
+            SandZone.Mountain => 64,                                         // (only a unit on foot goes there)
             SandZone.Rock => move is 1 or 2 ? 160 : 112,
             SandZone.Dune or Squares.Spice => move == 0 ? 112 : 160,
             _ => move == 3 ? 160 : 112,
