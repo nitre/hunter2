@@ -17,7 +17,7 @@ namespace Hunter.Rules;
 ///   always on the middle of a free square (Beside, Nearest).
 /// - THE BOARD is which squares are held: filled once a pass from the units, the steps under way and the buildings. A step
 ///   that begins is marked on it at once, so no two units take one square in the same pass.
-/// OURS, not Dune II's: every unit turns equally fast, men do not cross a mountain, spice ground is no faster.</summary>
+/// OURS, not Dune II's: men do not cross a mountain.</summary>
 public static class Squares
 {
     public const int Size = Terrain.Size, Sq = Structures.Square;
@@ -27,7 +27,7 @@ public static class Squares
     const double Slant = Sq * 1.4142135623730951;                            // a step to a corner square
     const int CrushWithin = 96;                                              // of the middle: 48 of Dune II's 256
     const int Gone = 3;                                                      // a unit under way more than this many squares off is taken to be gone by the time it gets there
-    const int TurnPasses = 0x2000 / Orders.Turn;                             // an eighth of a turn, standing
+    public const byte Spice = 6;                                             // ... and sand or dune with spice on it
     const byte Machine = 1, Man = 2, TheirMan = 4, Moving = 8, Building = 16, Closed = 32, Standing = 64, Units = Machine | Man | TheirMan;
     static readonly int[] Dx = [0, 1, 1, 1, 0, -1, -1, -1], Dz = [1, 1, 0, -1, -1, -1, 0, 1];   // north, then clockwise
 
@@ -87,6 +87,7 @@ public static class Squares
         if (s.Planet?.Faces[s.Planet.Current].Sand is not { } sand) { Array.Fill(h, Closed); return; }
         if (b.Of != sand) Land(s, b, sand);
         sand.Kind.CopyTo(b.On, 0);
+        for (var i = 0; i < b.On.Length; i++) if (s.SpiceOn[i] > 0 && b.On[i] is SandZone.Sand or SandZone.Dune) b.On[i] = Spice;
         for (var i = 0; i < h.Length; i++) h[i] = b.Shut[i] ? Closed : (byte)0;
         foreach (var (cx, cz) in s.Slabs) if (In(cx, cz)) b.On[At(cx, cz)] = Slab;
         Array.Clear(b.Walls);
@@ -300,7 +301,7 @@ public static class Squares
         var d = 0;
         while (Dx[d] != nx - cx || Dz[d] != nz - cz) d++;
         var turn = (short)((d << 13) - e.UW(0x7E));
-        var heading = (ushort)(e.UW(0x7E) + Math.Clamp((int)turn, -Orders.Turn * ticks, Orders.Turn * ticks));
+        var heading = (ushort)(e.UW(0x7E) + Math.Clamp((int)turn, -Orders.TurnOf(o.Type) * ticks, Orders.TurnOf(o.Type) * ticks));
         e.SetW(0x7E, heading); e.HeadingFine = heading;
         if (heading != (ushort)(d << 13)) return Orders.Went.Going;
         var over = s.Bodies.TryGetValue(e, out var had) ? had.Over : 0;
@@ -341,8 +342,9 @@ public static class Squares
         }
         bool InRange(int i) => aims.Any(q => Shots.Far(Mid(i % Size), Mid(i / Size), q.X, q.Z) <= range);
         bool Ends(int i) => goal switch { Goal.Into => at!.Covers(i % Size, i / Size), Goal.Range => InRange(i), _ => i == end };
-        var pace = new double[Slab + 1];
-        for (var k = 0; k <= Slab; k++) pace[k] = Orders.Pace(e, type, (byte)k);
+        var pace = new double[Spice + 1];
+        for (var k = 0; k <= Spice; k++) pace[k] = Orders.Pace(e, type, (byte)k);
+        var turnPasses = 0x2000 / (double)Orders.TurnOf(type);              // an eighth of a turn, standing
         var fast = pace.Max();
         Array.Fill(b.Cost, double.MaxValue);
         int ox = own % Size, oz = own / Size, best = own;
@@ -365,7 +367,7 @@ public static class Squares
                     && !((b.Holds[n] & (Moving | Standing | Closed | Building)) == Moving && Math.Max(Math.Abs(nx - ox), Math.Abs(nz - oz)) > Gone)) continue;
                 if (!Dry(s, b, q, d)) continue;
                 var turn = Math.Abs(d - b.Dir[q]);
-                var c = b.Cost[q] + ((d & 1) != 0 ? Slant : Sq) / pace[b.On[n]] + Math.Min(turn, 8 - turn) * TurnPasses;
+                var c = b.Cost[q] + ((d & 1) != 0 ? Slant : Sq) / pace[b.On[n]] + Math.Min(turn, 8 - turn) * turnPasses;
                 if (c >= b.Cost[n]) continue;
                 (b.Cost[n], b.Prev[n], b.Dir[n]) = (c, q, (byte)d);
                 open.Enqueue(n, c + Left(n) / fast);

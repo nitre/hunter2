@@ -575,7 +575,7 @@ public static class Orders
         Stop(s, e);                                                          // in range: turn to it, then fire
         o.Way = null;
         var want = (ushort)((int)Math.Round(Math.Atan2(aim.X - x, aim.Z - z) * 32768 / Math.PI) & 0xFFFF);
-        var heading = (ushort)(e.UW(0x7E) + Math.Clamp((int)(short)(want - e.UW(0x7E)), -Turn * ticks, Turn * ticks));
+        var heading = (ushort)(e.UW(0x7E) + Math.Clamp((int)(short)(want - e.UW(0x7E)), -TurnOf(o.Type) * ticks, TurnOf(o.Type) * ticks));
         e.SetW(0x7E, heading); e.HeadingFine = heading;
         if (Math.Abs((short)(want - heading)) >= 0x800) return true;         // (8 of Dune II's 256 a turn)
         o.Firing = true;
@@ -845,7 +845,21 @@ public static class Orders
         return Math.Abs(park.X - rx) > Math.Abs(park.Z - rz) ? (park.X, park.Z + by) : (park.X + by, park.Z);
     }
 
-    /// <summary>THE COMMAND GAME: a unit's speed onto a square of this kind of ground (SandZone's, or Squares.Slab), world
+    /// <summary>THE COMMAND GAME: a unit type's speed factor and its kind of movement - 0 on foot, 1 tracked, 2 a harvester,
+    /// 3 wheeled (table/unitinfo.c movingSpeedFactor, movementType).</summary>
+    static (int Factor, int Move) Mover(int type) => type switch
+    {
+        ExtraKinds.Rifleman => (8, 0), ExtraKinds.BazookaMan => (15, 0), ExtraKinds.Saboteur => (40, 0), ExtraKinds.Runner => (45, 3), ExtraKinds.Tripod => (40, 3),
+        ExtraKinds.Lobber => (20, 1), ExtraKinds.Mauler => (10, 1), ExtraKinds.Rocketeer => (30, 1), ExtraKinds.Harvester => (20, 2),
+        ExtraKinds.Builder => (20, 1), _ => (25, 1),
+    };
+
+    /// <summary>THE COMMAND GAME: how far a unit of this type turns a pass, of 65536 a whole turn, Dune II's (unit.c
+    /// Unit_SetOrientation and GameLoop_Unit: four times the table's turningSpeed of 256 at each rotation tick, every 4
+    /// game ticks; the table's 3 for a unit on foot, 2 for a wheeled one, 1 for a tracked one and the harvester).</summary>
+    internal static int TurnOf(int type) => (Mover(type).Move switch { 0 => 3, 3 => 2, _ => 1 }) * 256 * 30 / Structures.TickPasses;
+
+    /// <summary>THE COMMAND GAME: a unit's speed onto a square of this kind of ground (SandZone's, Squares.Slab or Squares.Spice), world
     /// units a pass, Dune II's (unit.c Unit_StartMovement and Unit_SetSpeed, table/unitinfo.c movingSpeedFactor,
     /// table/landscapeinfo.c): the ground's speed for its kind of movement - on foot, tracked, a harvester, wheeled - a
     /// quarter less under half its hit points, a harvester's times (255 - its load) / 256; its speed factor times that / 256
@@ -853,17 +867,12 @@ public static class Orders
     /// slab count as slab.</summary>
     internal static double Pace(Entity e, int type, byte on)
     {
-        var (factor, move) = type switch
-        {
-            ExtraKinds.Rifleman => (8, 0), ExtraKinds.BazookaMan => (15, 0), ExtraKinds.Saboteur => (40, 0), ExtraKinds.Runner => (45, 3), ExtraKinds.Tripod => (40, 3),
-            ExtraKinds.Lobber => (20, 1), ExtraKinds.Mauler => (10, 1), ExtraKinds.Rocketeer => (30, 1), ExtraKinds.Harvester => (20, 2),
-            ExtraKinds.Builder => (20, 1), _ => (25, 1),
-        };
+        var (factor, move) = Mover(type);
         var land = on switch
         {
             Squares.Slab => 255,
             SandZone.Rock => move is 1 or 2 ? 160 : 112,
-            SandZone.Dune => move == 0 ? 112 : 160,
+            SandZone.Dune or Squares.Spice => move == 0 ? 112 : 160,
             _ => move == 3 ? 160 : 112,
         };
         if (e.W(0x2A) < Structures.Unit(type).HitPoints / 2) land -= land / 4;

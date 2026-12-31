@@ -241,8 +241,8 @@ public static class Spice
     public static int On(WorldState s, int cx, int cz) => (uint)cx < Terrain.Size && (uint)cz < Terrain.Size ? s.SpiceOn[cz * Terrain.Size + cx] : 0;
 
     /// <summary>A level more on a square, Thick at the most; a level less.</summary>
-    static void Add(WorldState s, int cx, int cz) { if (On(s, cx, cz) < Thick) s.SpiceOn[cz * Terrain.Size + cx]++; }
-    public static void Take(WorldState s, int cx, int cz) { if (On(s, cx, cz) > 0) s.SpiceOn[cz * Terrain.Size + cx]--; }
+    static void Add(WorldState s, int cx, int cz) { if (On(s, cx, cz) < Thick && s.SpiceOn[cz * Terrain.Size + cx]++ == 0) Squares.Changed(s); }
+    public static void Take(WorldState s, int cx, int cz) { if (On(s, cx, cz) > 0 && --s.SpiceOn[cz * Terrain.Size + cx] == 0) Squares.Changed(s); }   // (bare or not is the ground's kind for a unit's speed)
 
     /// <summary>A turn of a harvester's work on the square it stands on, Dune II's (script/unit.c Script_Unit_Harvest): it
     /// gains one or nothing, as likely, and one turn in 32 the square loses a level and the work there ends - 16 a level
