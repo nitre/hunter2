@@ -5,8 +5,11 @@ namespace Hunter.Rules;
 /// - IN THE GAMES WITH A SOLDIER one a player, OURS: it comes with the first harvester he sends to harvest, by his refinery.
 ///   THE COMMAND GAME's are built at the hi-tech factory for 800, as many as a side likes (WorldState.Wings). Each waits in
 ///   the air where it last set one down.
-/// - THE LIFT: a harvester on a harvest order whose next leg (to a specimen, or home) is longer than Far stands and asks
-///   for it (Wanted). The wing flies to it (Speed: in the games with a soldier Pace a blank - Dune II's carryall goes 200 to
+/// - THE LIFT IN THE COMMAND GAME, Dune II's (Called): a full harvester calls a carryall for the way home however near
+///   home is, and one put out of the refinery calls one for the way back to its field. One to be had (Spare), it stands and
+///   waits; none, it drives that way. It calls for no other way.
+/// - THE LIFT IN THE GAMES WITH A SOLDIER, OURS: a harvester on a harvest order whose next leg (to a specimen, or home) is
+///   longer than Far stands and asks for it (Wanted), and waits while the wing is busy. The wing flies to it (Speed: in the games with a soldier Pace a blank - Dune II's carryall goes 200 to
 ///   the harvester's 20, ten times ours' 3.03; in the command game Fast, the table's own), comes down over it, takes it up, carries it to where it was going and sets it down. Asked by several,
 ///   it takes the nearest that no other wing is on its way to, one at a time. With no wing in the world a harvester drives.
 /// - A NEW ORDER, OR NONE, FOR WHAT IT CARRIES: it sets the harvester down where it is (over the sea: where it was
@@ -76,6 +79,27 @@ public static class Ferry
         if (o.Carried) return true;
         if (!s.Wings.Any(w => w.Owner == o.Owner && w.E is { Alive: true }) || Off(e.UW(0x4A), e.UW(0x4E), dest.X, dest.Z) <= Far) { o.Lift = null; return false; }
         o.Lift = s.Commander ? (Squares.Mid(dest.X >> 9), Squares.Mid(dest.Z >> 9)) : dest;
+        e.SetW(0x3E, 0); e.B[0x18] = 0;
+        return true;
+    }
+
+    /// <summary>THE COMMAND GAME: a carryall of this side's is to be had for this order - one with nothing to do, and not
+    /// wanted by another that called before it (Dune II's free carryall: nothing under it and going nowhere, unit.c
+    /// Unit_CallUnitByType).</summary>
+    internal static bool Spare(WorldState s, Orders.Order o) =>
+        s.Wings.Count(w => w.Owner == o.Owner && w.Hp > 0 && Airlift.Idle(w))
+        > s.Orders.Values.Count(q => q != o && q.Owner == o.Owner && q.Lift is not null && !q.Carried && !s.Wings.Any(w => w.Job == q));
+
+    /// <summary>THE COMMAND GAME, Dune II's call for a carryall (UNIT.EMC $0370, script/unit.c Script_Unit_CallUnitByType):
+    /// a harvester going to dest - home when full, or back to its field out of the refinery - calls one, however near
+    /// dest is. One to be had: it stands and waits for it (true). None: it drives, and does not call again on that way
+    /// (Script_Unit_GoToClosestStructure turns it to a plain move).</summary>
+    public static bool Called(WorldState s, Entity e, Orders.Order o, (int X, int Z) dest)
+    {
+        if (o.Carried) return true;
+        if (o.Drives) return false;
+        if (!(o.Lift is not null && s.Wings.Any(w => w.Job == o)) && !Spare(s, o)) { (o.Lift, o.Drives) = (null, true); return false; }
+        o.Lift = (Squares.Mid(dest.X >> 9), Squares.Mid(dest.Z >> 9));
         e.SetW(0x3E, 0); e.B[0x18] = 0;
         return true;
     }

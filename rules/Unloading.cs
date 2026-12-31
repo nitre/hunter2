@@ -140,7 +140,7 @@ public static class Unloading
     {
         var o = c.Order;
         if (SetDown(s, b, c, SpiceBy(s, b) ?? (o.X, o.Z)) is not { } e) return false;
-        Harvest(s, e, o, s.Wings.Any(w => w.Owner == o.Owner) ? o.Field : null);
+        Harvest(s, e, o, Ferry.Spare(s, o) ? o.Field : null);
         return true;
     }
 
@@ -158,6 +158,7 @@ public static class Unloading
     {
         int x = e.UW(0x4A), z = e.UW(0x4E);
         (o.X, o.Z) = field ?? (x, z);
+        (o.Out, o.Drives) = (field is not null, false);
         (o.Kind, o.Doing, o.There, o.LastX, o.LastZ) = (Orders.Kind.Harvest, Orders.Doing.Going, false, x, z);
         (o.Park, o.Field, o.Flower, o.Lift, o.Way, o.Round, o.Flown, o.Wait) = (null, null, null, null, null, null, false, 0);
         o.Skip.Clear();

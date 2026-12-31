@@ -61,7 +61,7 @@ public static class Airlift
     /// <summary>A carryall is setting a unit down into this building.</summary>
     internal static bool Lowering(WorldState s, Structures.Built b) => Flying(s).Any(w => w.Trip is { Step: Step.Lower } t && t.Into == b);
 
-    static bool Idle(Ferry.Wing w) => w is { Trip: null, Held: null, Job: null, Doing: Ferry.Doing.Idle };
+    internal static bool Idle(Ferry.Wing w) => w is { Trip: null, Held: null, Job: null, Doing: Ferry.Doing.Idle };
 
     /// <summary>The side's own carryall with nothing to do that is nearest a place. Null: none.</summary>
     static Ferry.Wing? Free(WorldState s, int side, int x, int z) => s.Wings.Where(w => w.Owner == side && Idle(w)).MinBy(w => Shots.Far((int)w.X, (int)w.Z, x, z));

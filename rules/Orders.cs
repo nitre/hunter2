@@ -86,6 +86,8 @@ public static class Orders
         public int SinceShot = 100000;           // blanks since its last shell: it fires again when its gun's time is up (Gun)
         public (int X, int Z)? Lift;             // a harvester: where it waits for the wing to take it (Ferry)
         public bool Carried;                     // the wing has it
+        public bool Drives;                      // the command game: no carryall was to be had when it called, so it drives this way (Ferry.Called)
+        public bool Out;                         // the command game: put out of the refinery to go back to its field
         public double Reload;                    // the command game: movement ticks till its gun may fire again (Shots)
         public bool Second;                      // ... its next shot is the second of two
         public int Wait;                         // ... passes till it looks for a target again
@@ -374,12 +376,16 @@ public static class Orders
             {
                 if (Shots.Far(x, z, o.X, o.Z) > Shots.Square)
                 {
-                    if (Ferry.Wanted(s, e, o, (o.X, o.Z))) return true;      // a long way: the wing takes it
+                    if (o.Out)                                               // out of the refinery, back to its field: by carryall, one to be had
+                    {
+                        if (Ferry.Called(s, e, o, (o.X, o.Z))) return true;
+                        (o.Out, o.Drives) = (false, false);
+                    }
                     var went = Squares.Go(s, e, o, ticks, Squares.Goal.Near, (o.X, o.Z));
                     if (went == Went.NoWay) Tell(s, o, $"Your {name} finds no way there");
                     if (went == Went.Going) return true;
                 }
-                o.There = true;
+                (o.There, o.Out) = (true, false);
                 if (Spice.On(s, x >> 9, z >> 9) > 0) o.Flower = (x, z);      // there: what it stands on first
             }
             (int X, int Z)? Look(int squares) => Spice.Search(s, x >> 9, z >> 9, squares, o.Skip);
@@ -392,7 +398,6 @@ public static class Orders
                 Tell(s, o, $"Your {name} finds no spice near it: send it to a field");
                 return false;
             }
-            if (Ferry.Wanted(s, e, o, at)) return true;
             switch (Squares.Go(s, e, o, ticks, Squares.Goal.On, at))
             {
                 case Went.NoWay: o.Skip.Add(at); o.Flower = null; break;
@@ -416,7 +421,7 @@ public static class Orders
         }
         o.Park = (dock.X, dock.Z);
         if (dock.Covers(x >> 9, z >> 9)) { Unloading.Enter(s, dock, e, o); return false; }   // the wing has set it down on it
-        if (Ferry.Wanted(s, e, o, Squares.Of(dock).MinBy(q => Shots.Far(q.X, q.Z, x, z)))) { o.Flown = true; return true; }
+        if (Ferry.Called(s, e, o, Squares.Of(dock).MinBy(q => Shots.Far(q.X, q.Z, x, z)))) { o.Flown = true; return true; }
         if (!o.Flown) o.Field = null;                                        // one that drives home forgets its field (unit.c: cleared as it drives into the refinery)
         if (Squares.Go(s, e, o, ticks, Squares.Goal.Into, o.Park.Value, at: dock) != Went.NoWay) return true;
         if (!o.Told) Tell(s, o, $"Your {name} finds no way home");           // said once; it goes on looking
